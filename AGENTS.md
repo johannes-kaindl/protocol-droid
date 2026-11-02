@@ -1,0 +1,60 @@
+# AGENTS.md
+
+Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-weite Standards (comply-or-explain): siehe `../../workspace/_docs/CONVENTIONS.md` (maintainer-lokal, nicht Teil dieses Repos, ignorieren, falls im Klon nicht vorhanden).
+
+**Profil:** `ts-node` · `obsidian-plugin`.
+
+**Stand 2026-11-02: Gerüst (Plan 1, Task 7), leeres Plugin 0.1.0, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14).
+
+## Dach-Kontext (obsidian-plugins)
+
+Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor dem Lösen eines Problems `../AGENTS.md` (Kit-first) und `../REGISTRY.md` prüfen; vor jeder UI-Arbeit ist `../UI-STANDARD.md` verbindlich. Geteilte Dach-Dateien (`REGISTRY`, `KIT-MATRIX`, `UI-STANDARD`, `tools/`) schreibt nur der Master.
+
+## Project character
+
+**Projekt:** `protocol-droid` (Protocol Droid), ein Obsidian-Plugin, das Besprechungen absturzsicher aufnimmt (fortlaufend in kurzen Stücken auf die Platte, mit Manifest zur Wiederherstellung), die Aufnahmequalität live anzeigt und später ein Protokoll daraus macht. Läuft auf Desktop und iOS (`isDesktopOnly: false`), Grundfunktion ohne andere Plugins. Plan 1 deckt nur die Aufnahme mit Qualitätsanzeige und Absturzsicherheit ab, ohne Netzwerkzugriff. Autor: Johannes Kaindl.
+
+**Spec und Plan (verbindlich):** Coding-Cockpit `25_Coding/protocol-droid/_SDD/2026-11-02-protocol-droid-design.md` und `…-plan-1-aufnahme.md` (CORE-META-14: Specs, Pläne und Task-Reports leben im Cockpit, nicht im Repo).
+
+## Architecture principles
+
+- **Kit-first.** Alles Wiederverwendbare entsteht in `code-kit` (obsidian-frei) oder `obsidian-kit` und kommt vendored ins Repo; neue exportierte reine Funktionen sind gate-pflichtig (`python3 ../tools/bibliothek/gate.py --repo protocol-droid --liste`).
+- **`src/core` ist rein**, ohne `obsidian`-Import; nur `src/main.ts` und die Obsidian-Schicht importieren `obsidian`. `npm run check:pure` prüft `src/core`, `src/vendor/code-kit` und `src/vendor/kit`.
+- **Genau eine Ansicht** (Hub, UI-STANDARD §4), nur Theme-CSS-Variablen, Status nie nur über Farbe.
+- **Vendoring-Ziele** (Pins in `tools/kit-sync.json`): `src/vendor/code-kit/` (code-kit `pcm`, `audio-quality`, `chunk-journal`, `rel-path`, `marker-zone`, `i18n`, `busy-guard`, `recorder`), `src/vendor/kit/` (obsidian-kit `frontmatter-patch`, `frontmatter`), `src/vendor/kit-obsidian/` (`hub`), `tests/vendor/kit/` (`obsidian-mock`).
+
+## Commands
+
+- `npm run gate` lintet (Zero Warnings), prüft Typen, testet, prüft die Reinheit und baut; Pflicht vor jedem Commit.
+- `npm run lint`, `npm test`, `npm run check:pure`, `npm run build` einzeln; `npm run typecheck:test` prüft `tests/`.
+- `tools/sync-kit.sh` vendort neu, `tools/sync-kit.sh --check` vergleicht nur (Exit 1 bei Abweichung); Ablauf `../tools/kit-sync/README.md`.
+- `npm run deploy` baut und kopiert `main.js`, `manifest.json`, `styles.css` nach `$OBSIDIAN_PLUGIN_DIR`.
+- `python3 ../tools/treiber_check.py` und `python3 ../tools/template_drift_check.py` prüfen Treiber und Vorlagen-Dateien des Dachs.
+
+## Conventions
+
+- Texte ausschließlich in `src/i18n/strings.ts` (DE/EN über das vendorte `i18n`); `tests/strings.test.ts` prüft die Schlüsselmengen.
+- Vendorte Dateien nie von Hand editieren; Re-Vendoring über `tools/sync-kit.sh`.
+- Timer nur über `window.setInterval`/`window.setTimeout` oder eine injizierte Uhr; vergangene Zeit je Takt messen, nicht Takte zählen.
+- Markdown-Dateien: ein Absatz je Zeile; keine absoluten Benutzerpfade in getrackten Dateien (`npm test` prüft das).
+- Release nur über den Master (CORE-AGENT-14); `npm run release` braucht das Dach (`../tools/release/`).
+
+## Gotchas
+
+- **`grep` ist auf dem Rechner ugrep und respektiert `.gitignore`** (Treffer in `src/vendor` können fehlen); im Zweifel `/usr/bin/grep`.
+- **Die Dateien `eslint.config.mjs`, `scripts/check-no-*.mjs` und `.github/workflows/release.yml` sind Vorlagen-Kopien** (`tools/template_drift_check.py`); Abweichungen nur in `eslint.overrides.mjs`.
+
+## Context index
+
+- Vor einer Änderung an Vendoring-Pins oder -Zielen: `../tools/kit-sync/README.md`.
+- Vor einem Release: `../.claude/rules/release-und-store.md` und der Skill `plugin-release-setup`.
+- Vor UI-Arbeit: `../.claude/rules/ui-bausteine.md` und `../UI-STANDARD.md`.
+- Bevor du gegen ein laufendes Obsidian fährst: `../.claude/rules/obsidian-instanz.md`, `../.claude/rules/cdp-lock.md`, `../.claude/rules/staging-vaults.md`.
+
+## Memory
+
+Projekt-Memory unter `~/.claude/projects/<slug>/memory/`. Lesestoff für Johannes gehört ins Cockpit (`25_Coding/protocol-droid/` im Arbeits-Vault), nicht ins Memory.
+
+## Abweichungen von der Leitkonvention
+
+Keine.
