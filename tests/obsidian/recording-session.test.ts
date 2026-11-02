@@ -67,9 +67,17 @@ class NormStore implements BinaryStore {
 
 class FakeTrack {
   readyState: "live" | "ended" = "live";
+  muted = false;
   onended: (() => void) | null = null;
+  private readonly handlers = new Map<string, Set<() => void>>();
+  addEventListener(type: string, fn: () => void): void { (this.handlers.get(type) ?? this.handlers.set(type, new Set()).get(type) as Set<() => void>).add(fn); }
+  removeEventListener(type: string, fn: () => void): void { this.handlers.get(type)?.delete(fn); }
+  listeners(type: string): number { return this.handlers.get(type)?.size ?? 0; }
   stop(): void { this.readyState = "ended"; }
   end(): void { this.readyState = "ended"; this.onended?.(); }
+  /** iOS: Aufnahme-Dienst unterbrochen (App-Wechsel, Anruf). */
+  mute(): void { this.muted = true; this.handlers.get("mute")?.forEach((f) => f()); }
+  unmute(): void { this.muted = false; this.handlers.get("unmute")?.forEach((f) => f()); }
 }
 class FakeStream {
   track = new FakeTrack();
@@ -345,6 +353,153 @@ describe("RecordingSession", () => {
     expect(e.getUserMedia).toHaveBeenCalledTimes(1);
     await e.session.stop();
     expect(e.wake.released).toBe(2);
+  });
+
+  describe("App-Wechsel (iPhone): Track stumm, Seite verdeckt", () => {
+    it("Rückkehr nach stummem Track bucht eine Unterbrechung und schließt den Rekorder", async () => {
+      const e = setup();
+      await START(e);
+      const rec = e.recorders[0] as FakeRecorder;
+      rec.emit(1, 2);
+      await settle();
+      const track = (e.streams[0] as FakeStream).track;
+      await e.session.handleVisibility(false);
+      track.mute();
+      track.unmute(); // iOS meldet „unmute“ oft schon vor der Rückkehr; die Lücke bleibt
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("interrupted");
+      expect(rec.state).toBe("inactive");
+      const manifest = JSON.parse(new TextDecoder().decode(e.store.files.get(`${e.folder}/${JOURNAL_DIR}/manifest.json`))) as { events: { kind: string }[] };
+      expect(manifest.events.map((x) => x.kind)).toContain("interrupted");
+    });
+
+    it("ein noch stummer Track bei der Rückkehr zählt ebenso", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      (e.streams[0] as FakeStream).track.mute();
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("interrupted");
+    });
+
+    it("beendeter Track bei der Rückkehr zählt ebenso", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      (e.streams[0] as FakeStream).track.readyState = "ended";
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("interrupted");
+    });
+
+    it("Rückkehr ohne Auffälligkeit lässt die Aufnahme laufen", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      await e.session.handleVisibility(false);
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("recording");
+      expect((e.recorders[0] as FakeRecorder).state).toBe("recording");
+    });
+
+    it("nach der Buchung kann fortgesetzt werden und der Merker ist zurückgesetzt", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      (e.streams[0] as FakeStream).track.mute();
+      await e.session.handleVisibility(true);
+      await settle();
+      await e.session.resume();
+      await settle();
+      expect(e.last().model.state).toBe("recording");
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("recording"); // neuer Track, nichts gesehen
+      expect((e.streams[0] as FakeStream).track.listeners("mute")).toBe(0);
+    });
+
+    it("Stopp im Fenster, in dem der Rekorder noch ausläuft, verliert den letzten Chunk nicht", async () => {
+      const e = setup();
+      await START(e);
+      const rec = e.recorders[0] as FakeRecorder;
+      rec.emit(1);
+      rec.tail = new Blob([new Uint8Array([9])]);
+      await settle();
+      (e.streams[0] as FakeStream).track.mute();
+      const visible = e.session.handleVisibility(true); // beginnt, den Rekorder zu beenden
+      await e.session.stop(); // Nutzer tippt noch im selben Augenblick auf Stopp
+      await visible;
+      await settle();
+      expect(e.last().model.state).toBe("done");
+      expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 9]);
+    });
+
+    it("nach dem Fortsetzen hört die Sitzung am neuen Track mit", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      (e.streams[0] as FakeStream).track.mute();
+      await e.session.handleVisibility(true);
+      await settle();
+      await e.session.resume();
+      await settle();
+      const second = (e.streams[1] as FakeStream).track;
+      expect(second.listeners("mute")).toBe(1);
+      second.mute();
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("interrupted");
+    });
+
+    it("Pause und Fortsetzen setzen den Merker zurück, wenn der Track wieder spricht", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      const track = (e.streams[0] as FakeStream).track;
+      e.session.pause();
+      await settle();
+      track.mute();
+      track.unmute();
+      e.session.pause(); // bleibt paused (kein Zustandswechsel), nur zur Klarheit
+      await e.session.resume();
+      await settle();
+      expect(e.last().model.state).toBe("recording");
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("recording");
+    });
+
+    it("pausiert: ein stummer Track ist kein Befund", async () => {
+      const e = setup();
+      await START(e);
+      await settle();
+      e.session.pause();
+      await settle();
+      (e.streams[0] as FakeStream).track.mute();
+      await e.session.handleVisibility(true);
+      await settle();
+      expect(e.last().model.state).toBe("paused");
+    });
+  });
+
+  it("startFromDraft nimmt den Titel des Entwurfs (Befehl und Panel teilen ihn) und benennt danach Ordner und Notiz", async () => {
+    const e = setup();
+    e.session.setDraft({ title: "  Test Mac ", announced: true });
+    expect(e.session.getDraft()).toEqual({ title: "  Test Mac ", announced: true });
+    await e.session.startFromDraft();
+    await settle();
+    expect(e.last().folder).toBe("Protocol Droid/2026-11-02 1430 Test Mac");
+    expect(e.notes.get("Protocol Droid/2026-11-02 1430 Test Mac/2026-11-02 1430 Test Mac.md")?.frontmatter["recording_announced"]).toBe(true);
+  });
+
+  it("ohne Titel im Entwurf heißt die Besprechung „Besprechung“", async () => {
+    const e = setup();
+    await e.session.startFromDraft();
+    await settle();
+    expect(e.last().folder).toBe("Protocol Droid/2026-11-02 1430 Besprechung");
   });
 
   it("ohne keepScreenOn kein Wake Lock", async () => {

@@ -20,11 +20,24 @@ function rawLanguage(): string | null {
   try { return getLanguage(); } catch { return null; }
 }
 
+/** `audio/mp4` (→ `.m4a`) vor WebM: Obsidian ordnet `.webm` den Videos zu, und Obsidian Sync überträgt Videos nur, wenn sie eingeschaltet sind. Die Aufnahme vom iPhone
+ *  kam deshalb ohne Audiodatei am Mac an (Plan 1b, B1). `startRecorder` handelt den Typ über `isTypeSupported` aus; der Rekorder-Baustein hat keine Vorzugsliste,
+ *  also meldet dieser Zweig WebM und Ogg als nicht unterstützt, solange `audio/mp4` geht. Geht es nicht, bleibt die Vorgabe des Bausteins. */
+function preferMp4(Base: typeof MediaRecorder): typeof MediaRecorder {
+  const supported = (t: string): boolean => { try { return Base.isTypeSupported(t); } catch { return false; } };
+  if (!supported("audio/mp4")) return Base;
+  return class PreferMp4 extends Base {
+    static override isTypeSupported(t: string): boolean {
+      return t.split(";")[0]?.trim().toLowerCase() === "audio/mp4" && supported(t);
+    }
+  };
+}
+
 /** Die Browser-Globale, die der Rekorder braucht (im Test durch Fakes ersetzbar). */
 function browserRecorderDeps(): RecorderDeps {
   return {
     getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
-    MediaRecorderCtor: window.MediaRecorder,
+    MediaRecorderCtor: preferMp4(window.MediaRecorder),
     createAudioContext: () => new AudioContext(),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (id) => window.clearInterval(id),
@@ -77,6 +90,8 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.registerDomEvent(document, "visibilitychange", () => {
       void this.session?.handleVisibility(document.visibilityState === "visible");
     });
+    // iOS: Rückkehr aus dem Hintergrund meldet nicht immer `visibilitychange`; `pageshow` fängt den Rest (Plan 1b, B2).
+    this.registerDomEvent(window, "pageshow", () => { void this.session?.handleVisibility(document.visibilityState === "visible"); });
     this.app.workspace.onLayoutReady(() => {
       void this.refreshUnfinished().then((found) => {
         if (found.length > 0) new Notice(t("notice.unfinished"));
@@ -92,7 +107,7 @@ export default class ProtocolDroidPlugin extends Plugin {
         const s = session.state();
         if (s === "starting" || s === "finalizing") return; // Doppelauslösung: wie das Panel nichts tun, nie den Start verwerfen
         if (s === "idle" || s === "done" || s === "failed") {
-          void session.start("", false);
+          void session.startFromDraft();
           void this.openView();
         } else {
           void session.stop();

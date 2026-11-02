@@ -91,13 +91,18 @@ export class RecordingPanel implements HubPanel<"recording"> {
     const titleId = "pd-title";
     titleRow.createEl("label", { cls: "pd-label", text: t("recording.titleLabel"), attr: { for: titleId } });
     this.titleInput = titleRow.createEl("input", { cls: "pd-title", attr: { id: titleId, type: "text", placeholder: t("recording.titlePlaceholder") } });
+    const draft = this.session.getDraft();
+    this.titleInput.value = draft.title;
+    this.titleInput.addEventListener("input", () => { this.session.setDraft({ title: this.titleInput.value }); });
 
     const annRow = root.createDiv({ cls: "pd-row pd-announced" });
     const annId = "pd-announced";
     this.announcedInput = annRow.createEl("input", { attr: { id: annId, type: "checkbox" } });
+    this.announcedInput.checked = draft.announced;
     annRow.createEl("label", { text: t("recording.announced"), attr: { for: annId } });
     annRow.createDiv({ cls: "pd-help", text: t("recording.announcedDesc") });
     this.announcedInput.addEventListener("change", () => {
+      this.session.setDraft({ announced: this.announcedInput.checked });
       if (this.last !== null && isActive(this.last.model)) void this.session.setAnnounced(this.announcedInput.checked);
     });
 

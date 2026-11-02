@@ -46,6 +46,9 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Die Dateien `eslint.config.mjs`, `scripts/check-no-*.mjs` und `.github/workflows/release.yml` sind Vorlagen-Kopien** (`tools/template_drift_check.py`); Abweichungen nur in `eslint.overrides.mjs`.
 - **Künstliches Mikrofon im Smoke braucht `--disable-features=AudioServiceSandbox` (gemessen 2026-11-02, Obsidian 1.15.0, macOS):** ohne den Schalter öffnet `--use-fake-device-for-media-stream` zwar ein Gerät, die WAV-Datei kommt aber nicht an (Stille, Peak 0); mit ihm Peak 0,74 und 10 von 10 Punkten. Die Vorprobe im Treiber meldet es als `unmeasured`.
 
+- **Aufnahmeformat ist `audio/mp4` (`.m4a`), WebM nur als Rückfall (Plan 1b, gemessen 2026-11-03, Obsidian 1.15.0 Mac):** Obsidian ordnet `.webm` den Videos zu, die Aufnahme vom iPhone kam ohne Audiodatei am Mac an; `preferMp4` in `src/main.ts` setzt den Vorzug (der vendorte Rekorder hat keine Vorzugsliste). Die `.m4a` trägt eine Dauer, die WebM nicht. Ob Sync die `.m4a` überträgt, belegt erst die Wiederholungsaufnahme am iPhone.
+- **Der Befehl „Start/Stop“ startet mit dem Entwurf des Panels** (`RecordingSession.startFromDraft`): Titel und Ankündigung, die im Panel stehen, gelten auch für den Befehl.
+
 ## Context index
 
 - Vor einer Änderung an Vendoring-Pins oder -Zielen: `../tools/kit-sync/README.md`.

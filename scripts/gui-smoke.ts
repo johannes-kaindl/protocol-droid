@@ -18,13 +18,13 @@
  * Flags: `--port` (Pflicht), `--setup` (Staging-Vault bauen), `--bilder <ordner>` (Screenshots).
  * Bilanz: `createBilanz` mit Soll-Liste `PUNKTE` als Nenner. Exit 1 bei Rot ODER „nichts gemessen“, Exit 2 bei Abbruch.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
 import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, ladePluginNeu, pollUntil, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, bereiteInstanzVor, clickReal, ladePluginNeu, pollUntil, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
 import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 import { capture, setWindowSize } from "../../tools/obsidian-cdp/shot.js";
 
@@ -43,6 +43,12 @@ const PUNKTE = [
   "journal-liegt-im-punktordner",
   "stop-schreibt-datei",
   "neuladen-mitten-in-aufnahme-bietet-wiederherstellung",
+  "titel-bestimmt-ordnernamen",
+  "stopp-knopf-sichtbar",
+  "aufnahme-laeuft-ohne-stopp-weiter",
+  "audio-ist-m4a",
+  "audio-hat-dauer",
+  "app-wechsel-bucht-unterbrechung",
   "screenshot-panel",
 ] as const;
 
@@ -228,7 +234,72 @@ async function main(): Promise<void> {
     record("neuladen-mitten-in-aufnahme-bietet-wiederherstellung", teil !== null && angeboten !== null && bytes2 > 0 && (rest2 === null || rest2.files.length === 0) && /\naudio:\n\s+- "?\[\[.*aufnahme/.test(nach),
       `Teil vor dem Neuladen ${teil !== null}, Befehl angeboten ${angeboten !== null}, Datei ${q(audio2)} ${bytes2} Bytes, Teile-Ordner danach ${rest2 === null ? "weg" : q(rest2.files.length)}, Notiz trägt audio ${/\naudio:\n/.test(nach)}`);
 
-    /* ── 5 · Bild ──────────────────────────────────────────────────────────────────────────────────────────── */
+    /* ── 5 · Bedienung wie im Alltag: Titel, Knöpfe, Container, Dauer (Plan 1b) ─────────────────────────────── */
+    console.log("5 · Titel, Knöpfe, Container, Dauer");
+    await befehl(cdp, "open");
+    await pollUntil(cdp, `return Boolean(document.querySelector(".pd-panel"));`, 10000, 250);
+    const TITEL = "Test Mac";
+    const mimes = await cdp.evaluate<Record<string, boolean>>(`const o = {}; for (const m of ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/webm"]) o[m] = MediaRecorder.isTypeSupported(m); return o;`);
+    console.log(`  · MediaRecorder.isTypeSupported: ${q(mimes)}`);
+    // Johannes startete am Mac mit dem Befehl „Start/Stop“, nicht mit dem Knopf: Titel ins Feld, dann der Befehl (der Entwurf gilt für beide Wege).
+    await cdp.evaluate(`const i = document.querySelector(".pd-title"); i.focus(); i.value = ${q(TITEL)}; i.dispatchEvent(new Event("input", { bubbles: true })); return true;`);
+    const eingabe = await cdp.evaluate<string>(`return document.querySelector(".pd-title")?.value ?? "";`);
+    const klickStart = await befehl(cdp, "toggle-recording");
+    const laeuft2 = await pollUntil<boolean>(cdp, `return document.querySelector(".pd-status-text")?.textContent === "Recording" || Boolean(document.querySelector(".pd-error:not(.pd-hidden)"));`, 20000, 250);
+    const ordner3 = await sitzungsOrdner(cdp);
+    const name3 = ordner3 ? ordner3.slice(ordner3.lastIndexOf("/") + 1) : "";
+    record("titel-bestimmt-ordnernamen", laeuft2 !== null && name3.endsWith(` ${TITEL}`), `Eingabe ${q(eingabe)}, Befehl ${klickStart}, Ordner ${q(name3)}`);
+    const knoepfe = await cdp.evaluate<{ text: string; disabled: boolean; w: number; h: number }[]>(`
+      return Array.from(document.querySelectorAll(".pd-panel button")).map((b) => { const r = b.getBoundingClientRect(); return { text: (b.textContent ?? "").trim(), disabled: b.disabled, w: Math.round(r.width), h: Math.round(r.height) }; });
+    `);
+    const stopp = knoepfe.find((b) => b.text === "Stop and save" && !b.disabled && b.w > 0 && b.h > 0);
+    record("stopp-knopf-sichtbar", stopp !== undefined, `Knöpfe ${q(knoepfe)}`);
+    await bild(cdp, "03-aufnahme-mit-titel");
+    // Ohne Stopp 22 s weiterlaufen lassen (Johannes' Aufnahme endete nach 00:18 von selbst?).
+    await sleep(22000);
+    const a3 = await lese(cdp);
+    record("aufnahme-laeuft-ohne-stopp-weiter", a3.status === "Recording" && a3.time >= "00:20", `Status ${q(a3.status)}, Zeit ${a3.time}, Fehler ${q(a3.error)}`);
+    const stopp3 = await clickReal(cdp, `document.querySelector(".pd-primary")`);
+    const fertig3 = await pollUntil<boolean>(cdp, `const t = document.querySelector(".pd-status-text")?.textContent; return t === "Saved" || t === "Failed";`, 30000, 250);
+    const d3 = ordner3 ? await dateien(cdp, ordner3) : null;
+    const audio3 = d3?.files.find((f) => /\/aufnahme\.\w+$/.test(f)) ?? null;
+    record("audio-ist-m4a", stopp3 && fertig3 !== null && audio3 !== null && audio3.endsWith(".m4a"), `Stopp-Klick ${stopp3}, Datei ${q(audio3)}`);
+    let dauer = "";
+    if (audio3 !== null) {
+      const abs = join(vaultInfo.basePath, audio3);
+      const pr = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration,format_name", "-of", "default=nw=1", abs], { encoding: "utf8" });
+      dauer = `${pr.stdout}${pr.stderr}`.replace(/\n/g, " ").trim();
+    }
+    const sek = /duration=([\d.]+)/.exec(dauer);
+    record("audio-hat-dauer", sek !== null && Number(sek[1]) > 15, `ffprobe: ${dauer || "keine Datei"}`);
+
+    /* ── 6 · App-Wechsel (iPhone): Seite verdeckt, Track stumm, Rückkehr ───────────────────────────────────────── */
+    console.log("6 · App-Wechsel");
+    await cdp.evaluate(`
+      window.__pdStreams = [];
+      const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (c) => { const s = await orig(c); window.__pdStreams.push(s); return s; };
+      return true;
+    `);
+    await befehl(cdp, "toggle-recording");
+    await pollUntil(cdp, `return document.querySelector(".pd-status-text")?.textContent === "Recording";`, 20000, 250);
+    await sleep(2000);
+    await cdp.evaluate(`
+      const setVis = (v) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v }); document.dispatchEvent(new Event("visibilitychange")); };
+      setVis("hidden");
+      window.dispatchEvent(new Event("pagehide"));
+      for (const s of window.__pdStreams) for (const t of s.getAudioTracks()) t.dispatchEvent(new Event("mute"));
+      await new Promise((r) => setTimeout(r, 1500));
+      for (const s of window.__pdStreams) for (const t of s.getAudioTracks()) t.dispatchEvent(new Event("unmute"));
+      setVis("visible");
+      return true;
+    `);
+    const unterbrochen = await pollUntil<boolean>(cdp, `return document.querySelector(".pd-status-text")?.textContent === "Interrupted";`, 8000, 250);
+    const a4 = await lese(cdp);
+    record("app-wechsel-bucht-unterbrechung", unterbrochen !== null, `Status ${q(a4.status)}, Hinweise/Fehler ${q(a4.error)}`);
+    await cdp.evaluate(`delete document.visibilityState; return true;`);
+
+    /* ── 7 · Bild ──────────────────────────────────────────────────────────────────────────────────────────── */
     if (bilderDir === null) skipped("screenshot-panel", "ohne --bilder");
     else record("screenshot-panel", gebildert, "Bild 01-silent.png (Panel mit Befund) und 02-gespeichert.png; Lesbarkeit und Status nicht nur über Farbe selbst ansehen");
   } finally {

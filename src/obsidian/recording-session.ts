@@ -134,6 +134,11 @@ export class RecordingSession {
   private epoch = 0;
   /** Erster Schreibfehler eines Chunks: auch dann sichtbar, wenn er erst im Nachlauf des Stopps auftritt (Zustand finalizing). */
   private chunkError: string | null = null;
+  /** Titel und Ankündigung, wie das Panel sie gerade zeigt: der Befehl „starten oder stoppen“ startet damit, statt mit leerem Titel (Plan 1b, B3). */
+  private draft: { title: string; announced: boolean } = { title: "", announced: false };
+
+  /** Die Tracks des laufenden Rekorders: iOS meldet einen App-Wechsel oder Anruf als `mute` am Track, nicht als Ende (Plan 1b, B2). */
+  private trackWatch: { tracks: MediaStreamTrack[]; sawMute: boolean; off(): void } | null = null;
 
   constructor(private readonly deps: RecordingSessionDeps, private readonly settings: () => SessionSettings) {}
 
@@ -165,6 +170,16 @@ export class RecordingSession {
     await this.enqueue(step.effects);
   }
 
+  setDraft(patch: Partial<{ title: string; announced: boolean }>): void {
+    this.draft = { ...this.draft, ...patch };
+  }
+
+  getDraft(): { title: string; announced: boolean } { return { ...this.draft }; }
+
+  startFromDraft(): Promise<void> {
+    return this.start(this.draft.title.trim(), this.draft.announced);
+  }
+
   /** Aktueller Zustand (für Befehle, die je nach Zustand verschieden wirken). */
   state(): SessionModel["state"] { return this.model.state; }
 
@@ -194,6 +209,7 @@ export class RecordingSession {
 
   /** Schreibt das stop-Ereignis und stoppt den Rekorder, finalisiert nicht: die geschriebenen Teile sind die Sicherung (Review Focus 3). */
   async unload(): Promise<void> {
+    this.unwatchTracks();
     await this.dispatch({ type: "unload" });
     await this.releaseLock();
     this.journal = null;
@@ -211,6 +227,18 @@ export class RecordingSession {
       // Der Rekorder ist ohne Ereignis an uns zu Ende gegangen (z. B. in der Zeit, in der die Seite eingefroren war): als Unterbrechung buchen.
       this.handle = null;
       void this.dispatch({ type: "track-ended" });
+    } else if (visible && s === "recording" && this.handle !== null && this.captureWasLost()) {
+      // App-Wechsel am iPhone: der Track war stumm (oder ist es noch), der Rekorder läuft weiter und schriebe Stille. Beenden und als Unterbrechung buchen,
+      // damit Fortsetzen ein neues Segment (mit Nutzergeste) öffnet, statt eine Lücke als „Aufnahme läuft“ auszugeben.
+      // `handle` bleibt bis zum Ende von `stop()` gesetzt: ein Stopp des Nutzers in diesem Fenster wartet dann auf dasselbe Ende (close-recorder), und der letzte Chunk
+      // kommt vor dem Zusammensetzen im Journal an.
+      const h = this.handle;
+      try { await h.stop(); } catch { /* best effort */ }
+      if (this.handle === h && this.model.state === "recording") {
+        this.handle = null;
+        this.unwatchTracks();
+        await this.dispatch({ type: "track-ended" });
+      }
     }
     if (visible && (s === "starting" || s === "recording" || s === "paused" || s === "interrupted")) {
       await this.acquireLock(true);
@@ -218,6 +246,29 @@ export class RecordingSession {
       const after = this.model.state;
       if (after !== "starting" && after !== "recording" && after !== "paused" && after !== "interrupted") await this.releaseLock();
     }
+  }
+
+  /** Stumm gewesen (Ereignis `mute` seit dem Öffnen), noch stumm oder beendet? */
+  private captureWasLost(): boolean {
+    const w = this.trackWatch;
+    if (w === null) return false;
+    return w.sawMute || w.tracks.some((t) => t.muted || t.readyState === "ended");
+  }
+
+  private watchTracks(stream: MediaStream | null): void {
+    this.unwatchTracks();
+    if (stream === null) return;
+    const tracks = stream.getAudioTracks();
+    const watch = { tracks, sawMute: false, off: (): void => undefined };
+    const onMute = (): void => { watch.sawMute = true; };
+    for (const t of tracks) t.addEventListener("mute", onMute);
+    watch.off = (): void => { for (const t of tracks) t.removeEventListener("mute", onMute); };
+    this.trackWatch = watch;
+  }
+
+  private unwatchTracks(): void {
+    this.trackWatch?.off();
+    this.trackWatch = null;
   }
 
   // — Eingaben und Effekte —
@@ -269,7 +320,11 @@ export class RecordingSession {
     switch (e.type) {
       case "open-recorder": return this.openRecorder();
       case "pause-recorder": this.handle?.pause(); return;
-      case "resume-recorder": this.handle?.resume(); return;
+      case "resume-recorder":
+        this.handle?.resume();
+        // Eine Stummschaltung während der Pause ist erledigt, wenn der Track wieder spricht; sonst bucht die nächste Rückkehr eine Unterbrechung.
+        if (this.trackWatch !== null) this.trackWatch.sawMute = this.trackWatch.tracks.some((t) => t.muted);
+        return;
       case "close-recorder": {
         const h = this.handle;
         this.handle = null;
@@ -290,6 +345,11 @@ export class RecordingSession {
     this.cycle = cycle;
     const first = this.model.segment === 0;
     const s = this.settings();
+    this.unwatchTracks();
+    // Den Strom mitschneiden, den der Rekorder öffnet: sein Track meldet den App-Wechsel (`mute`).
+    const opened: { stream: MediaStream | null } = { stream: null };
+    const base = this.deps.recorderDeps;
+    const recorderDeps: RecorderDeps = { ...base, getUserMedia: async (c) => { const st = await base.getUserMedia(c); opened.stream = st; return st; } };
     const r = await startRecorder(
       {
         deviceId: s.deviceId,
@@ -299,7 +359,7 @@ export class RecordingSession {
         onFrame: (samples, dtMs) => this.onFrame(samples, dtMs),
         onEnded: (reason, detail) => this.onEnded(cycle, reason, detail),
       },
-      this.deps.recorderDeps,
+      recorderDeps,
     );
     const current = (): boolean => this.epoch === epoch && this.cycle === cycle && this.model.state === "starting";
     if ("kind" in r) {
@@ -318,6 +378,7 @@ export class RecordingSession {
       if (!current()) return this.discard(cycle, r);
     }
     this.handle = r;
+    this.watchTracks(opened.stream);
     await this.dispatchInline({ type: "started", mimeType: r.mimeType });
     // Das Mikrofon kann zwischen Öffnen und `started` verschwunden sein (Anlegen dauerte): als Unterbrechung buchen.
     // (`this.model` hat sich während des `await` geändert; die Typprüfung sieht das nicht, daher über den Getter.)
@@ -382,6 +443,7 @@ export class RecordingSession {
     if (cycle !== this.cycle || reason === "stopped") return;
     // Mikrofon- oder Rekorderfehler ist eine Unterbrechung: die Teile bleiben, Fortsetzen oder Stopp bleiben möglich.
     this.handle = null;
+    this.unwatchTracks();
     void this.dispatch({ type: "track-ended" });
   }
 
@@ -432,6 +494,7 @@ export class RecordingSession {
       if (this.chunkError !== null) return await this.finalFail(this.chunkError);
       await this.dispatchInline({ type: "finalized" });
     } finally {
+      this.unwatchTracks();
       await this.releaseLock();
       if (this.model.state === "done") { this.snapshot = null; this.publish(); }
     }

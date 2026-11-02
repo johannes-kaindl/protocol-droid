@@ -43,6 +43,27 @@ describe("ProtocolDroidPlugin", () => {
     expect(getLang()).toBe("en");
   });
 
+  describe("Aufnahmeformat (Plan 1b, B1)", () => {
+    const negotiated = async (supported: string[]): Promise<string | null> => {
+      class Rec { static isTypeSupported(t: string): boolean { return supported.includes(t); } }
+      vi.stubGlobal("window", { MediaRecorder: Rec, setInterval, clearInterval, addEventListener: () => undefined });
+      const plugin = await loaded();
+      const ctor = (plugin as unknown as { deps: { recorderDeps: { MediaRecorderCtor: typeof MediaRecorder } } }).deps.recorderDeps.MediaRecorderCtor;
+      const { negotiateMime } = await import("../src/vendor/code-kit/recorder");
+      return negotiateMime((t) => ctor.isTypeSupported(t));
+    };
+
+    it("nimmt audio/mp4, wenn es und WebM gehen (iPhone 18.4+, Chromium neu)", async () => {
+      expect(await negotiated(["audio/webm;codecs=opus", "audio/webm", "audio/mp4"])).toBe("audio/mp4");
+    });
+    it("fällt auf WebM zurück, wenn audio/mp4 fehlt", async () => {
+      expect(await negotiated(["audio/webm;codecs=opus", "audio/webm"])).toBe("audio/webm;codecs=opus");
+    });
+    it("ohne jedes Format bleibt es bei null", async () => {
+      expect(await negotiated([])).toBeNull();
+    });
+  });
+
   it("onunload wirft nicht", async () => {
     expect((await loaded()).onunload()).toBeUndefined();
   });
@@ -97,5 +118,17 @@ describe("ProtocolDroidPlugin", () => {
     vi.spyOn(session, "state").mockReturnValue("recording");
     toggle?.callback();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("der Befehl „starten oder stoppen“ nimmt Titel und Ankündigung aus dem Entwurf des Panels (Plan 1b, B3)", async () => {
+    const plugin = await loaded();
+    const mock = plugin as unknown as { commands: { id: string; callback(): void }[] };
+    const toggle = mock.commands.find((c) => c.id === "toggle-recording");
+    const session = plugin.session!;
+    session.setDraft({ title: "Test Mac", announced: true });
+    const start = vi.spyOn(session, "start").mockResolvedValue();
+    vi.spyOn(session, "state").mockReturnValue("idle");
+    toggle?.callback();
+    expect(start).toHaveBeenCalledWith("Test Mac", true);
   });
 });
