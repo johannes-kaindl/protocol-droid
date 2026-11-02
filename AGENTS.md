@@ -29,6 +29,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - `npm run lint`, `npm test`, `npm run check:pure`, `npm run build` einzeln; `npm run typecheck:test` prüft `tests/`.
 - `tools/sync-kit.sh` vendort neu, `tools/sync-kit.sh --check` vergleicht nur (Exit 1 bei Abweichung); Ablauf `../tools/kit-sync/README.md`.
 - `npm run deploy` baut und kopiert `main.js`, `manifest.json`, `styles.css` nach `$OBSIDIAN_PLUGIN_DIR`.
+- `npm run smoke:gui -- --port <port>` fährt den GUI-Smoke gegen eine Zweitinstanz mit künstlichem Mikrofon (Rezept im Kopf von `scripts/gui-smoke.ts`; Aufruf über `../tools/obsidian-cdp/messlauf.sh` mit `EXTRA_ARGS`); `npm run fixture:smoke` erzeugt `fixtures/smoke/signal.wav` (nicht getrackt).
 - `python3 ../tools/treiber_check.py` und `python3 ../tools/template_drift_check.py` prüfen Treiber und Vorlagen-Dateien des Dachs.
 
 ## Conventions
@@ -43,6 +44,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 
 - **`grep` ist auf dem Rechner ugrep und respektiert `.gitignore`** (Treffer in `src/vendor` können fehlen); im Zweifel `/usr/bin/grep`.
 - **Die Dateien `eslint.config.mjs`, `scripts/check-no-*.mjs` und `.github/workflows/release.yml` sind Vorlagen-Kopien** (`tools/template_drift_check.py`); Abweichungen nur in `eslint.overrides.mjs`.
+- **Künstliches Mikrofon im Smoke braucht `--disable-features=AudioServiceSandbox` (gemessen 2026-11-02, Obsidian 1.15.0, macOS):** ohne den Schalter öffnet `--use-fake-device-for-media-stream` zwar ein Gerät, die WAV-Datei kommt aber nicht an (Stille, Peak 0); mit ihm Peak 0,74 und 10 von 10 Punkten. Die Vorprobe im Treiber meldet es als `unmeasured`.
 
 ## Context index
 

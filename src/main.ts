@@ -1,4 +1,4 @@
-import { Notice, Plugin, getLanguage } from "obsidian";
+import { Notice, Plugin, getLanguage, normalizePath } from "obsidian";
 import { pickLang, setLang } from "./vendor/code-kit/i18n";
 import { findUnfinished } from "./vendor/code-kit/chunk-journal";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
@@ -43,6 +43,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     setLang(pickLang(rawLanguage()));
     const saved = (await this.loadData()) as Partial<ProtocolDroidSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+    this.settings.rootFolder = normalizePath(this.settings.rootFolder); // der Vergleich mit Adapter-Pfaden (activeFolder) braucht die normalisierte Form
 
     const notes = vaultNotes(this.app);
     this.deps = {

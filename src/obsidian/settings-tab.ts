@@ -1,4 +1,4 @@
-import { PluginSettingTab, type App, type Setting, type SettingDefinitionItem } from "obsidian";
+import { PluginSettingTab, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
 import { githubHelpUrls, helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
 import { renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
@@ -59,8 +59,8 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     setting.setName(t("settings.rootFolder")).setDesc(t("settings.rootFolderDesc"));
     setting.addText((text) => {
       text.setValue(this.host.settings.rootFolder).onChange((v) => {
-        const root = v.trim();
-        if (root === "") return; // leer ist kein Ordner: der alte Wert bleibt
+        const root = normalizePath(v.trim());
+        if (v.trim() === "") return; // leer ist kein Ordner: der alte Wert bleibt
         this.host.settings.rootFolder = root;
         void this.host.saveSettings();
       });

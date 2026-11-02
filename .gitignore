@@ -8,3 +8,4 @@ data.json
 .superpowers/
 .shots.mjs
 .claude/
+fixtures/smoke/signal.wav
