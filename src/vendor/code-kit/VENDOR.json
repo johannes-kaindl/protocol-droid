@@ -2,5 +2,5 @@
   "source": "code-kit",
   "version": "0.46.0",
   "sha": "8e5421c",
-  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, recorder.ts"
+  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, recorder.ts"
 }

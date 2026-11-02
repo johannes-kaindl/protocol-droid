@@ -8,7 +8,7 @@
       "dir": "src/vendor/code-kit",
       "source": "code-kit",
       "from": "src/ts/pure",
-      "modules": ["pcm", "audio-quality", "chunk-journal", "rel-path", "marker-zone", "i18n", "busy-guard"]
+      "modules": ["pcm", "audio-quality", "chunk-journal", "rel-path", "marker-zone", "i18n", "busy-guard", "filename-template", "local-stamp"]
     },
     {
       "dir": "src/vendor/code-kit",

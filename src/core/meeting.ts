@@ -1,0 +1,75 @@
+import { buildFilename } from "../vendor/code-kit/filename-template";
+import { localDate, localParts, localTime } from "../vendor/code-kit/local-stamp";
+import { wrapZone, type ZoneMarkers } from "../vendor/code-kit/marker-zone";
+
+/** Ordner und Notiz einer Besprechung. Rein, ohne `obsidian`-Import (PROF-OBS-03/04).
+ *  `audio` trägt volle Vault-Pfade: jede Besprechung hat eine `aufnahme.webm`, ein Kurzlink wäre mehrdeutig. */
+export interface MeetingMeta {
+  start: Date;
+  title: string;
+  announced: boolean;
+  audio: string[];
+  end?: Date;
+}
+
+/** Marken der Zone, unter die spätere Pläne schreiben, ohne Text außerhalb zu berühren (Spec §3, Fehlschlag 6).
+ *  Obsidian-Kommentare: im Lesemodus unsichtbar. */
+export const MEETING_ZONE: ZoneMarkers = { begin: "%% protocol-droid:begin %%", end: "%% protocol-droid:end %%" };
+
+const FALLBACK_TITLE = "Besprechung";
+
+/** `2026-11-02 1430 Besprechung`: Adapter auf das Kit (`buildFilename`, Zeichenklasse und Ersatz `_` dort). Ortszeit; ein leerer Titel
+ *  wird zu `Besprechung`. */
+export function meetingBaseName(start: Date, title: string): string {
+  const p = localParts(start);
+  return buildFilename(
+    "{date} {time} {title}",
+    { date: localDate(start), time: `${p.hour}${p.minute}`, title: title.trim() === "" ? FALLBACK_TITLE : title },
+    { onInvalid: "replace" },
+  );
+}
+
+/** Frontmatter nach der Festlegung in Plan 1 (gilt für alle Pläne). Listen als YAML-Listen, Links in Anführungszeichen. */
+export function meetingFrontmatter(m: MeetingMeta): Record<string, unknown> {
+  return {
+    type: "meeting",
+    date: localDate(m.start),
+    start: localTime(m.start),
+    end: m.end ? localTime(m.end) : null,
+    // Wanduhr, Pausen inklusive
+    duration_min: m.end ? Math.round((m.end.getTime() - m.start.getTime()) / 60000) : null,
+    location: null,
+    participants: [],
+    agenda: [],
+    speakers: {},
+    recording_announced: m.announced,
+    audio: m.audio.map((p) => `[[${p}]]`),
+    pd_stage: "recorded",
+    pd_version: 1,
+  };
+}
+
+const BASE_BLOCK = [
+  "```base",
+  "filters:",
+  "  and:",
+  "    - file.path == this.file.path",
+  "views:",
+  "  - type: table",
+  "    name: Besprechung",
+  "    order:",
+  "      - note.date",
+  "      - note.start",
+  "      - note.end",
+  "      - note.duration_min",
+  "      - note.participants",
+  "      - note.agenda",
+  "      - note.recording_announced",
+  "      - note.audio",
+  "```",
+].join("\n");
+
+/** Notizkörper: ein base-Codeblock, der die Eigenschaften der eigenen Notiz zeigt (`this.file.path`), darunter die leere Zone. */
+export function meetingBody(): string {
+  return `${BASE_BLOCK}\n\n${wrapZone("", MEETING_ZONE)}\n`;
+}
