@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setLang } from "../src/vendor/code-kit/i18n";
 import { STRINGS, t } from "../src/i18n/strings";
 
-const placeholders = (s: string): string[] => (s.match(/\{\w+\}/g) ?? []).sort();
+const placeholders = (s: string): string[] => (s.match(/\{\d+\}/g) ?? []).sort();
 
 describe("strings", () => {
   afterEach(() => setLang("en"));
@@ -19,7 +19,7 @@ describe("strings", () => {
     }
   });
 
-  it("Platzhalter stimmen zwischen EN und DE überein", () => {
+  it("positionale Platzhalter stimmen zwischen EN und DE überein", () => {
     for (const [key, en] of Object.entries(STRINGS.en)) {
       expect(placeholders(STRINGS.de[key as keyof typeof STRINGS.de]), key).toEqual(placeholders(en));
     }

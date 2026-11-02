@@ -7,5 +7,4 @@ data.json
 .gui-smoke.mjs
 .superpowers/
 .shots.mjs
-.probe-adapter.mjs
 .claude/

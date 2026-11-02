@@ -1,15 +1,36 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeFakeApp } from "./vendor/kit/obsidian-mock";
 import { getLang, setLang } from "../src/vendor/code-kit/i18n";
 import ProtocolDroidPlugin from "../src/main";
 
-describe("ProtocolDroidPlugin", () => {
-  afterEach(() => setLang("en"));
+const locale = vi.hoisted(() => ({ value: "en" }));
+vi.mock("obsidian", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getLanguage: () => locale.value,
+}));
 
-  it("lädt und entlädt, ohne zu werfen", () => {
-    const plugin = new ProtocolDroidPlugin(makeFakeApp() as never, { id: "protocol-droid" } as never);
-    expect(() => plugin.onload()).not.toThrow();
-    expect(getLang()).toMatch(/^(en|de)$/);
-    expect(() => plugin.onunload()).not.toThrow();
+function loaded(): ProtocolDroidPlugin {
+  const plugin = new ProtocolDroidPlugin(makeFakeApp() as never, { id: "protocol-droid" } as never);
+  plugin.onload();
+  return plugin;
+}
+
+describe("ProtocolDroidPlugin", () => {
+  afterEach(() => {
+    locale.value = "en";
+    setLang("en");
+  });
+
+  it("onload übernimmt die Sprache der Obsidian-Locale", () => {
+    locale.value = "de";
+    loaded();
+    expect(getLang()).toBe("de");
+    locale.value = "en-GB";
+    loaded();
+    expect(getLang()).toBe("en");
+  });
+
+  it("onunload wirft nicht", () => {
+    expect(() => loaded().onunload()).not.toThrow();
   });
 });
