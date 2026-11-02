@@ -1,38 +1,65 @@
 {
   "sources": {
-    "obsidian-kit": { "ref": "0.75.0" },
-    "code-kit": { "ref": "0.46.0" }
+    "obsidian-kit": {
+      "ref": "0.75.0"
+    },
+    "code-kit": {
+      "ref": "0.46.0"
+    }
   },
   "targets": [
     {
       "dir": "src/vendor/code-kit",
       "source": "code-kit",
       "from": "src/ts/pure",
-      "modules": ["pcm", "audio-quality", "chunk-journal", "rel-path", "marker-zone", "i18n", "busy-guard", "filename-template", "local-stamp"]
+      "modules": [
+        "pcm",
+        "audio-quality",
+        "chunk-journal",
+        "rel-path",
+        "marker-zone",
+        "i18n",
+        "busy-guard",
+        "filename-template",
+        "local-stamp"
+      ]
     },
     {
       "dir": "src/vendor/code-kit",
       "source": "code-kit",
       "from": "src/ts/web",
-      "modules": ["recorder"]
+      "modules": [
+        "recorder"
+      ]
     },
     {
       "dir": "src/vendor/kit",
       "source": "obsidian-kit",
       "from": "src/pure",
-      "modules": ["frontmatter-patch", "frontmatter"]
+      "modules": [
+        "frontmatter-patch",
+        "frontmatter"
+      ]
     },
     {
       "dir": "src/vendor/kit-obsidian",
       "source": "obsidian-kit",
       "from": "src/obsidian",
-      "modules": ["hub"]
+      "modules": [
+        "hub",
+        "help-setting",
+        "settings_walker",
+        "confirm",
+        "folder-suggest"
+      ]
     },
     {
       "dir": "tests/vendor/kit",
       "source": "obsidian-kit",
       "from": "src/testing",
-      "modules": ["obsidian-mock"]
+      "modules": [
+        "obsidian-mock"
+      ]
     }
   ]
 }

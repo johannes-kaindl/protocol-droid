@@ -1,1 +1,67 @@
-/* Protocol Droid: Platzhalter. Die Stile kommen mit der Aufnahme-Ansicht (Plan 1, Task 9ff.). */
+/* Protocol Droid: nur Theme-Variablen, Präfix pd-. Status nie nur über Farbe: Icon und Wort stehen immer daneben. */
+.pd-panel { display: flex; flex-direction: column; gap: var(--size-4-3); padding: var(--size-4-2); }
+.pd-row { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.pd-label { font-size: var(--font-ui-small); color: var(--text-muted); }
+.pd-title { width: 100%; }
+.pd-announced { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); }
+.pd-help { flex-basis: 100%; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.pd-status { display: flex; align-items: center; gap: var(--size-4-2); font-weight: var(--font-semibold); }
+.pd-status-icon { display: inline-flex; }
+.pd-status.is-ok { color: var(--text-success); }
+.pd-status.is-warning { color: var(--text-warning); }
+.pd-status.is-error { color: var(--text-error); }
+.pd-status.is-checking { color: var(--text-muted); }
+.pd-time { font-size: var(--font-ui-larger); font-variant-numeric: tabular-nums; }
+.pd-level { height: var(--size-4-2); background: var(--background-modifier-border); border-radius: var(--radius-s); overflow: hidden; }
+.pd-level-fill { height: 100%; width: 0; background: var(--interactive-accent); }
+.pd-level-text { font-size: var(--font-ui-smaller); color: var(--text-muted); min-height: 1em; font-variant-numeric: tabular-nums; }
+.pd-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.pd-error { padding: var(--size-4-2); border: 1px solid var(--text-error); border-radius: var(--radius-m); color: var(--text-error); }
+.pd-hints-heading { margin: 0; font-size: var(--font-ui-small); color: var(--text-muted); }
+.pd-hints { margin: 0; padding-left: var(--size-4-5); }
+.pd-hint-none { color: var(--text-muted); list-style: none; margin-left: calc(-1 * var(--size-4-5)); }
+.pd-hidden { display: none; }
+.pd-statusbar { cursor: pointer; }
+.pd-statusbar-icon { margin-right: var(--size-4-1); }
+
+/* Hub-Tab-Leiste (obsidian-kit hub.ts, HUB_CSS) */
+/* Hub-Tab-Leiste (obsidian-kit: buildHubInto). Die vier nummerierten Zutaten gehören
+   zusammen — jede einzeln ist wirkungslos, s. Modulkopf von src/obsidian/hub.ts. */
+.okit-hub-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.okit-hub-tabs {
+  display: flex;
+  flex-wrap: wrap;                 /* (1) erlaubt die zweite Zeile */
+  gap: var(--size-2-1);
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+/* box-shadow: none nimmt dem nativen <button> nur seinen Ruhe-Schatten. Obsidians
+   Fokusring bleibt: button:focus-visible { box-shadow: 0 0 0 3px … } hat mit (0,1,1) die
+   höhere Spezifität als .okit-hub-tab (0,1,0) — geprüft in Obsidians app.css. */
+.okit-hub-tab {
+  display: flex;
+  flex: 1 1 auto;                  /* (2) Basis = Inhaltsbreite, sonst bricht nichts um */
+  min-width: 0;                    /* (3) hebt min-width:auto auf, sonst sprengt ein langes Label die Zeile */
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-1);
+  padding: var(--size-2-3) var(--size-4-2);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.okit-hub-tab-label {              /* (4) ohne eigenes Label-Element kann nichts ellipsieren */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.okit-hub-tab-icon { display: inline-flex; flex: 0 0 auto; }
+.okit-hub-tab:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.okit-hub-tab.is-active { color: var(--text-normal); border-bottom-color: var(--interactive-accent); }
+.okit-hub-content { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+.okit-hub-panel { height: 100%; overflow: auto; }
+.okit-hub-panel.is-hidden { display: none; }

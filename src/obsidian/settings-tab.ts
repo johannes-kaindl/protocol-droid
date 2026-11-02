@@ -1,0 +1,96 @@
+import { PluginSettingTab, type App, type Setting, type SettingDefinitionItem } from "obsidian";
+import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
+import { githubHelpUrls, helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
+import { renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
+import { FolderSuggest } from "../vendor/kit-obsidian/folder-suggest";
+import { t } from "../i18n/strings";
+import type { ProtocolDroidSettings } from "../main";
+
+/** Was der Tab vom Plugin braucht. */
+export interface SettingsHost {
+  settings: ProtocolDroidSettings;
+  saveSettings(): Promise<void>;
+  listDevices(): Promise<InputDevice[]>;
+}
+
+type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
+
+export class ProtocolDroidSettingTab extends PluginSettingTab {
+  private cleanupPrevious: () => void = () => {};
+
+  constructor(app: App, plugin: ConstructorParameters<typeof PluginSettingTab>[1], private readonly host: SettingsHost) {
+    super(app, plugin);
+  }
+
+  /** Deklarativ (Obsidian ab 1.13 rendert das selbst); darunter zeichnet `display()` dieselbe Struktur mit dem Kit-Walker nach.
+   *  Die Hilfe-Zeile ist immer das ERSTE Element (UI-STANDARD §8). */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const defs: (ItemDef | ReturnType<typeof helpSettingDefinition>)[] = [
+      helpSettingDefinition({
+        ...githubHelpUrls("protocol-droid"),
+        texts: { name: t("settings.helpName"), desc: t("settings.helpDesc"), openDocs: t("settings.helpOpenDocs"), reportIssue: t("settings.helpReport") },
+      }),
+      { name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } },
+      { name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } },
+      { name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } },
+    ];
+    return defs as unknown as SettingDefinitionItem[];
+  }
+
+  /** Host-Vertrag der deklarativen Controls (nativ ab 1.13 und im Kit-Walker). */
+  getControlValue(key: string): unknown {
+    return (this.host.settings as unknown as Record<string, unknown>)[key];
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === "keepScreenOn") {
+      this.host.settings.keepScreenOn = Boolean(value);
+      await this.host.saveSettings();
+    }
+  }
+
+  display(): void {
+    this.cleanupPrevious();
+    this.containerEl.empty();
+    this.cleanupPrevious = renderSettingDefinitions(this.containerEl, this.getSettingDefinitions(), this, this.app);
+  }
+
+  private renderRoot(setting: Setting): void {
+    setting.setName(t("settings.rootFolder")).setDesc(t("settings.rootFolderDesc"));
+    setting.addText((text) => {
+      text.setValue(this.host.settings.rootFolder).onChange((v) => {
+        const root = v.trim();
+        if (root === "") return; // leer ist kein Ordner: der alte Wert bleibt
+        this.host.settings.rootFolder = root;
+        void this.host.saveSettings();
+      });
+      text.inputEl.setAttribute("aria-label", t("settings.rootFolder"));
+      new FolderSuggest(this.app, text.inputEl);
+    });
+  }
+
+  private renderDevice(setting: Setting): void {
+    setting.setName(t("settings.device")).setDesc(t("settings.deviceDesc"));
+    setting.addDropdown((dd) => {
+      dd.addOption("", t("settings.deviceDefault")).setValue(this.host.settings.deviceId ?? "");
+      dd.onChange((v) => {
+        this.host.settings.deviceId = v === "" ? undefined : v;
+        void this.host.saveSettings();
+      });
+      // Die Liste kommt asynchron; bis dahin steht der Systemstandard bzw. der gespeicherte Wert.
+      void this.host.listDevices().then((devices) => {
+        for (const d of devices) dd.addOption(d.deviceId, d.label);
+        dd.setValue(this.host.settings.deviceId ?? "");
+      });
+    });
+  }
+}
+
+/** Geräteliste aus dem Browser; leer, wenn die API fehlt oder der Zugriff scheitert. */
+export async function browserDevices(): Promise<InputDevice[]> {
+  try {
+    return await listInputDevices(navigator.mediaDevices);
+  } catch {
+    return [];
+  }
+}

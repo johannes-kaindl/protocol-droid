@@ -1,10 +1,14 @@
-import { Plugin, getLanguage } from "obsidian";
+import { Notice, Plugin, getLanguage } from "obsidian";
 import { pickLang, setLang } from "./vendor/code-kit/i18n";
 import { findUnfinished } from "./vendor/code-kit/chunk-journal";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
 import { RecordingSession, recoverAll, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
+import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
+import { bindStatusBar } from "./obsidian/status-bar";
+import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab";
+import { t } from "./i18n/strings";
 
 export type ProtocolDroidSettings = SessionSettings;
 
@@ -33,6 +37,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   unfinished: string[] = [];
 
   private deps: RecordingSessionDeps | null = null;
+  private unbindStatusBar: (() => void) | null = null;
 
   async onload(): Promise<void> {
     setLang(pickLang(rawLanguage()));
@@ -53,14 +58,78 @@ export default class ProtocolDroidPlugin extends Plugin {
     };
     this.session = new RecordingSession(this.deps, () => this.settings);
 
+    const session = this.session;
+    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session));
+    this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
+    this.registerCommands(session);
+    this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
+    this.addSettingTab(new ProtocolDroidSettingTab(this.app, this, {
+      settings: this.settings,
+      saveSettings: () => this.saveSettings(),
+      listDevices: browserDevices,
+    }));
+
     this.registerDomEvent(document, "visibilitychange", () => {
       void this.session?.handleVisibility(document.visibilityState === "visible");
     });
-    this.app.workspace.onLayoutReady(() => { void this.refreshUnfinished(); });
+    this.app.workspace.onLayoutReady(() => {
+      void this.refreshUnfinished().then((found) => {
+        if (found.length > 0) new Notice(t("notice.unfinished"));
+      });
+    });
+  }
+
+  private registerCommands(session: RecordingSession): void {
+    this.addCommand({
+      id: "toggle-recording",
+      name: t("cmd.toggle"),
+      callback: () => {
+        const s = session.state();
+        if (s === "idle" || s === "done" || s === "failed") {
+          void session.start("", false);
+          void this.openView();
+        } else {
+          void session.stop();
+        }
+      },
+    });
+    this.addCommand({
+      id: "pause-recording",
+      name: t("cmd.pause"),
+      checkCallback: (checking) => {
+        const s = session.state();
+        if (s !== "recording" && s !== "paused" && s !== "interrupted") return false;
+        if (!checking) { if (s === "recording") session.pause(); else void session.resume(); }
+        return true;
+      },
+    });
+    this.addCommand({ id: "open", name: t("cmd.open"), callback: () => { void this.openView(); } });
+    this.addCommand({
+      id: "recover",
+      name: t("cmd.recover"),
+      checkCallback: (checking) => {
+        if (this.unfinished.length === 0) return false;
+        if (!checking) void this.recoverWithNotice();
+        return true;
+      },
+    });
+  }
+
+  private async openView(): Promise<void> {
+    await activateView(this.app);
+  }
+
+  private async recoverWithNotice(): Promise<void> {
+    const res = await this.recover();
+    const failed = res.filter((r) => r.error !== undefined);
+    const ok = res.length - failed.length;
+    if (ok > 0) new Notice(t("notice.recovered", ok));
+    if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => f.error).join(", ")));
   }
 
   onunload(): void {
     // Obsidian wartet nicht auf Versprechen; die bereits geschriebenen Teile sind die Sicherung.
+    this.unbindStatusBar?.();
     void this.session?.unload();
   }
 
@@ -72,7 +141,8 @@ export default class ProtocolDroidPlugin extends Plugin {
   async refreshUnfinished(): Promise<string[]> {
     if (this.deps === null) return [];
     try {
-      this.unfinished = await findUnfinished(this.deps.store, this.settings.rootFolder);
+      const active = this.session?.activeFolder() ?? null;
+      this.unfinished = (await findUnfinished(this.deps.store, this.settings.rootFolder)).filter((f) => f !== active);
     } catch (e) {
       console.error("protocol-droid: search for unfinished recordings failed", e);
       this.unfinished = [];
@@ -83,7 +153,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   /** Stellt alle unfertigen Aufnahmen wieder her (Task 10: Befehl `recover`). */
   async recover(): ReturnType<typeof recoverAll> {
     if (this.deps === null) return [];
-    const res = await recoverAll(this.deps, this.settings.rootFolder);
+    const res = await recoverAll(this.deps, this.settings.rootFolder, [this.session?.activeFolder() ?? null]);
     await this.refreshUnfinished();
     return res;
   }

@@ -64,4 +64,20 @@ describe("ProtocolDroidPlugin", () => {
     const plugin = await loaded(app);
     await vi.waitFor(() => expect(plugin.unfinished).toEqual(["Protocol Droid/Alt"]));
   });
+
+  it("registriert die Befehle, genau eine Ansicht, und `recover` nur bei unfertiger Aufnahme", async () => {
+    const plugin = await loaded();
+    // Der Obsidian-Mock sammelt Befehle und Ansichten in öffentlichen Feldern, die die echten Typen nicht kennen.
+    const mock = plugin as unknown as { commands: { id: string; checkCallback(checking: boolean): boolean }[]; views: Record<string, unknown> };
+    const ids = mock.commands.map((c) => c.id).sort();
+    expect(ids).toEqual(["open", "pause-recording", "recover", "toggle-recording"]);
+    expect(Object.keys(mock.views)).toEqual(["protocol-droid-view"]);
+    const recover = mock.commands.find((c) => c.id === "recover");
+    plugin.unfinished = [];
+    expect(recover?.checkCallback(true)).toBe(false);
+    plugin.unfinished = ["Protocol Droid/Alt"];
+    expect(recover?.checkCallback(true)).toBe(true);
+    const pause = mock.commands.find((c) => c.id === "pause-recording");
+    expect(pause?.checkCallback(true)).toBe(false); // ohne Aufnahme nicht sichtbar
+  });
 });
