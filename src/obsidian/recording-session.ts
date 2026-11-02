@@ -127,6 +127,10 @@ export class RecordingSession {
   private readonly listeners = new Set<(v: SessionView) => void>();
   private pending = 0;
   private tail: Promise<void> = Promise.resolve();
+  /** Zählt jeden Start und jedes Fortsetzen nach Unterbrechung: ein Öffnungs-Effekt, dessen Epoche überholt ist, gehört zu einem verworfenen Start. */
+  private epoch = 0;
+  /** Erster Schreibfehler eines Chunks: auch dann sichtbar, wenn er erst im Nachlauf des Stopps auftritt (Zustand finalizing). */
+  private chunkError: string | null = null;
 
   constructor(private readonly deps: RecordingSessionDeps, private readonly settings: () => SessionSettings) {}
 
@@ -140,6 +144,10 @@ export class RecordingSession {
   async start(title: string, announced: boolean): Promise<void> {
     const step = reduceSession(this.model, { type: "start" });
     if (step.model === this.model) return; // Doppelstart (Review Focus 5)
+    // Nach einem Fehler oder Ende läuft u. U. noch das Zusammensetzen der vorigen Aufnahme; ein neuer Start würde dessen Felder überschreiben.
+    if (this.pending > 0 && (this.model.state === "failed" || this.model.state === "done")) return;
+    this.epoch++;
+    this.chunkError = null;
     this.title = title;
     this.announced = announced;
     this.startedAt = this.deps.now();
@@ -154,9 +162,20 @@ export class RecordingSession {
     await this.enqueue(step.effects);
   }
 
+  /** Aktueller Zustand (für Befehle, die je nach Zustand verschieden wirken). */
+  state(): SessionModel["state"] { return this.model.state; }
+
   pause(): void { void this.dispatch({ type: "pause" }); }
 
-  async resume(): Promise<void> { await this.dispatch({ type: "resume" }); }
+  async resume(): Promise<void> {
+    if (this.model.state === "interrupted") this.epoch++;
+    await this.dispatch({ type: "resume" });
+  }
+
+  /** Ordner der Aufnahme, deren Journal diese Sitzung gerade hält (sonst `null`): `recoverAll` darf ihn nicht anfassen. */
+  activeFolder(): string | null {
+    return this.journal !== null ? this.folder : null;
+  }
 
   async stop(): Promise<void> {
     if (this.model.state === "recording" || this.model.state === "paused" || this.model.state === "interrupted") this.stoppedAt = this.deps.now();
@@ -178,7 +197,12 @@ export class RecordingSession {
   /** Rückkehr in den Vordergrund: nur den Wake Lock neu anfordern. Das Mikrofon öffnet erst ein Klick auf Fortsetzen (Nutzergeste für iOS). */
   async handleVisibility(visible: boolean): Promise<void> {
     const s = this.model.state;
-    if (visible && (s === "starting" || s === "recording" || s === "paused" || s === "interrupted")) await this.acquireLock(true);
+    if (visible && (s === "starting" || s === "recording" || s === "paused" || s === "interrupted")) {
+      await this.acquireLock(true);
+      // Gestoppt, während die Anforderung lief: nicht für immer wach halten.
+      const after = this.model.state;
+      if (after !== "starting" && after !== "recording" && after !== "paused" && after !== "interrupted") await this.releaseLock();
+    }
   }
 
   // — Eingaben und Effekte —
@@ -244,6 +268,9 @@ export class RecordingSession {
   }
 
   private async openRecorder(): Promise<void> {
+    // Ein Öffnungs-Effekt, der hinter einem laufenden wartete, während der Nutzer stoppte: nichts mehr zu öffnen.
+    if (this.model.state !== "starting") return;
+    const epoch = this.epoch;
     const cycle = newCycle();
     this.cycle = cycle;
     const first = this.model.segment === 0;
@@ -259,7 +286,7 @@ export class RecordingSession {
       },
       this.deps.recorderDeps,
     );
-    const current = (): boolean => this.cycle === cycle && this.model.state === "starting";
+    const current = (): boolean => this.epoch === epoch && this.cycle === cycle && this.model.state === "starting";
     if ("kind" in r) {
       if (current()) await this.dispatchInline({ type: "start-failed", reason: startErrorText(r) });
       return;
@@ -277,7 +304,13 @@ export class RecordingSession {
     }
     this.handle = r;
     await this.dispatchInline({ type: "started", mimeType: r.mimeType });
-    if (this.model.state === "recording" && this.lock === null) await this.acquireLock(false);
+    // Das Mikrofon kann zwischen Öffnen und `started` verschwunden sein (Anlegen dauerte): als Unterbrechung buchen.
+    // (`this.model` hat sich während des `await` geändert; die Typprüfung sieht das nicht, daher über den Getter.)
+    if (r.state === "stopped" && this.handle === r && this.state() === "recording") {
+      this.handle = null;
+      void this.dispatch({ type: "track-ended" });
+    }
+    if (this.state() === "recording" && this.lock === null) void this.acquireLock(false);
   }
 
   /** Ein Rekorder, den niemand mehr braucht (Start verworfen, Anlegen gescheitert): schließen, ohne Zustand zu ändern. */
@@ -316,6 +349,7 @@ export class RecordingSession {
       await j.appendPart(cycle.segment, data);
     } catch (e) {
       // Kein Wiederholen (das Teil wäre doppelt). Nicht abwarten: der Fehler stoppt den Rekorder, und close-recorder wartet auf dessen Ende.
+      this.chunkError ??= `write-failed: ${message(e)}`;
       void this.dispatch({ type: "write-failed", reason: `write-failed: ${message(e)}` });
       throw e;
     }
@@ -377,6 +411,8 @@ export class RecordingSession {
           return await this.finalFail(`finalize-failed: ${message(e)}`);
         }
       }
+      // Ein Chunk des Nachlaufs konnte nicht geschrieben werden: die Datei existiert, aber das Ende fehlt. Nie „gespeichert“ melden.
+      if (this.chunkError !== null) return await this.finalFail(this.chunkError);
       await this.dispatchInline({ type: "finalized" });
     } finally {
       await this.releaseLock();
@@ -444,9 +480,11 @@ async function sniffExtensions(store: BinaryStore, folder: string): Promise<Map<
 export async function recoverAll(
   deps: RecordingSessionDeps,
   rootFolder: string,
+  /** Ordner, die nicht angefasst werden (die laufende Aufnahme: `RecordingSession.activeFolder()`). */
+  skip: readonly (string | null)[] = [],
 ): Promise<{ folder: string; files: string[]; error?: string }[]> {
   const out: { folder: string; files: string[]; error?: string }[] = [];
-  for (const folder of await findUnfinished(deps.store, rootFolder)) {
+  for (const folder of (await findUnfinished(deps.store, rootFolder)).filter((f) => !skip.includes(f))) {
     const manifest = await readManifest(deps.store, folder);
     const sniffed = await sniffExtensions(deps.store, folder);
     let segments: FinalizedSegment[];

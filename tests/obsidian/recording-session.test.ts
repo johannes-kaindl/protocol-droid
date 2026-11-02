@@ -367,4 +367,78 @@ describe("RecordingSession", () => {
     expect(res.find((r) => r.folder === "Protocol Droid/leer")?.error).toBe("no-audio");
     expect(res.find((r) => r.folder === "Protocol Droid/gut")?.files).toEqual(["Protocol Droid/gut/aufnahme.webm"]);
   });
+
+  // — Befunde der Task-Prüfung (I1–I4) —
+
+  it("Stopp und Neustart während der Berechtigungsabfrage öffnen genau ein lebendes Mikrofon (I1)", async () => {
+    const answers: ((s: FakeStream) => void)[] = [];
+    const streams: FakeStream[] = [];
+    const e = setup({ getUserMedia: () => new Promise((res) => { answers.push((s) => { streams.push(s); res(s); }); }) });
+    const first = START(e); // Abfrage 1 offen
+    await e.session.stop();
+    const second = START(e); // Nutzer startet erneut, solange Abfrage 1 offen ist
+    answers[0]?.(new FakeStream());
+    await settle();
+    answers[1]?.(new FakeStream());
+    await Promise.all([first, second]);
+    await settle();
+    expect(e.last().model.state).toBe("recording");
+    const live = streams.filter((s) => s.track.readyState === "live");
+    expect(live).toHaveLength(1);
+    live[0]?.track.end(); // das Mikrofon der laufenden Aufnahme fällt weg: es muss bemerkt werden
+    await settle();
+    expect(e.last().model.state).toBe("interrupted");
+  });
+
+  it("ein Schreibfehler im Nachlauf des Stopps wird nicht als „gespeichert“ gemeldet (I2)", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1, 2, 3);
+    await settle();
+    rec.tail = new Blob([new Uint8Array([4])]);
+    e.store.failWrite = /\.part$/;
+    await e.session.stop();
+    expect(e.last().model.state).toBe("failed");
+    expect(e.last().model.error).toMatch(/^write-failed/);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2, 3]); // die Datei existiert, das Ende fehlt
+  });
+
+  it("start während des Zusammensetzens der vorigen Aufnahme ist wirkungslos (I3)", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1);
+    await settle();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const read = e.store.readBinary.bind(e.store);
+    e.store.readBinary = async (p: string) => { await gate; return read(p); };
+    e.store.failWrite = /\.part$/;
+    rec.emit(2); // Schreibfehler -> failed, close-recorder/finalize laufen
+    await settle();
+    expect(e.last().model.state).toBe("failed");
+    const before = e.getUserMedia.mock.calls.length;
+    await e.session.start("Zweite", false);
+    expect(e.getUserMedia.mock.calls.length).toBe(before);
+    e.store.failWrite = null;
+    release();
+    await settle();
+    expect(e.notes.get(`${e.folder}/2026-11-02 1430 Sitzung.md`)?.frontmatter["audio"]).toEqual([`[[${e.folder}/aufnahme.webm]]`]);
+  });
+
+  it("recoverAll lässt den Ordner der laufenden Aufnahme unangetastet (I4)", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1);
+    await settle();
+    expect(e.session.activeFolder()).toBe(e.folder);
+    expect(await recoverAll(e.deps, "Protocol Droid", [e.session.activeFolder()])).toEqual([]);
+    rec.emit(2);
+    await settle();
+    await e.session.stop();
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+    expect(e.session.activeFolder()).toBeNull();
+  });
 });
