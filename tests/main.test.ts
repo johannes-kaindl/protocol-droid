@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFakeApp } from "./vendor/kit/obsidian-mock";
 import { getLang, setLang } from "../src/vendor/code-kit/i18n";
 import ProtocolDroidPlugin from "../src/main";
@@ -9,28 +9,59 @@ vi.mock("obsidian", async (importOriginal) => ({
   getLanguage: () => locale.value,
 }));
 
-function loaded(): ProtocolDroidPlugin {
-  const plugin = new ProtocolDroidPlugin(makeFakeApp() as never, { id: "protocol-droid" } as never);
-  plugin.onload();
+function appWithAdapter(): ReturnType<typeof makeFakeApp> {
+  const app = makeFakeApp();
+  app.vault.adapter.exists = vi.fn(async () => false);
+  app.vault.adapter.list = vi.fn(async () => ({ files: [], folders: [] }));
+  return app;
+}
+
+async function loaded(app: unknown = appWithAdapter()): Promise<ProtocolDroidPlugin> {
+  const plugin = new ProtocolDroidPlugin(app as never, { id: "protocol-droid" } as never);
+  await plugin.onload();
   return plugin;
 }
 
 describe("ProtocolDroidPlugin", () => {
+  beforeEach(() => {
+    // Testumgebung ist node: die vier Browser-Globale, die onload anfasst
+    vi.stubGlobal("window", { MediaRecorder: class {}, setInterval, clearInterval });
+    vi.stubGlobal("document", { visibilityState: "visible" });
+  });
   afterEach(() => {
+    vi.unstubAllGlobals();
     locale.value = "en";
     setLang("en");
   });
 
-  it("onload übernimmt die Sprache der Obsidian-Locale", () => {
+  it("onload übernimmt die Sprache der Obsidian-Locale", async () => {
     locale.value = "de";
-    loaded();
+    await loaded();
     expect(getLang()).toBe("de");
     locale.value = "en-GB";
-    loaded();
+    await loaded();
     expect(getLang()).toBe("en");
   });
 
-  it("onunload wirft nicht", () => {
-    expect(() => loaded().onunload()).not.toThrow();
+  it("onunload wirft nicht", async () => {
+    expect((await loaded()).onunload()).toBeUndefined();
+  });
+
+  it("Einstellungen haben die Vorgaben und übernehmen Gespeichertes", async () => {
+    const plugin = await loaded();
+    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true });
+    const other = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
+    await other.saveData({ rootFolder: "Sitzungen", keepScreenOn: false });
+    await other.onload();
+    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false });
+  });
+
+  it("onload findet unfertige Aufnahmen nach onLayoutReady", async () => {
+    const app = appWithAdapter();
+    const adapter = app.vault.adapter;
+    adapter.exists.mockImplementation(async (p: string) => p === "Protocol Droid" || p === "Protocol Droid/Alt/.recording-parts");
+    adapter.list = vi.fn(async () => ({ files: [], folders: ["Protocol Droid/Alt"] }));
+    const plugin = await loaded(app);
+    await vi.waitFor(() => expect(plugin.unfinished).toEqual(["Protocol Droid/Alt"]));
   });
 });

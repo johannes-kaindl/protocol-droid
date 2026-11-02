@@ -1,0 +1,370 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  RecordingSession,
+  recoverAll,
+  type RecordingSessionDeps,
+  type SessionView,
+} from "../../src/obsidian/recording-session";
+import { findUnfinished, JOURNAL_DIR, type BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
+import type { RecorderDeps } from "../../src/vendor/code-kit/recorder";
+
+// Fakes statt Browser und Vault: Speicher im RAM (Form wie Obsidians DataAdapter), Rekorder-Umgebung nach code-kit tests/recorder.test.ts.
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const bytes = (...v: number[]): ArrayBuffer => new Uint8Array(v).buffer;
+const arr = (b: ArrayBuffer | undefined): number[] => (b === undefined ? [] : [...new Uint8Array(b)]);
+
+class MemStore implements BinaryStore {
+  files = new Map<string, ArrayBuffer>();
+  dirs = new Set<string>();
+  failWrite: RegExp | null = null;
+  async exists(p: string): Promise<boolean> { return this.files.has(p) || this.dirs.has(p); }
+  async mkdir(p: string): Promise<void> { this.dirs.add(p); }
+  async writeBinary(p: string, d: ArrayBuffer): Promise<void> {
+    if (this.failWrite?.test(p) === true) throw new Error(`disk full: ${p}`);
+    this.files.set(p, d.slice(0));
+  }
+  async readBinary(p: string): Promise<ArrayBuffer> {
+    const d = this.files.get(p);
+    if (d === undefined) throw new Error(`no such file: ${p}`);
+    return d.slice(0);
+  }
+  async list(dir: string): Promise<{ files: string[]; folders: string[] }> {
+    const prefix = dir === "" ? "" : `${dir}/`;
+    const direct = (p: string): boolean => p.startsWith(prefix) && p.length > prefix.length && !p.slice(prefix.length).includes("/");
+    return { files: [...this.files.keys()].filter(direct), folders: [...this.dirs].filter(direct) };
+  }
+  async remove(p: string): Promise<void> { this.files.delete(p); }
+  async rmdir(p: string, recursive: boolean): Promise<void> {
+    const prefix = `${p}/`;
+    const inside = [...this.files.keys()].filter((f) => f.startsWith(prefix));
+    if (inside.length > 0 && !recursive) throw new Error(`not empty: ${p}`);
+    for (const f of inside) this.files.delete(f);
+    for (const d of [...this.dirs]) if (d === p || d.startsWith(prefix)) this.dirs.delete(d);
+  }
+}
+
+class FakeTrack {
+  readyState: "live" | "ended" = "live";
+  onended: (() => void) | null = null;
+  stop(): void { this.readyState = "ended"; }
+  end(): void { this.readyState = "ended"; this.onended?.(); }
+}
+class FakeStream {
+  track = new FakeTrack();
+  getTracks(): FakeTrack[] { return [this.track]; }
+  getAudioTracks(): FakeTrack[] { return [this.track]; }
+}
+let supported = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+class FakeRecorder {
+  static isTypeSupported(t: string): boolean { return supported.includes(t); }
+  mimeType: string;
+  state: "inactive" | "recording" | "paused" = "inactive";
+  tail: Blob | null = null;
+  ondataavailable: ((ev: { data: Blob }) => void) | null = null;
+  onstop: (() => void) | null = null;
+  onerror: ((ev: unknown) => void) | null = null;
+  constructor(readonly stream: FakeStream, o: { mimeType: string }) { this.mimeType = o.mimeType; }
+  start(): void { this.state = "recording"; }
+  pause(): void { this.state = "paused"; }
+  resume(): void { this.state = "recording"; }
+  stop(): void {
+    this.state = "inactive";
+    setTimeout(() => { if (this.tail) this.ondataavailable?.({ data: this.tail }); this.onstop?.(); }, 0);
+  }
+  emit(...v: number[]): void { this.ondataavailable?.({ data: new Blob([new Uint8Array(v)]) }); }
+}
+class FakeCtx {
+  sampleRate = 48000;
+  state = "running";
+  analyser = { fftSize: 2048, level: 0.25, getFloatTimeDomainData(a: Float32Array): void { a.fill(this.level); } };
+  createMediaStreamSource(): { connect(): void } { return { connect: () => undefined }; }
+  createAnalyser(): FakeCtx["analyser"] { return this.analyser; }
+  async resume(): Promise<void> { return; }
+  async close(): Promise<void> { return; }
+}
+
+function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean } = {}) {
+  supported = over.mp4 === true ? ["audio/mp4"] : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  const store = new MemStore();
+  const streams: FakeStream[] = [];
+  const recorders: FakeRecorder[] = [];
+  const ctx = new FakeCtx();
+  const clock = { t: 1000, date: new Date(2026, 10, 2, 14, 30, 0) };
+  const intervals = new Map<number, () => void>();
+  let nextId = 1;
+  const audioContexts = { n: 0 };
+  const getUserMedia = vi.fn(over.getUserMedia ?? (async () => { const s = new FakeStream(); streams.push(s); return s; }));
+  class Rec extends FakeRecorder {
+    constructor(s: FakeStream, o: { mimeType: string }) { super(s, o); recorders.push(this); }
+  }
+  const recorderDeps = {
+    getUserMedia,
+    MediaRecorderCtor: Rec as unknown as typeof MediaRecorder,
+    createAudioContext: () => { audioContexts.n++; return ctx; },
+    setInterval: (fn: () => void) => { const id = nextId++; intervals.set(id, fn); return id; },
+    clearInterval: (id: number) => { intervals.delete(id); },
+    now: () => clock.t,
+  } as unknown as RecorderDeps;
+
+  const notes = new Map<string, { frontmatter: Record<string, unknown>; body: string }>();
+  const createGate = { wait: null as Promise<void> | null };
+  const wake = { requested: 0, released: 0 };
+  const deps: RecordingSessionDeps = {
+    store,
+    recorderDeps,
+    now: () => new Date(clock.date),
+    async createNote(path, frontmatter, body) {
+      if (createGate.wait) await createGate.wait;
+      notes.set(path, { frontmatter, body });
+      store.files.set(path, new ArrayBuffer(0));
+    },
+    async updateFrontmatter(path, patch) {
+      const n = notes.get(path);
+      if (n === undefined) throw new Error(`no note ${path}`);
+      Object.assign(n.frontmatter, patch);
+    },
+    async wakeLock() {
+      if (over.wakeLockAvailable === false) return null;
+      wake.requested++;
+      return { release: async () => { wake.released++; } };
+    },
+  };
+  const session = new RecordingSession(deps, () => ({ rootFolder: "Protocol Droid", keepScreenOn: over.keepScreenOn ?? true }));
+  const views: SessionView[] = [];
+  session.subscribe((v) => views.push(v));
+  const last = (): SessionView => views[views.length - 1] as SessionView;
+  return {
+    store, deps, session, notes, recorders, streams, getUserMedia, audioContexts, wake, createGate, ctx, views, last,
+    advance(ms: number) { clock.t += ms; clock.date = new Date(clock.date.getTime() + ms); },
+    frame(dtMs: number) { clock.t += dtMs; clock.date = new Date(clock.date.getTime() + dtMs); for (const fn of [...intervals.values()]) fn(); },
+    folder: "Protocol Droid/2026-11-02 1430 Sitzung",
+  };
+}
+
+const START = (e: ReturnType<typeof setup>): Promise<void> => e.session.start("Sitzung", true);
+
+describe("RecordingSession", () => {
+  it("start meldet verweigerte berechtigung und legt nichts an", async () => {
+    const e = setup({ getUserMedia: async () => { throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); } });
+    await START(e);
+    await settle();
+    expect(e.last().model.state).toBe("failed");
+    expect(e.last().model.error).toMatch(/^permission-denied/);
+    expect(e.store.dirs.size).toBe(0);
+    expect(e.store.files.size).toBe(0);
+    expect(e.notes.size).toBe(0);
+    expect(e.wake.requested).toBe(0);
+  });
+
+  it("start ohne unterstütztes Format meldet unsupported und öffnet kein Mikrofon", async () => {
+    const e = setup();
+    supported = [];
+    await START(e);
+    expect(e.last().model.error).toMatch(/^unsupported/);
+    expect(e.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("schreibfehler stoppt die aufnahme und behält die teile", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1, 2, 3);
+    await settle();
+    e.store.failWrite = /\.(part|webm)$/;
+    rec.emit(4, 5);
+    await settle();
+    const v = e.last();
+    expect(v.model.state).toBe("failed");
+    expect(v.model.error).toMatch(/^write-failed/);
+    expect(rec.state).toBe("inactive");
+    expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([e.folder]);
+    e.store.failWrite = null;
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res).toHaveLength(1);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2, 3]);
+  });
+
+  it("entladen während der aufnahme hinterlässt ein wiederherstellbares journal", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1, 2);
+    rec.tail = new Blob([new Uint8Array([3])]);
+    await e.session.unload();
+    expect(rec.state).toBe("inactive");
+    expect(e.last().model.state).toBe("idle");
+    expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([e.folder]);
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res).toEqual([{ folder: e.folder, files: [`${e.folder}/aufnahme.webm`] }]);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2, 3]);
+    expect(await e.store.exists(`${e.folder}/${JOURNAL_DIR}`)).toBe(false);
+    // das stop-Ereignis aus dem Manifest des Kits kommt in der Notiz an (hält die Kopplung an manifest.json fest)
+    expect(e.notes.get(`${e.folder}/2026-11-02 1430 Sitzung.md`)?.frontmatter["end"]).toBe("14:30");
+  });
+
+  it("track-ende und fortsetzen ergeben aufnahme.webm und aufnahme-2.webm", async () => {
+    const e = setup();
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1);
+    await settle();
+    (e.streams[0] as FakeStream).track.end();
+    await settle();
+    expect(e.last().model.state).toBe("interrupted");
+    await e.session.resume();
+    await settle();
+    expect(e.last().model.state).toBe("recording");
+    expect(e.last().model.segment).toBe(2);
+    (e.recorders[1] as FakeRecorder).emit(2);
+    await settle();
+    await e.session.stop();
+    expect(e.last().model.state).toBe("done");
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1]);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme-2.webm`))).toEqual([2]);
+  });
+
+  it("zweiter start während laufender aufnahme ist wirkungslos", async () => {
+    const e = setup();
+    const a = START(e);
+    const b = START(e);
+    await Promise.all([a, b]);
+    await e.session.start("Sitzung", true);
+    expect(e.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(e.notes.size).toBe(1);
+    expect(e.last().model.state).toBe("recording");
+  });
+
+  it("stop ergänzt audio, end und duration_min im frontmatter", async () => {
+    const e = setup();
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(9);
+    await settle();
+    e.advance(25 * 60000);
+    await e.session.stop();
+    const note = e.notes.get(`${e.folder}/2026-11-02 1430 Sitzung.md`);
+    expect(note?.frontmatter["audio"]).toEqual([`[[${e.folder}/aufnahme.webm]]`]);
+    expect(note?.frontmatter["end"]).toBe("14:55");
+    expect(note?.frontmatter["duration_min"]).toBe(25);
+    expect(e.last().model.state).toBe("done");
+  });
+
+  it("mp4-aufnahme wird als .m4a abgelegt", async () => {
+    const e = setup({ mp4: true });
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(7);
+    await settle();
+    await e.session.stop();
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.m4a`))).toEqual([7]);
+  });
+
+  it("qualitätsbefunde erreichen die abonnenten", async () => {
+    const e = setup();
+    await START(e);
+    e.ctx.analyser.level = 0;
+    for (let i = 0; i < 50; i++) e.frame(100);
+    expect(e.last().quality?.active).toContain("silent");
+    expect(e.last().model.elapsedMs).toBeGreaterThanOrEqual(4000);
+  });
+
+  it("recoverAll stellt eine abgebrochene aufnahme wieder her", async () => {
+    const e = setup();
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1, 2);
+    await settle();
+    // Absturz: kein unload, die Sitzung ist weg; eine neue Sitzung (neuer Start von Obsidian) findet das Journal.
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res).toEqual([{ folder: e.folder, files: [`${e.folder}/aufnahme.webm`] }]);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+    expect(e.notes.get(`${e.folder}/2026-11-02 1430 Sitzung.md`)?.frontmatter["audio"]).toEqual([`[[${e.folder}/aufnahme.webm]]`]);
+    expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([]);
+  });
+
+  // — Zusatztests aus den Rulings (R1, R4, R8, R11, R12, no-audio) —
+
+  it("start ruft den Rekorder synchron auf (iOS-Nutzeraktivierung)", () => {
+    const e = setup();
+    void START(e);
+    expect(e.audioContexts.n).toBe(1);
+    expect(e.getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("ein Chunk vor der Segmentanlage geht nicht verloren", async () => {
+    const e = setup();
+    let release!: () => void;
+    e.createGate.wait = new Promise<void>((r) => { release = r; });
+    const started = START(e);
+    await settle();
+    (e.recorders[0] as FakeRecorder).emit(5, 6); // Notiz wird noch angelegt
+    await settle();
+    release();
+    await started;
+    await settle();
+    await e.session.stop();
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([5, 6]);
+  });
+
+  it("stop ohne Audiodaten meldet no-audio sichtbar", async () => {
+    const e = setup();
+    await START(e);
+    await e.session.stop();
+    expect(e.last().model.state).toBe("failed");
+    expect(e.last().model.error).toBe("no-audio");
+  });
+
+  it("Rückkehr in den Vordergrund fordert den Wake Lock neu an, öffnet aber kein Mikrofon", async () => {
+    const e = setup();
+    await START(e);
+    expect(e.wake.requested).toBe(1);
+    await e.session.handleVisibility(true);
+    expect(e.wake.requested).toBe(2);
+    expect(e.wake.released).toBe(1);
+    expect(e.getUserMedia).toHaveBeenCalledTimes(1);
+    await e.session.stop();
+    expect(e.wake.released).toBe(2);
+  });
+
+  it("ohne keepScreenOn kein Wake Lock", async () => {
+    const e = setup({ keepScreenOn: false });
+    await START(e);
+    await e.session.handleVisibility(true);
+    expect(e.wake.requested).toBe(0);
+  });
+
+  it("zweite Besprechung gleicher Minute und gleichen Titels bekommt einen eigenen Ordner", async () => {
+    const e = setup();
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1);
+    await settle();
+    await e.session.stop();
+    await e.session.start("Sitzung", true);
+    expect(e.last().folder).toBe(`${e.folder}-2`);
+    expect(e.notes.has(`${e.folder}-2/2026-11-02 1430 Sitzung-2.md`)).toBe(true);
+  });
+
+  it("recoverAll: Wiederherstellung ohne Manifest schnüffelt den Container (mp4 wird .m4a)", async () => {
+    const e = setup();
+    const dir = "Protocol Droid/2026-11-02 1500 Alt";
+    e.store.dirs.add("Protocol Droid");
+    e.store.dirs.add(dir);
+    e.store.dirs.add(`${dir}/${JOURNAL_DIR}`);
+    // 4 Bytes beliebig, dann „ftyp“ — der Kopf eines MP4
+    e.store.files.set(`${dir}/${JOURNAL_DIR}/1-1.part`, bytes(0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 1, 2));
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res).toEqual([{ folder: dir, files: [`${dir}/aufnahme.m4a`] }]);
+  });
+
+  it("recoverAll: ein kaputter Ordner blockiert die anderen nicht und meldet no-audio", async () => {
+    const e = setup();
+    e.store.dirs.add("Protocol Droid");
+    e.store.dirs.add("Protocol Droid/leer");
+    e.store.dirs.add(`Protocol Droid/leer/${JOURNAL_DIR}`);
+    e.store.dirs.add("Protocol Droid/gut");
+    e.store.dirs.add(`Protocol Droid/gut/${JOURNAL_DIR}`);
+    e.store.files.set(`Protocol Droid/gut/${JOURNAL_DIR}/1-1.part`, bytes(0x1a, 0x45, 0xdf, 0xa3, 1));
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res.find((r) => r.folder === "Protocol Droid/leer")?.error).toBe("no-audio");
+    expect(res.find((r) => r.folder === "Protocol Droid/gut")?.files).toEqual(["Protocol Droid/gut/aufnahme.webm"]);
+  });
+});
