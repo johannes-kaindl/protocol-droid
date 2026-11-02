@@ -243,4 +243,29 @@ describe("tick", () => {
     expect(tick(rec, 10).elapsedMs).toBe(10);
     expect(rec.elapsedMs).toBe(0);
   });
+
+  it("finalize-failed: aus finalizing wird failed mit Fehler und show-error, sonst wirkungslos", () => {
+    const r = reduceSession(m("finalizing"), { type: "finalize-failed", reason: "no-audio" });
+    expect(r.model).toMatchObject({ state: "failed", error: "no-audio" });
+    expect(r.effects).toEqual([{ type: "show-error", reason: "no-audio" }]);
+    for (const st of ["idle", "starting", "recording", "paused", "interrupted", "done", "failed"] as const) {
+      const x = reduceSession(m(st, { error: "alt" }), { type: "finalize-failed", reason: "neu" });
+      expect(x.model).toEqual(m(st, { error: "alt" }));
+      expect(x.effects).toEqual([]);
+    }
+  });
+
+  it("stop und unload während des Fortsetzens (segment ≥ 1) sichern das erste Segment", () => {
+    const stop = reduceSession(m("starting", { segment: 1, error: "x" }), { type: "stop" });
+    expect(stop.model.state).toBe("finalizing");
+    expect(stop.effects).toEqual([journal("stop"), { type: "finalize" }]);
+    const unload = reduceSession(m("starting", { segment: 1 }), { type: "unload" });
+    expect(unload.model.state).toBe("idle");
+    expect(unload.effects).toEqual([journal("stop")]);
+  });
+
+  it("resume aus interrupted löscht den alten Fehler", () => {
+    const r = reduceSession(m("interrupted", { segment: 1, error: "start-failed: x" }), { type: "resume" });
+    expect(r.model).toMatchObject({ state: "starting", error: null });
+  });
 });

@@ -14,6 +14,7 @@ export type SessionInput =
   | { type: "write-failed"; reason: string }
   | { type: "stop" }
   | { type: "finalized" }
+  | { type: "finalize-failed"; reason: string }
   | { type: "unload" };
 
 export interface SessionModel {
@@ -77,7 +78,7 @@ export function reduceSession(m: SessionModel, input: SessionInput): SessionStep
 
     case "resume":
       if (s === "paused") return { model: to(m, "recording"), effects: [{ type: "resume-recorder" }, journal("resume")] };
-      if (s === "interrupted") return { model: to(m, "starting"), effects: [{ type: "open-recorder" }] };
+      if (s === "interrupted") return { model: to(m, "starting", { error: null }), effects: [{ type: "open-recorder" }] };
       return unchanged(m);
 
     case "track-ended":
@@ -100,17 +101,28 @@ export function reduceSession(m: SessionModel, input: SessionInput): SessionStep
         return { model: to(m, "finalizing"), effects: [{ type: "close-recorder" }, journal("stop"), { type: "finalize" }] };
       }
       if (s === "interrupted") return { model: to(m, "finalizing"), effects: [journal("stop"), { type: "finalize" }] };
-      if (s === "starting") return { model: to(m, "idle"), effects: [] }; // Start verwerfen
+      // Erster Start: verwerfen, nichts ist angelegt. Fortsetzen (segment ≥ 1): Segment 1 liegt im Journal und wird abgeschlossen.
+      if (s === "starting") {
+        return m.segment === 0
+          ? { model: to(m, "idle"), effects: [] }
+          : { model: to(m, "finalizing"), effects: [journal("stop"), { type: "finalize" }] };
+      }
       return unchanged(m);
 
     case "finalized":
       return s === "finalizing" ? { model: to(m, "done"), effects: [] } : unchanged(m);
 
+    case "finalize-failed":
+      // Zusammensetzen scheitert (oder war leer): die Teile bleiben auf der Platte, der Fehler ist sichtbar, nichts hängt in finalizing.
+      return s === "finalizing"
+        ? { model: to(m, "failed", { error: input.reason }), effects: [{ type: "show-error", reason: input.reason }] }
+        : unchanged(m);
+
     case "unload":
       // Kein finalize: das Journal bleibt auf der Platte und wird beim nächsten Laden zur Wiederherstellung angeboten.
       if (s === "recording" || s === "paused") return { model: to(m, "idle"), effects: [{ type: "close-recorder" }, journal("stop")] };
       if (s === "interrupted") return { model: to(m, "idle"), effects: [journal("stop")] };
-      if (s === "starting") return { model: to(m, "idle"), effects: [] };
+      if (s === "starting") return { model: to(m, "idle"), effects: m.segment === 0 ? [] : [journal("stop")] };
       return unchanged(m);
   }
 }
