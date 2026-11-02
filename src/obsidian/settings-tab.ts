@@ -89,7 +89,8 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
 /** Geräteliste aus dem Browser; leer, wenn die API fehlt oder der Zugriff scheitert. */
 export async function browserDevices(): Promise<InputDevice[]> {
   try {
-    return await listInputDevices(navigator.mediaDevices);
+    // Vor der ersten Freigabe liefert der Browser Einträge ohne Kennung und Namen: sie wären leere Zeilen mit dem Wert des Systemstandards.
+    return (await listInputDevices(navigator.mediaDevices)).filter((d) => d.deviceId !== "");
   } catch {
     return [];
   }

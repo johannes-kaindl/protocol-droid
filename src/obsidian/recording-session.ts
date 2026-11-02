@@ -26,6 +26,7 @@ import {
   type RecorderStartError,
 } from "../vendor/code-kit/recorder";
 import { localTime } from "../vendor/code-kit/local-stamp";
+import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 import { meetingBaseName, meetingBody, meetingFrontmatter } from "../core/meeting";
 import { initialSession, reduceSession, tick, type SessionEffect, type SessionInput, type SessionModel } from "../core/session-machine";
 
@@ -41,7 +42,8 @@ export type SessionErrorCode =
   | "start-failed"
   | "write-failed"
   | "no-audio"
-  | "finalize-failed";
+  | "finalize-failed"
+  | "note-update-failed";
 
 export const TIMESLICE_MS = 5000;
 export const FRAME_MS = 100;
@@ -71,7 +73,8 @@ export interface SessionSettings {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-const joinPath = (dir: string, name: string): string => `${dir.replace(/\/+$/, "")}/${name}`;
+/** Ordnerpfad in der Form, die Obsidians Adapter zurückgibt (ohne Rand-Schrägstriche, NFC); für Vergleiche, nie für Namen auf der Platte. */
+const canon = (path: string): string => normalizeVaultDir(path).normalize("NFC");
 
 function startErrorText(r: RecorderStartError): string {
   return r.kind === "failed" ? `start-failed: ${r.message}` : `${r.kind}: ${r.message}`;
@@ -88,7 +91,7 @@ function extFor(mime: string): string | null {
 
 async function ensureDir(store: BinaryStore, dir: string): Promise<void> {
   let acc = "";
-  for (const part of dir.split("/").filter((p) => p !== "")) {
+  for (const part of normalizeVaultDir(dir).split("/").filter((p) => p !== "")) {
     acc = acc === "" ? part : `${acc}/${part}`;
     if (!(await store.exists(acc))) await store.mkdir(acc);
   }
@@ -177,8 +180,15 @@ export class RecordingSession {
     return this.journal !== null ? this.folder : null;
   }
 
+  /** Gehört `folder` (wie ihn `findUnfinished` meldet) zur laufenden Aufnahme? Vergleicht normalisiert: Wurzel „/“, doppelte Schrägstriche und NFC/NFD machen aus demselben Ordner sonst zwei Namen. */
+  isActive(folder: string): boolean {
+    const active = this.activeFolder();
+    return active !== null && canon(active) === canon(folder);
+  }
+
   async stop(): Promise<void> {
-    if (this.model.state === "recording" || this.model.state === "paused" || this.model.state === "interrupted") this.stoppedAt = this.deps.now();
+    const s = this.model;
+    if (s.state === "recording" || s.state === "paused" || s.state === "interrupted" || (s.state === "starting" && s.segment >= 1)) this.stoppedAt = this.deps.now();
     await this.dispatch({ type: "stop" });
   }
 
@@ -197,6 +207,11 @@ export class RecordingSession {
   /** Rückkehr in den Vordergrund: nur den Wake Lock neu anfordern. Das Mikrofon öffnet erst ein Klick auf Fortsetzen (Nutzergeste für iOS). */
   async handleVisibility(visible: boolean): Promise<void> {
     const s = this.model.state;
+    if (visible && (s === "recording" || s === "paused") && this.handle?.state === "stopped") {
+      // Der Rekorder ist ohne Ereignis an uns zu Ende gegangen (z. B. in der Zeit, in der die Seite eingefroren war): als Unterbrechung buchen.
+      this.handle = null;
+      void this.dispatch({ type: "track-ended" });
+    }
     if (visible && (s === "starting" || s === "recording" || s === "paused" || s === "interrupted")) {
       await this.acquireLock(true);
       // Gestoppt, während die Anforderung lief: nicht für immer wach halten.
@@ -322,15 +337,15 @@ export class RecordingSession {
   /** Ordner, Notiz und Journal erst anlegen, wenn das Mikrofon wirklich läuft (Review Focus 1). Nie in einen bestehenden Ordner schreiben. */
   private async createMeeting(): Promise<void> {
     const { store } = this.deps;
-    const root = this.settings().rootFolder;
+    const root = normalizeVaultDir(this.settings().rootFolder);
     await ensureDir(store, root);
     const base = meetingBaseName(this.startedAt, this.title);
     let name = base;
     let n = 1;
-    while (await store.exists(joinPath(root, name))) name = `${base}-${++n}`;
-    const folder = joinPath(root, name);
+    while (await store.exists(joinVaultPath(root, name))) name = `${base}-${++n}`;
+    const folder = joinVaultPath(root, name);
     await store.mkdir(folder);
-    const notePath = joinPath(folder, `${name}.md`);
+    const notePath = joinVaultPath(folder, `${name}.md`);
     await this.deps.createNote(
       notePath,
       meetingFrontmatter({ start: this.startedAt, title: this.title, announced: this.announced, audio: [] }),
@@ -398,6 +413,7 @@ export class RecordingSession {
       try {
         segments = await j.finalize((segment, mime) => audioFileName(segment, extFor(mime) ?? "webm"));
       } catch (e) {
+        this.journal = null; // die Sitzung hält den Ordner nicht mehr; die Teile bleiben und `recover` darf ihn anfassen
         return await this.finalFail(`finalize-failed: ${message(e)}`);
       }
       this.journal = null;
@@ -408,7 +424,8 @@ export class RecordingSession {
         try {
           await this.deps.updateFrontmatter(this.notePath, { audio: fm["audio"], end: fm["end"], duration_min: fm["duration_min"] });
         } catch (e) {
-          return await this.finalFail(`finalize-failed: ${message(e)}`);
+          // Das Audio ist gespeichert; nur die Notiz ließ sich nicht ergänzen (z. B. umbenannt). Die Meldung nennt, wo die Datei liegt.
+          return await this.finalFail(`note-update-failed: ${segments.map((x) => x.path).join(", ")} (${message(e)})`);
         }
       }
       // Ein Chunk des Nachlaufs konnte nicht geschrieben werden: die Datei existiert, aber das Ende fehlt. Nie „gespeichert“ melden.
@@ -429,7 +446,15 @@ export class RecordingSession {
     if (!this.settings().keepScreenOn) return;
     if (this.lock !== null && !force) return;
     await this.releaseLock();
-    try { this.lock = await this.deps.wakeLock(); } catch { this.lock = null; }
+    let lock: { release(): Promise<void> } | null = null;
+    try { lock = await this.deps.wakeLock(); } catch { lock = null; }
+    // Während der Anforderung gestoppt: nicht für immer wach halten.
+    const st = this.state();
+    if (lock !== null && st !== "starting" && st !== "recording" && st !== "paused" && st !== "interrupted") {
+      try { await lock.release(); } catch { /* best effort */ }
+      return;
+    }
+    this.lock = lock;
   }
 
   private async releaseLock(): Promise<void> {
@@ -484,7 +509,7 @@ export async function recoverAll(
   skip: readonly (string | null)[] = [],
 ): Promise<{ folder: string; files: string[]; error?: string }[]> {
   const out: { folder: string; files: string[]; error?: string }[] = [];
-  for (const folder of (await findUnfinished(deps.store, rootFolder)).filter((f) => !skip.includes(f))) {
+  for (const folder of (await findUnfinished(deps.store, rootFolder)).filter((f) => !skip.some((x) => x !== null && canon(x) === canon(f)))) {
     const manifest = await readManifest(deps.store, folder);
     const sniffed = await sniffExtensions(deps.store, folder);
     let segments: FinalizedSegment[];
@@ -505,7 +530,7 @@ export async function recoverAll(
       continue;
     }
     const entry: { folder: string; files: string[]; error?: string } = { folder, files };
-    const notePath = joinPath(folder, `${baseName(folder)}.md`);
+    const notePath = joinVaultPath(folder, `${baseName(folder)}.md`);
     try {
       if (await deps.store.exists(notePath)) {
         const stop = [...(manifest?.events ?? [])].reverse().find((ev) => ev.kind === "stop");

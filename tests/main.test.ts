@@ -80,4 +80,22 @@ describe("ProtocolDroidPlugin", () => {
     const pause = mock.commands.find((c) => c.id === "pause-recording");
     expect(pause?.checkCallback(true)).toBe(false); // ohne Aufnahme nicht sichtbar
   });
+
+  it("der Befehl „starten oder stoppen“ tut in starting und finalizing nichts (Doppelauslösung verwirft den Start nicht)", async () => {
+    const plugin = await loaded();
+    const mock = plugin as unknown as { commands: { id: string; callback(): void }[] };
+    const toggle = mock.commands.find((c) => c.id === "toggle-recording");
+    const session = plugin.session!;
+    const stop = vi.spyOn(session, "stop").mockResolvedValue();
+    const start = vi.spyOn(session, "start").mockResolvedValue();
+    for (const state of ["starting", "finalizing"] as const) {
+      vi.spyOn(session, "state").mockReturnValue(state);
+      toggle?.callback();
+    }
+    expect(stop).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    vi.spyOn(session, "state").mockReturnValue("recording");
+    toggle?.callback();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
 });

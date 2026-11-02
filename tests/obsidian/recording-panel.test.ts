@@ -32,7 +32,7 @@ describe("recording-panel Formatierer", () => {
   });
 
   it("errorText übersetzt jeden Fehlercode, hängt das Detail an und fällt bei Unbekanntem zurück", () => {
-    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed"]) {
+    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed"]) {
       expect(errorText(code), code).toBe(t(`error.${code}` as never));
     }
     expect(errorText("write-failed: disk full")).toBe(`${t("error.write-failed")} (disk full)`);

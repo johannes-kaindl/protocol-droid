@@ -20,7 +20,7 @@ export function hintKey(kind: QualityKind): StringKey {
   return `hint.${kind}`;
 }
 
-const ERROR_CODES = ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed"] as const;
+const ERROR_CODES = ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed"] as const;
 
 /** Übersetzt `model.error` (`"<code>"` oder `"<code>: <Detail>"`, siehe SessionErrorCode) in Nutzertext; das Detail hängt in Klammern an. */
 export function errorText(error: string | null): string | null {
@@ -106,7 +106,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
     this.statusText = this.statusEl.createSpan({ cls: "pd-status-text" });
 
     this.timeEl = root.createDiv({ cls: "pd-time" });
-    this.levelBar = root.createDiv({ cls: "pd-level", attr: { role: "meter", "aria-valuemin": "-60", "aria-valuemax": "0" } });
+    this.levelBar = root.createDiv({ cls: "pd-level", attr: { role: "meter", "aria-label": t("recording.levelLabel"), "aria-valuemin": "-60", "aria-valuemax": "0" } });
     this.levelFill = this.levelBar.createDiv({ cls: "pd-level-fill" });
     this.levelText = root.createDiv({ cls: "pd-level-text" });
 
@@ -159,7 +159,8 @@ export class RecordingPanel implements HubPanel<"recording"> {
       setIcon(this.statusIcon, look.icon);
       this.shownIcon = look.icon;
     }
-    this.statusText.setText(t(`state.${m.state}`));
+    const stateText = t(`state.${m.state}`);
+    if (this.statusText.textContent !== stateText) this.statusText.setText(stateText); // `role=status`: nur bei Änderung schreiben, sonst liest ein Screenreader jeden Frame vor
 
     this.timeEl.setText(formatElapsed(m.elapsedMs));
 

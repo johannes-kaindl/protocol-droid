@@ -27,6 +27,7 @@ export function vaultNotes(app: App): {
   return {
     async createNote(path, frontmatter, body) {
       const file = await app.vault.create(normalizePath(path), body);
+      if (!(file as TFile | null)) throw new Error(`note could not be created: ${path}`);
       await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
         Object.assign(fm, frontmatter);
       });
@@ -36,7 +37,7 @@ export function vaultNotes(app: App): {
       if (!(file instanceof TFile)) throw new Error(`note not found: ${path}`);
       const set = toPatchSet(patch);
       await app.vault.process(file, (text) => {
-        const r = patchFrontmatter(text, { set, listStyle: "block" });
+        const r = patchFrontmatter(text, { set, listStyle: "block", create: true });
         if (!r.ok) throw new Error(`frontmatter: ${r.reason}${r.key !== undefined ? ` (${r.key})` : ""}`);
         return r.content;
       });

@@ -46,6 +46,25 @@ class MemStore implements BinaryStore {
   }
 }
 
+/** Pfade wie Obsidians `normalizePath` (Obsidian 1.15.0, aus der app.asar gelesen): Schrägstriche kollabieren, führende und schließende weg, NFC; die Wurzel ist "/". */
+const obsNormalize = (p: string): string => {
+  let o = p.replace(/([\\/])+/g, "/").replace(/(^\/+|\/+$)/g, "");
+  if (o === "") o = "/";
+  return o.normalize("NFC");
+};
+/** Wie `VaultBinaryStore` über einem Adapter: jeder Pfad geht durch die Normalisierung; die Wurzel "/" listet wie "". */
+class NormStore implements BinaryStore {
+  constructor(readonly inner: MemStore) {}
+  private n(p: string): string { const o = obsNormalize(p); return o === "/" ? "" : o; }
+  exists(p: string): Promise<boolean> { return this.inner.exists(this.n(p)); }
+  mkdir(p: string): Promise<void> { return this.inner.mkdir(this.n(p)); }
+  writeBinary(p: string, d: ArrayBuffer): Promise<void> { return this.inner.writeBinary(this.n(p), d); }
+  readBinary(p: string): Promise<ArrayBuffer> { return this.inner.readBinary(this.n(p)); }
+  list(p: string): Promise<{ files: string[]; folders: string[] }> { return this.inner.list(this.n(p)); }
+  remove(p: string): Promise<void> { return this.inner.remove(this.n(p)); }
+  rmdir(p: string, r: boolean): Promise<void> { return this.inner.rmdir(this.n(p), r); }
+}
+
 class FakeTrack {
   readyState: "live" | "ended" = "live";
   onended: (() => void) | null = null;
@@ -86,9 +105,10 @@ class FakeCtx {
   async close(): Promise<void> { return; }
 }
 
-function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean } = {}) {
+function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean; root?: string; norm?: boolean; wakeDelay?: Promise<void>; noteFails?: boolean } = {}) {
   supported = over.mp4 === true ? ["audio/mp4"] : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
-  const store = new MemStore();
+  const mem = new MemStore();
+  const store: BinaryStore & Partial<MemStore> = over.norm === true ? Object.assign(new NormStore(mem), { files: mem.files, dirs: mem.dirs }) as never : mem;
   const streams: FakeStream[] = [];
   const recorders: FakeRecorder[] = [];
   const ctx = new FakeCtx();
@@ -118,26 +138,28 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
     now: () => new Date(clock.date),
     async createNote(path, frontmatter, body) {
       if (createGate.wait) await createGate.wait;
-      notes.set(path, { frontmatter, body });
-      store.files.set(path, new ArrayBuffer(0));
+      notes.set(obsNormalize(path), { frontmatter, body });
+      mem.files.set(obsNormalize(path), new ArrayBuffer(0));
     },
     async updateFrontmatter(path, patch) {
-      const n = notes.get(path);
+      if (over.noteFails === true) throw new Error("note not found");
+      const n = notes.get(obsNormalize(path));
       if (n === undefined) throw new Error(`no note ${path}`);
       Object.assign(n.frontmatter, patch);
     },
     async wakeLock() {
       if (over.wakeLockAvailable === false) return null;
       wake.requested++;
+      if (over.wakeDelay) await over.wakeDelay;
       return { release: async () => { wake.released++; } };
     },
   };
-  const session = new RecordingSession(deps, () => ({ rootFolder: "Protocol Droid", keepScreenOn: over.keepScreenOn ?? true }));
+  const session = new RecordingSession(deps, () => ({ rootFolder: over.root ?? "Protocol Droid", keepScreenOn: over.keepScreenOn ?? true }));
   const views: SessionView[] = [];
   session.subscribe((v) => views.push(v));
   const last = (): SessionView => views[views.length - 1] as SessionView;
   return {
-    store, deps, session, notes, recorders, streams, getUserMedia, audioContexts, wake, createGate, ctx, views, last,
+    store: store as MemStore, mem, deps, session, notes, recorders, streams, getUserMedia, audioContexts, wake, createGate, ctx, views, last,
     advance(ms: number) { clock.t += ms; clock.date = new Date(clock.date.getTime() + ms); },
     frame(dtMs: number) { clock.t += dtMs; clock.date = new Date(clock.date.getTime() + dtMs); for (const fn of [...intervals.values()]) fn(); },
     folder: "Protocol Droid/2026-11-02 1430 Sitzung",
@@ -440,5 +462,81 @@ describe("RecordingSession", () => {
     await e.session.stop();
     expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
     expect(e.session.activeFolder()).toBeNull();
+  });
+
+  // — Befunde des Schluss-Reviews (I-1 bis I-5, M1, M2) —
+
+  it("Wurzelordner „/“ und Titel in NFD: recoverAll lässt die laufende Aufnahme in Ruhe (I-1)", async () => {
+    for (const [root, title] of [["/", "Sitzung"], ["Protocol Droid", "Mu\u0308ller"]] as const) {
+      const e = setup({ root, norm: true });
+      await e.session.start(title, true);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      const found = await findUnfinished(e.store, root);
+      expect(found).toHaveLength(1);
+      expect(e.session.isActive(found[0] as string)).toBe(true);
+      expect(await recoverAll(e.deps, root, [e.session.activeFolder()])).toEqual([]);
+      (e.recorders[0] as FakeRecorder).emit(3);
+      await settle();
+      await e.session.stop();
+      expect(e.last().model.state).toBe("done");
+      expect(arr(e.mem.files.get(`${found[0]}/aufnahme.webm`))).toEqual([1, 2, 3]);
+    }
+  });
+
+  it("nach gescheitertem Zusammensetzen gibt die Sitzung den Ordner frei, und recoverAll stellt ihn wieder her (I-4)", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1, 2, 3);
+    await settle();
+    e.store.failWrite = /\.(part|webm)$/;
+    rec.emit(4);
+    await settle();
+    expect(e.last().model.state).toBe("failed");
+    expect(e.session.activeFolder()).toBeNull();
+    e.store.failWrite = null;
+    const res = await recoverAll(e.deps, "Protocol Droid", [e.session.activeFolder()]);
+    expect(res).toHaveLength(1);
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2, 3]);
+  });
+
+  it("scheitert nur die Notiz, ist das Audio gespeichert und die Meldung sagt es (I-5)", async () => {
+    const e = setup({ noteFails: true });
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1, 2);
+    await settle();
+    await e.session.stop();
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+    expect(e.last().model.state).toBe("failed");
+    expect(e.last().model.error).toMatch(/^note-update-failed: /);
+    expect(e.last().model.error).toContain(`${e.folder}/aufnahme.webm`);
+    expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([]);
+  });
+
+  it("ein Wake Lock, der erst nach dem Stopp eintrifft, wird gleich freigegeben (M1)", async () => {
+    let release!: () => void;
+    const e = setup({ wakeDelay: new Promise<void>((r) => { release = r; }) });
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1);
+    await settle();
+    await e.session.stop();
+    release();
+    await settle();
+    expect(e.wake.requested).toBe(1);
+    expect(e.wake.released).toBe(1);
+  });
+
+  it("Rückkehr in den Vordergrund bucht einen ohne Ereignis beendeten Rekorder als Unterbrechung (I-2)", async () => {
+    const e = setup();
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1);
+    await settle();
+    // der Rekorder ist zu Ende, ohne der Sitzung ein Ereignis gemeldet zu haben (Seite eingefroren): `stop()` des Handles ohne Sitzung
+    await (e.session as unknown as { handle: { stop(): Promise<void> } }).handle.stop();
+    expect(e.last().model.state).toBe("recording");
+    await e.session.handleVisibility(true);
+    await settle();
+    expect(e.last().model.state).toBe("interrupted");
   });
 });

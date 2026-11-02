@@ -7,6 +7,8 @@ import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
 import { bindStatusBar } from "./obsidian/status-bar";
+import { bindSessionNotices } from "./obsidian/session-notices";
+import { errorText } from "./obsidian/recording-panel";
 import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab";
 import { t } from "./i18n/strings";
 
@@ -38,6 +40,7 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   private deps: RecordingSessionDeps | null = null;
   private unbindStatusBar: (() => void) | null = null;
+  private unbindNotices: (() => void) | null = null;
 
   async onload(): Promise<void> {
     setLang(pickLang(rawLanguage()));
@@ -64,6 +67,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
     this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
+    this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
     this.addSettingTab(new ProtocolDroidSettingTab(this.app, this, {
       settings: this.settings,
       saveSettings: () => this.saveSettings(),
@@ -86,6 +90,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       name: t("cmd.toggle"),
       callback: () => {
         const s = session.state();
+        if (s === "starting" || s === "finalizing") return; // Doppelauslösung: wie das Panel nichts tun, nie den Start verwerfen
         if (s === "idle" || s === "done" || s === "failed") {
           void session.start("", false);
           void this.openView();
@@ -125,12 +130,13 @@ export default class ProtocolDroidPlugin extends Plugin {
     const failed = res.filter((r) => r.error !== undefined);
     const ok = res.length - failed.length;
     if (ok > 0) new Notice(t("notice.recovered", ok));
-    if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => f.error).join(", ")));
+    if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => errorText(f.error ?? null)).join(" ")));
   }
 
   onunload(): void {
     // Obsidian wartet nicht auf Versprechen; die bereits geschriebenen Teile sind die Sicherung.
     this.unbindStatusBar?.();
+    this.unbindNotices?.();
     void this.session?.unload();
   }
 
@@ -142,8 +148,8 @@ export default class ProtocolDroidPlugin extends Plugin {
   async refreshUnfinished(): Promise<string[]> {
     if (this.deps === null) return [];
     try {
-      const active = this.session?.activeFolder() ?? null;
-      this.unfinished = (await findUnfinished(this.deps.store, this.settings.rootFolder)).filter((f) => f !== active);
+      const session = this.session;
+      this.unfinished = (await findUnfinished(this.deps.store, this.settings.rootFolder)).filter((f) => !(session?.isActive(f) ?? false));
     } catch (e) {
       console.error("protocol-droid: search for unfinished recordings failed", e);
       this.unfinished = [];

@@ -38,7 +38,8 @@
       "from": "src/pure",
       "modules": [
         "frontmatter-patch",
-        "frontmatter"
+        "frontmatter",
+        "vault-path"
       ]
     },
     {
