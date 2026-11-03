@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-11-03
+
 ### Added
 
 - Recording: crash-safe pieces to disk, a recovery manifest (`aufnahme.json`), `audio/mp4` (`.m4a`, 48 kbit/s) with WebM as fallback, live quality display, import of audio files.
