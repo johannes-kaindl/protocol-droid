@@ -1,0 +1,35 @@
+// vendored from code-kit@0.49.0, src/ts/pure/audio-mime.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// New in code-kit (2026-11-03): moved out of `web/recorder.ts` (where it was born for protocol-droid) so the pure chunk-journal can
+// sniff the container of a recovered recording without importing browser code. `web/recorder` re-exports both functions.
+// The same mime question comes back with every recording (also video), hence a module of its own.
+
+/** Dateiendung zu einem Mime-Typ (Parameter nach „;“ und Groß-/Kleinschreibung egal). */
+export function extensionForMime(mime: string): string | null {
+  const base = (mime.split(";")[0] ?? "").trim().toLowerCase();
+  switch (base) {
+    case "audio/mp4": return "m4a";
+    case "video/mp4": return "mp4";
+    case "audio/webm":
+    case "video/webm": return "webm";
+    case "audio/ogg": return "ogg";
+    case "audio/mpeg": return "mp3";
+    case "audio/wav":
+    case "audio/wave":
+    case "audio/x-wav": return "wav";
+    default: return null;
+  }
+}
+
+/** Container aus den ersten Bytes erkennen (für Dateien, deren Mime verloren ging). */
+export function sniffMime(head: Uint8Array): string | null {
+  const at = (i: number, s: string): boolean => {
+    if (head.length < i + s.length) return false;
+    for (let k = 0; k < s.length; k++) if (head[i + k] !== s.charCodeAt(k)) return false;
+    return true;
+  };
+  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return "audio/webm";
+  if (at(4, "ftyp")) return "audio/mp4";
+  if (at(0, "OggS")) return "audio/ogg";
+  if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav";
+  return null;
+}

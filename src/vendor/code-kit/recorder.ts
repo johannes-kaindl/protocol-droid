@@ -1,4 +1,4 @@
-// vendored from code-kit@0.48.0, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.49.0, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Mikrofon aufnehmen — Mime-Aushandlung, Teile in Reihenfolge, Pegel-Frames (obsidian-frei).
  *
  *  Der Rekorder öffnet das Mikrofon, nimmt mit `MediaRecorder` in Zeitscheiben auf und liefert
@@ -32,11 +32,20 @@
  *  - Der Analyser hängt NICHT am Ausgang des AudioContext (sonst hört man sich selbst).
  *
  *  Die Callbacks sind Aufrufer-Code und werden nicht abgeschirmt, abgesehen davon, dass ein
- *  ablehnender `onChunk` als `"error"` zählt. Echo-Unterdrückung, Rauschfilter und
- *  Automatik-Pegel bleiben auf den Browser-Vorgaben; ob das taugt, ist eine Messfrage.
+ *  ablehnender `onChunk` als `"error"` zählt und ein werfender `onPcm` verschluckt wird.
+ *  Echo-Unterdrückung, Rauschfilter und Automatik-Pegel bleiben auf den Browser-Vorgaben,
+ *  solange `processing` sie nicht setzt (nur gesetzte Felder gehen in die Constraints).
+ *
+ *  Optional (K2a, 2026-11-03): `mimePreference`, `audioBitsPerSecond`, `processing` und der
+ *  lückenlose PCM-Abgriff `onPcm` (AudioWorklet am selben Quellknoten wie der Analyser, ohne
+ *  Ausgang). Der Abgriff ist Zugabe: fehlt der Worklet-Weg, scheitert `addModule` oder kommt
+ *  es nicht binnen `PCM_SETUP_TIMEOUT_MS` zurück, läuft die Aufnahme ohne `onPcm` weiter und
+ *  meldet das einmal über `onPcmUnavailable` — die Aufnahme und die Teile-Zustellung wiegen
+ *  schwerer als Live-Text.
  *
  *  Ursprung: neu für protocol-droid (REGISTRY § Audio). `extensionForMime` und `sniffMime`
- *  stehen hier, weil dieselbe Mime-Frage bei jeder Aufnahme (auch Video) wiederkehrt. */
+ *  wohnen in `pure/audio-mime` (hier wieder exportiert), weil dieselbe Mime-Frage bei jeder
+ *  Aufnahme (auch Video) wiederkehrt und das Journal sie ohne Browser braucht. */
 
 export const DEFAULT_MIME_PREFERENCE: readonly string[] = [
   "audio/webm;codecs=opus",
@@ -78,9 +87,43 @@ export type RecorderStartError = { kind: "permission-denied" | "no-device" | "un
  *  das Entladen des Plugins nicht aufhängen. */
 export const STOP_TIMEOUT_MS = 5000;
 const WATCHDOG_POLL_MS = 250;
+/** So lange darf das Einrichten des PCM-Abgriffs (`addModule`) dauern, dann startet die Aufnahme ohne ihn. */
+export const PCM_SETUP_TIMEOUT_MS = 3000;
+const WORKLET_NAME = "pd-pcm";
+const PCM_BLOCK_SAMPLES = 4096;
+/** Der Worklet sammelt die 128er-Quanten zu Blöcken (weniger Nachrichten) und schickt sie ohne Lücke; Besitz geht per Transfer über. */
+const WORKLET_SOURCE = `class PdPcm extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(${PCM_BLOCK_SAMPLES}); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.buf[this.n++] = ch[i];
+      if (this.n === this.buf.length) { const out = this.buf; this.buf = new Float32Array(this.buf.length); this.n = 0; this.port.postMessage(out, [out.buffer]); }
+    }
+    return true;
+  }
+}
+registerProcessor("${WORKLET_NAME}", PdPcm);`;
+
+export interface RecorderProcessing {
+  echoCancellation?: boolean;
+  noiseSuppression?: boolean;
+  autoGainControl?: boolean;
+}
 
 export interface RecorderOptions {
   deviceId?: string;
+  /** Reihenfolge der Container-Typen für `negotiateMime`. Vorgabe {@link DEFAULT_MIME_PREFERENCE}. */
+  mimePreference?: readonly string[];
+  /** Ziel-Datenrate für den `MediaRecorder`; ohne Angabe gilt die Browser-Vorgabe. */
+  audioBitsPerSecond?: number;
+  /** Verarbeitung des Browsers; nur gesetzte Felder gehen in die Constraints. */
+  processing?: RecorderProcessing;
+  /** Lückenloser PCM-Abgriff (Mono-Block, Abtastrate des AudioContext), nur während der Aufnahme, nicht in der Pause. */
+  onPcm?: (block: Float32Array, sampleRate: number) => void;
+  /** Wird höchstens einmal gerufen, wenn `onPcm` gesetzt war, der Abgriff aber nicht zustande kam. */
+  onPcmUnavailable?: (reason: string) => void;
   timesliceMs: number;
   frameMs: number;
   /** Reihenfolge garantiert, der nächste Chunk erst nach dem Ende des vorigen Aufrufs. */
@@ -97,6 +140,10 @@ export interface RecorderDeps {
   setInterval(fn: () => void, ms: number): number;
   clearInterval(id: number): void;
   now(): number;
+  /** Blob-URL für ein Worklet-Modul aus dem Quelltext; ohne sie gibt es keinen PCM-Abgriff. */
+  createWorkletModuleUrl?(source: string): string;
+  /** Konstruktor für den Worklet-Knoten (`AudioWorkletNode`); ohne ihn gibt es keinen PCM-Abgriff. */
+  AudioWorkletNodeCtor?: typeof AudioWorkletNode;
 }
 
 export interface RecorderHandle {
@@ -143,11 +190,57 @@ function release(stream: MediaStream, ctx: AudioContext): void {
   closeContext(ctx);
 }
 
+/** `true`, wenn nichts zu sagen ist; sonst nur die gesetzten Felder (kein `undefined` in den Constraints). */
+function audioConstraints(opts: RecorderOptions): true | MediaTrackConstraints {
+  const c: MediaTrackConstraints = {};
+  if (opts.deviceId) c.deviceId = { exact: opts.deviceId };
+  const p = opts.processing;
+  if (p?.echoCancellation !== undefined) c.echoCancellation = p.echoCancellation;
+  if (p?.noiseSuppression !== undefined) c.noiseSuppression = p.noiseSuppression;
+  if (p?.autoGainControl !== undefined) c.autoGainControl = p.autoGainControl;
+  return Object.keys(c).length === 0 ? true : c;
+}
+
+/** Richtet den PCM-Abgriff ein. Gibt den Knoten zurück oder den Grund, warum es ihn nicht gibt; wirft nie. */
+async function setupPcmTap(
+  ctx: AudioContext,
+  source: MediaStreamAudioSourceNode,
+  deps: RecorderDeps,
+  deliver: (block: Float32Array) => void,
+): Promise<{ node: AudioWorkletNode } | { reason: string }> {
+  if (!deps.createWorkletModuleUrl || !deps.AudioWorkletNodeCtor) return { reason: "no AudioWorklet support" };
+  let timer = 0;
+  try {
+    const url = deps.createWorkletModuleUrl(WORKLET_SOURCE);
+    let timedOut = false;
+    const limit = new Promise<"timeout">((resolve) => {
+      const deadline = deps.now() + PCM_SETUP_TIMEOUT_MS;
+      timer = deps.setInterval(() => {
+        if (deps.now() >= deadline) { timedOut = true; resolve("timeout"); }
+      }, WATCHDOG_POLL_MS);
+    });
+    const loaded = ctx.audioWorklet.addModule(url).then(() => "loaded" as const);
+    loaded.catch(() => undefined); // nach der Frist darf ein spätes Scheitern keine unbehandelte Ablehnung werden
+    const outcome = await Promise.race([loaded, limit]);
+    if (outcome === "timeout" || timedOut) return { reason: "timeout while loading the audio worklet" };
+    // Mono-Eingang mit explizitem Downmix: sonst käme nur Kanal 0 (links) an
+    const node = new deps.AudioWorkletNodeCtor(ctx, WORKLET_NAME, { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+    node.port.onmessage = (ev: MessageEvent): void => deliver(ev.data as Float32Array);
+    source.connect(node);
+    return { node };
+  } catch (e) {
+    return { reason: messageOf(e) };
+  } finally {
+    // Das Fristintervall endet auf jedem Weg (Erfolg, Frist, Ablehnung, synchroner Wurf).
+    if (timer !== 0) { try { deps.clearInterval(timer); } catch { /* best effort */ } }
+  }
+}
+
 export async function startRecorder(
   opts: RecorderOptions,
   deps: RecorderDeps,
 ): Promise<RecorderHandle | RecorderStartError> {
-  const mime = negotiateMime((t) => deps.MediaRecorderCtor.isTypeSupported(t));
+  const mime = negotiateMime((t) => deps.MediaRecorderCtor.isTypeSupported(t), opts.mimePreference);
   if (!mime) return { kind: "unsupported", message: "no supported audio mime type" };
 
   // Den AudioContext VOR dem ersten await anlegen: auf iOS gilt die Nutzeraktivierung nur
@@ -166,20 +259,19 @@ export async function startRecorder(
 
   let stream: MediaStream;
   try {
-    stream = await deps.getUserMedia({
-      audio: opts.deviceId ? { deviceId: { exact: opts.deviceId } } : true,
-    });
+    stream = await deps.getUserMedia({ audio: audioConstraints(opts) });
   } catch (e) {
     closeContext(ctx);
     return mapStartError(e);
   }
 
   let recorder: MediaRecorder;
+  let source: MediaStreamAudioSourceNode;
   let analyser: AnalyserNode;
   let buf: Float32Array<ArrayBuffer>;
   try {
-    recorder = new deps.MediaRecorderCtor(stream, { mimeType: mime });
-    const source = ctx.createMediaStreamSource(stream);
+    recorder = new deps.MediaRecorderCtor(stream, opts.audioBitsPerSecond !== undefined ? { mimeType: mime, audioBitsPerSecond: opts.audioBitsPerSecond } : { mimeType: mime });
+    source = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = fftSizeFor(ctx.sampleRate, opts.frameMs);
     source.connect(analyser); // bewusst nicht weiter: kein Rückspiel über die Lautsprecher
@@ -203,12 +295,22 @@ export async function startRecorder(
   let resolveDone!: () => void;
   const done = new Promise<void>((r) => { resolveDone = r; });
 
+  let pcmNode: AudioWorkletNode | null = null;
+  const dropPcmTap = (): void => {
+    const node = pcmNode;
+    pcmNode = null;
+    if (!node) return;
+    try { node.port.onmessage = null; } catch { /* best effort */ }
+    try { node.disconnect(); } catch { /* best effort */ }
+  };
+
   const end = (reason: RecorderEndReason, detail?: string): void => {
     if (ended) return;
     ended = true;
     state = "stopped";
     try { deps.clearInterval(timer); } catch { /* best effort */ }
     disarmWatchdog();
+    dropPcmTap();
     release(stream, audioCtx);
     try { opts.onEnded(reason, detail); } finally { resolveDone(); }
   };
@@ -324,6 +426,25 @@ export async function startRecorder(
     opts.onFrame(buf.slice(), dtMs);
   }, opts.frameMs);
 
+  // Nach dem Start, nicht davor: ein hängendes `addModule` darf keine Sekunde der Aufnahme kosten.
+  const onPcm = opts.onPcm;
+  if (onPcm) {
+    void setupPcmTap(audioCtx, source, deps, (block) => {
+      if (ended || state !== "recording") return;
+      try { onPcm(block, audioCtx.sampleRate); } catch { /* Verbraucher-Fehler stoppt die Aufnahme nicht */ }
+    }).then((res) => {
+      if ("reason" in res) {
+        try { opts.onPcmUnavailable?.(res.reason); } catch { /* best effort */ }
+        return;
+      }
+      if (ended) {
+        try { res.node.port.onmessage = null; res.node.disconnect(); } catch { /* best effort */ }
+        return;
+      }
+      pcmNode = res.node;
+    });
+  }
+
   return {
     mimeType: recorder.mimeType || mime,
     get state() { return state; },
@@ -348,33 +469,4 @@ export async function startRecorder(
   };
 }
 
-/** Dateiendung zu einem Mime-Typ (Parameter nach „;“ und Groß-/Kleinschreibung egal). */
-export function extensionForMime(mime: string): string | null {
-  const base = (mime.split(";")[0] ?? "").trim().toLowerCase();
-  switch (base) {
-    case "audio/mp4": return "m4a";
-    case "video/mp4": return "mp4";
-    case "audio/webm":
-    case "video/webm": return "webm";
-    case "audio/ogg": return "ogg";
-    case "audio/mpeg": return "mp3";
-    case "audio/wav":
-    case "audio/wave":
-    case "audio/x-wav": return "wav";
-    default: return null;
-  }
-}
-
-/** Container aus den ersten Bytes erkennen (für Dateien, deren Mime verloren ging). */
-export function sniffMime(head: Uint8Array): string | null {
-  const at = (i: number, s: string): boolean => {
-    if (head.length < i + s.length) return false;
-    for (let k = 0; k < s.length; k++) if (head[i + k] !== s.charCodeAt(k)) return false;
-    return true;
-  };
-  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return "audio/webm";
-  if (at(4, "ftyp")) return "audio/mp4";
-  if (at(0, "OggS")) return "audio/ogg";
-  if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav";
-  return null;
-}
+export { extensionForMime, sniffMime } from "./audio-mime";

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.48.0, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.49.0, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (live recording warnings).
 // Pure measurement logic for a running recording: level, noise floor, speech gate with hysteresis and
 // the findings "silent / too-quiet / noisy / clipping / no-speech". No DOM, no Node, no clock: the caller
@@ -21,6 +21,10 @@ export interface FrameStats {
   peakDb: number;
   /** Share of samples with |x| >= 0.999, 0..1. */
   clippedRatio: number;
+  /** Optional verdict of an external speech detector (a VAD) for this frame. Set: it replaces the energy hysteresis for this
+   *  frame, the noise floor learns only from frames with `speech === false`, and the SNR is speech level minus floor. Absent:
+   *  the energy gate as before, with the SNR taken from the spread (p90 - p10) of all frames in the speech window. */
+  speech?: boolean;
 }
 
 function toDb(linear: number): number {
@@ -68,8 +72,10 @@ export interface QualityThresholds {
   minSpeechMs: number;
   /** `too-quiet` when the speech level is below this. */
   tooQuietSpeechDb: number;
-  /** `noisy` when speech level minus noise floor is below this. */
+  /** `noisy` when the SNR is below this. */
   noisySnrDb: number;
+  /** `noisy` is reported only after the condition has held this long without a break (no flicker on a short dip). */
+  noisyOnMs: number;
   /** A frame with at least this `clippedRatio` is a clipping hit ... */
   clippingRatio: number;
   /** ... and this many hits ... */
@@ -99,7 +105,8 @@ export const DEFAULT_QUALITY_THRESHOLDS: QualityThresholds = {
   speechWindowMs: 10000,
   minSpeechMs: 3000,
   tooQuietSpeechDb: -40,
-  noisySnrDb: 12,
+  noisySnrDb: 12, // calibration 2026-11-03, corpus v1: kept (speech path: 0 % at 20/30 dB on the C series, 5.2 % K2 and 2.9 % K4 at 20 dB (quieter speakers), 98 to 100 % at 10 dB; see the calibration test)
+  noisyOnMs: 1000,
   clippingRatio: 0.001,
   clippingHits: 3,
   clippingWindowMs: 5000,
@@ -114,6 +121,8 @@ interface Entry {
   rmsDb: number;
   clippedRatio: number;
   speech: boolean;
+  /** True when `speech` came from the caller (a detector), not from the energy gate. */
+  external: boolean;
 }
 
 interface Hold {
@@ -141,6 +150,8 @@ export interface QualityState {
   readonly peakDb: number;
   readonly noiseFloorDb: number;
   readonly speechLevelDb: number | null;
+  /** SNR as the findings use it: speech level minus floor with an external verdict, spread of the speech window without. */
+  readonly snrDb: number | null;
   readonly silent: Hold;
   readonly tooQuiet: Hold;
   readonly noisy: Hold;
@@ -159,6 +170,7 @@ export function createQualityState(): QualityState {
     peakDb: DB_FLOOR,
     noiseFloorDb: NOISE_FLOOR_MIN_DB,
     speechLevelDb: null,
+    snrDb: null,
     silent: HOLD_START,
     tooQuiet: HOLD_START,
     noisy: HOLD_START,
@@ -196,16 +208,25 @@ function weightedPercentile(items: readonly Entry[], p: number): number | null {
  * minimum `rmsDb` of the frames in that window (plus `extraRmsDb`, the frame not yet in the ring), so a
  * single digital-zero frame cannot pin the floor once it has left the window.
  */
-function noiseFloor(ring: readonly Entry[], t: QualityThresholds, extraRmsDb?: number): number {
+function noiseFloor(ring: readonly Entry[], t: QualityThresholds, extraRmsDb?: number, previousDb: number = NOISE_FLOOR_MIN_DB): number {
   const win = ring.slice(windowStart(ring, t.floorWindowMs));
   const quiet = win.filter((e) => !e.speech);
   const quietMs = quiet.reduce((s, e) => s + e.dtMs, 0);
   let raw = quietMs >= MIN_FLOOR_MS ? weightedPercentile(quiet, t.floorPercentile) : null;
   if (raw === null) {
-    raw = win.reduce((m, e) => Math.min(m, e.rmsDb), extraRmsDb ?? Infinity);
-    if (!Number.isFinite(raw)) raw = NOISE_FLOOR_MIN_DB;
+    raw = win.reduce((m, e) => (e.external && e.speech ? m : Math.min(m, e.rmsDb)), extraRmsDb ?? Infinity);
+    // Nothing but externally flagged speech in the window (a long monologue): keep what was learned from the pauses before.
+    if (!Number.isFinite(raw)) raw = previousDb;
   }
   return Math.max(NOISE_FLOOR_MIN_DB, raw);
+}
+
+/** p90 - p10 of `rmsDb` over all frames of the last `windowMs`, speech or not: what the signal itself says about speech against its pauses. */
+function spreadDb(ring: readonly Entry[], windowMs: number): number | null {
+  const win = ring.slice(windowStart(ring, windowMs));
+  const lo = weightedPercentile(win, 0.1);
+  const hi = weightedPercentile(win, 0.9);
+  return lo === null || hi === null ? null : hi - lo;
 }
 
 function speechLevel(ring: readonly Entry[], t: QualityThresholds): number | null {
@@ -240,38 +261,48 @@ export function updateQuality(
 ): QualityState {
   if (!Number.isFinite(dtMs) || dtMs <= 0) return state;
 
-  // Speech gate with hysteresis, relative to the floor as it stood before this frame.
-  const floorBefore = noiseFloor(state.ring, t, frame.rmsDb);
+  // Speech gate. An external verdict (`frame.speech`) decides by itself; otherwise the energy hysteresis runs, relative to the
+  // floor as it stood before this frame.
+  const external = frame.speech !== undefined;
   let { speaking, aboveMs, belowMs } = state;
-  if (!speaking) {
-    belowMs = 0;
-    aboveMs = frame.rmsDb >= floorBefore + t.speechOnAboveFloorDb ? aboveMs + dtMs : 0;
-    if (aboveMs >= t.speechOnMs) {
-      speaking = true;
-      aboveMs = 0;
-    }
-  } else {
+  let isSpeech: boolean;
+  if (external) {
+    speaking = frame.speech === true;
     aboveMs = 0;
-    belowMs = frame.rmsDb < floorBefore + t.speechOffAboveFloorDb ? belowMs + dtMs : 0;
-    if (belowMs >= t.speechOffMs) {
-      speaking = false;
+    belowMs = 0;
+    isSpeech = speaking;
+  } else {
+    const floorBefore = noiseFloor(state.ring, t, frame.rmsDb, state.noiseFloorDb);
+    if (!speaking) {
       belowMs = 0;
+      aboveMs = frame.rmsDb >= floorBefore + t.speechOnAboveFloorDb ? aboveMs + dtMs : 0;
+      if (aboveMs >= t.speechOnMs) {
+        speaking = true;
+        aboveMs = 0;
+      }
+    } else {
+      aboveMs = 0;
+      belowMs = frame.rmsDb < floorBefore + t.speechOffAboveFloorDb ? belowMs + dtMs : 0;
+      if (belowMs >= t.speechOffMs) {
+        speaking = false;
+        belowMs = 0;
+      }
     }
+    isSpeech = speaking && frame.rmsDb >= floorBefore + t.speechOffAboveFloorDb;
   }
-  const isSpeech = speaking && frame.rmsDb >= floorBefore + t.speechOffAboveFloorDb;
 
-  let full: Entry[] = [...state.ring, { dtMs, rmsDb: frame.rmsDb, clippedRatio: frame.clippedRatio, speech: isSpeech }];
+  let full: Entry[] = [...state.ring, { dtMs, rmsDb: frame.rmsDb, clippedRatio: frame.clippedRatio, speech: isSpeech, external }];
   let runMs = speaking ? state.runMs + dtMs : 0;
   let noSpeech = state.noSpeech;
 
   // A gate that never closes while the level barely moves is steady noise (fan, music, a louder room), not
   // speech. The floor evidence from before the run is stale then: re-base on the run, count it as no speech.
-  if (speaking && runMs >= t.maxSpeechRunMs) {
+  if (!external && speaking && runMs >= t.maxSpeechRunMs) {
     const run = full.slice(windowStart(full, runMs));
     const lo = weightedPercentile(run, 0.1);
     const hi = weightedPercentile(run, 0.9);
     if (lo !== null && hi !== null && hi - lo < t.steadyNoiseSpreadDb) {
-      full = run.map((e) => ({ ...e, speech: false }));
+      full = run.map((e) => ({ ...e, speech: false, external: false }));
       speaking = false;
       aboveMs = 0;
       belowMs = 0;
@@ -282,9 +313,9 @@ export function updateQuality(
   const keep = windowStart(full, Math.max(t.floorWindowMs, t.speechWindowMs, t.clippingWindowMs));
   const ring = keep > 0 ? full.slice(keep) : full;
 
-  const noiseFloorDb = noiseFloor(ring, t);
+  const noiseFloorDb = noiseFloor(ring, t, undefined, state.noiseFloorDb);
   const speechLevelDb = speechLevel(ring, t);
-  const snr = speechLevelDb === null ? null : speechLevelDb - noiseFloorDb;
+  const snr = speechLevelDb === null ? null : external ? speechLevelDb - noiseFloorDb : spreadDb(ring, t.speechWindowMs);
 
   const clipHits = ring.slice(windowStart(ring, t.clippingWindowMs)).filter((e) => e.clippedRatio >= t.clippingRatio).length;
   const isSilent = frame.peakDb < t.silentPeakDb;
@@ -299,9 +330,10 @@ export function updateQuality(
     peakDb: frame.peakDb,
     noiseFloorDb,
     speechLevelDb,
+    snrDb: snr,
     silent: stepHold(state.silent, isSilent, dtMs, t.silentMs, t.clearMs),
     tooQuiet: stepHold(state.tooQuiet, speechLevelDb !== null && speechLevelDb < t.tooQuietSpeechDb, dtMs, 0, t.clearMs),
-    noisy: stepHold(state.noisy, snr !== null && snr < t.noisySnrDb, dtMs, 0, t.clearMs),
+    noisy: stepHold(state.noisy, snr !== null && snr < t.noisySnrDb, dtMs, t.noisyOnMs, t.clearMs),
     clipping: stepHold(state.clipping, clipHits >= t.clippingHits, dtMs, 0, t.clearMs),
     noSpeech: stepHold(noSpeech, !speaking && !isSilent, dtMs, t.noSpeechMs, t.clearMs),
   };
@@ -315,7 +347,7 @@ export interface QualitySnapshot {
   noiseFloorDb: number;
   /** Median RMS of speech frames; null until `minSpeechMs` of speech lie in the window. */
   speechLevelDb: number | null;
-  /** Speech level minus noise floor; null together with `speechLevelDb`. */
+  /** With an external speech verdict: speech level minus noise floor; without: the spread (p90 - p10) of the speech window. Null together with `speechLevelDb`. */
   snrDb: number | null;
   speaking: boolean;
   /** Active findings by severity: silent, clipping, too-quiet, noisy, no-speech. */
@@ -335,7 +367,7 @@ export function qualitySnapshot(state: QualityState): QualitySnapshot {
     peakDb: state.peakDb,
     noiseFloorDb: state.noiseFloorDb,
     speechLevelDb: state.speechLevelDb,
-    snrDb: state.speechLevelDb === null ? null : state.speechLevelDb - state.noiseFloorDb,
+    snrDb: state.snrDb,
     speaking: state.speaking,
     active,
   };

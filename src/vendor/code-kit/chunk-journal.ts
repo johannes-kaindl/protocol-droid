@@ -1,9 +1,9 @@
-// vendored from code-kit@0.48.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.49.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
 // matches the sum of the parts (pattern of `qnalog`: never delete what you have not verified). A target that existed before the call is never
-// deleted and never overwritten; a target this call wrote and could not verify is removed again (the parts stay). Pure: no DOM, no Node, no `obsidian`; the caller supplies a `BinaryStore` (in Obsidian a thin
+// deleted; it is not overwritten either, except a shorter file that is byte-for-byte the beginning of the joined parts (an aborted write, K2a); a target this call wrote and could not verify is removed again (the parts stay). Pure: no DOM, no Node, no `obsidian`; the caller supplies a `BinaryStore` (in Obsidian a thin
 // wrapper over `app.vault.adapter`) and the clock.
 //
 // Layout inside the recording folder `<dir>`:
@@ -11,6 +11,7 @@
 //   <dir>/.recording-parts/<segment>-<seq>.part   one part, seq counts from 1 per segment
 // A segment is one continuous encoder run (a pause that stops the encoder starts a new one, maybe with another mime type).
 
+import { sniffMime } from "./audio-mime";
 import { isPathSegment } from "./rel-path";
 
 /** The storage the journal needs; the shape of Obsidian's `DataAdapter`. `list` returns FULL store paths (not bare names). `""` is the store root. */
@@ -96,8 +97,14 @@ function isEventShape(v: unknown): boolean {
   return isObj(v) && typeof v.kind === "string" && typeof v.at === "string" && typeof v.offsetMs === "number" && isCount(v.segment);
 }
 
+/** The manifest of the unfinished recording in the recording folder `dir` (`""` = store root). A manifest that is missing, cannot
+ *  be read or parsed, or does not have the expected shape is `null`. Read-only; callers use it to show what an interrupted recording holds. */
+export function readManifest(store: BinaryStore, dir: string): Promise<JournalManifest | null> {
+  return readManifestAt(store, journalPath(dir));
+}
+
 /** A manifest that cannot be read, parsed or does not have the expected shape is `null`, exactly like a missing one. */
-async function readManifest(store: BinaryStore, journalDir: string): Promise<JournalManifest | null> {
+async function readManifestAt(store: BinaryStore, journalDir: string): Promise<JournalManifest | null> {
   try {
     const path = join(journalDir, MANIFEST_FILE);
     if (!(await store.exists(path))) return null;
@@ -142,9 +149,17 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
+/** True when `head` is a strictly shorter beginning of `whole`. */
+function isPrefix(head: Uint8Array, whole: Uint8Array): boolean {
+  if (head.byteLength >= whole.byteLength) return false;
+  for (let i = 0; i < head.byteLength; i++) if (head[i] !== whole[i]) return false;
+  return true;
+}
+
 /** The common end of `Journal.finalize` and `recoverJournal`. Throws before writing anything if a target exists that is not
  *  byte-for-byte the joined parts of its segment; such a target is an earlier, interrupted finalize and counts as written and
- *  verified, so a retry (recovery) can finish. Deletes parts and the journal folder only after every segment is written and
+ *  verified, so a retry (recovery) can finish. A shorter target that is the beginning of the joined parts is an aborted write
+ *  and is replaced; any other existing target stays an error and is never touched. Deletes parts and the journal folder only after every segment is written and
  *  read back with the right length. Returns `[]` (and removes the journal) when no segment has a part. */
 async function finalizeSegments(
   store: BinaryStore,
@@ -163,10 +178,14 @@ async function finalizeSegments(
     if (twin !== undefined) throw new Error(`chunk-journal: segments ${twin.plan.index} and ${plan.index} map to the same file ${path}`);
     let done = false;
     if (await store.exists(path)) {
-      if (!sameBytes(new Uint8Array(await readJoined(store, plan)), new Uint8Array(await store.readBinary(path)))) {
+      const joined = new Uint8Array(await readJoined(store, plan));
+      const existing = new Uint8Array(await store.readBinary(path));
+      if (sameBytes(joined, existing)) {
+        done = true;
+      } else if (!isPrefix(existing, joined)) {
         throw new Error(`chunk-journal: target file already exists: ${path}`);
       }
-      done = true;
+      // else: a shorter file that is the beginning of the joined parts is an aborted write (the app was closed while "saving"); it is replaced below
     }
     targets.push({ plan, path, done });
   }
@@ -283,7 +302,8 @@ export async function findUnfinished(store: BinaryStore, root: string): Promise<
 
 /** Assembles an unfinished recording after a crash. The parts come from the folder LISTING (a part written before the crash but
  *  not yet in the manifest still counts); the manifest supplies mime types and events. A manifest that is missing, unreadable or
- *  unparseable means: segments are rebuilt from the part file names, mime type `application/octet-stream`, `reconstructed: true`.
+ *  unparseable means: segments are rebuilt from the part file names, the mime type is sniffed from the first bytes of the first part
+ *  (`application/octet-stream` if unknown), `reconstructed: true`.
  *  A part the manifest lists but the folder lacks throws and deletes nothing. A target file left by an interrupted earlier finalize
  *  counts as written if it equals the joined parts; any other existing target throws. `[]` means the recording contained no audio
  *  data (the journal is removed): callers must surface this as an error. */
@@ -295,7 +315,7 @@ export async function recoverJournal(
 ): Promise<FinalizedSegment[]> {
   const jdir = journalPath(dir);
   if (!(await store.exists(jdir))) throw new Error(`chunk-journal: no journal in ${dir === "" ? "the store root" : dir}`);
-  const manifest = await readManifest(store, jdir);
+  const manifest = await readManifestAt(store, jdir);
 
   const onDisk = new Map<number, Map<number, string>>(); // segment -> seq -> store path
   for (const file of (await store.list(jdir)).files) {
@@ -323,12 +343,16 @@ export async function recoverJournal(
   }
 
   const mimeOf = new Map((manifest?.segments ?? []).map((s) => [s.index, s.mimeType] as const));
-  const plans: SegmentPlan[] = [...onDisk.keys()]
-    .sort((a, b) => a - b)
-    .map((index) => ({
-      index,
-      mimeType: mimeOf.get(index) ?? UNKNOWN_MIME,
-      partPaths: [...(onDisk.get(index) ?? new Map<number, string>())].sort((a, b) => a[0] - b[0]).map(([, path]) => path),
-    }));
+  const plans: SegmentPlan[] = [];
+  for (const index of [...onDisk.keys()].sort((a, b) => a - b)) {
+    const partPaths = [...(onDisk.get(index) ?? new Map<number, string>())].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
+    let mimeType = mimeOf.get(index);
+    if (mimeType === undefined) {
+      // No manifest entry: the container tells what it is (webm, mp4, ogg, wav), else it stays unknown.
+      const first = partPaths[0];
+      mimeType = (first !== undefined ? sniffMime(new Uint8Array(await store.readBinary(first)).subarray(0, 16)) : null) ?? UNKNOWN_MIME;
+    }
+    plans.push({ index, mimeType, partPaths });
+  }
   return finalizeSegments(store, dir, plans, fileFor, manifest === null);
 }
