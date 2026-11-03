@@ -706,7 +706,8 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
       await cdp.evaluate(`
         const p = ${P};
         p.settings.micProcessing = ${q(modus)};
-        const M = window.__pdMic = { frames: 0, speaking: 0, noisy: 0, vadFrames: 0, snr: [], zustand: [], fehler: null };
+        const M = window.__pdMic = { frames: 0, speaking: 0, noisy: 0, vadFrames: 0, snr: [], zustand: [], fehler: null, ende: null };
+        // Anfangszustand der Sitzung mitschreiben: ein „done“ aus dem Vorlauf darf den Lauf nicht gültig machen (nur der Endzustand nach stop() zählt).
         window.__pdMicUnsub = p.session.subscribe((v) => {
           if (v.model.error) M.fehler = v.model.error;
           if (M.zustand[M.zustand.length - 1] !== v.model.state) M.zustand.push(v.model.state);
@@ -719,16 +720,17 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
         return true;
       `);
       await sleep((truth.durationSec + 3) * 1000);
-      const m = await cdp.evaluate<{ frames: number; speaking: number; noisy: number; snr: number[]; zustand: string[]; fehler: string | null }>(`
-        window.__pdMicUnsub(); await ${P}.session.stop(); for (let i = 0; i < 50 && ${P}.session.state() !== "done" && ${P}.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
+      const m = await cdp.evaluate<{ frames: number; speaking: number; noisy: number; snr: number[]; zustand: string[]; fehler: string | null; ende: string }>(`
+        await ${P}.session.stop(); for (let i = 0; i < 50 && ${P}.session.state() !== "done" && ${P}.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
+        window.__pdMicUnsub(); window.__pdMic.ende = ${P}.session.state();
         return window.__pdMic;
       `);
       const anteil = m.speaking > 0 ? m.noisy / m.speaking : null;
       const snr = [...m.snr].sort((a, b) => a - b);
       const ergebnis = {
         lauf, datei, verarbeitung: modus, modellVad: vadBereit, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version,
-        frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, fehler: m.fehler,
-        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.zustand.includes("done"),
+        frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, ende: m.ende, fehler: m.fehler,
+        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.ende === "done",
       };
       writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
       ergebnisse.push(ergebnis);
