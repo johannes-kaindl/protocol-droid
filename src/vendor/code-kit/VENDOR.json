@@ -1,6 +1,6 @@
 {
   "source": "code-kit",
   "version": "0.48.0",
-  "sha": "089c350",
+  "sha": "d4dec51",
   "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, diarization.ts, diarization-score.ts, recorder.ts, asset-store.ts, cache-download.ts, decode-audio.ts"
 }

@@ -9,6 +9,14 @@
 // threshold 0.7045654963945799, min cluster size 12, embeddings only from non-overlapped speech). The clustering is
 // the same method (centroid linkage on L2-normalised embeddings, Euclidean) written without SciPy; the
 // `maxEmbeddings` subsample mirrors pyannote's `max_num_embeddings` (pyannote: 1000, here 3000 by default).
+//
+// Deviation from pyannote for a forced speaker count (`numSpeakers`): pyannote dissolves small clusters first, then
+// cuts the dendrogram at exactly k clusters if there are too few large ones (small clusters then count as slots), or
+// re-links the large clusters' centroids if there are too many. Here the same centroid-linkage tree keeps merging
+// nearest pairs while more than k large clusters remain, and with fewer than k large clusters the threshold is lowered
+// (x0.7 per step) and the tree cut again, so outliers never take a speaker slot; with too little data the k largest
+// clusters fill the slots. Measured reason: Protocol Droid 2026-11-03, a first version that kept small clusters when
+// forcing k merged two real speakers and gave the outliers a slot (accuracy 0.30-0.45 instead of 0.94-0.98).
 
 /** The seven classes of the 3-speaker / at most 2 simultaneous powerset output, in the model's order. */
 export const POWERSET_3x2: readonly (readonly number[])[] = [[], [0], [1], [2], [0, 1], [0, 2], [1, 2]];
@@ -101,7 +109,7 @@ export interface ClusterOptions {
   threshold: number;
   /** Clusters with fewer embeddings are dissolved into the nearest large cluster. */
   minClusterSize: number;
-  /** Cut the tree at exactly this many clusters instead of at `threshold` (small clusters are then kept). */
+  /** Force this many speakers: small clusters are dissolved first, then the cut is moved until this many large clusters remain. */
   numSpeakers?: number;
   /** Upper bound of embeddings that enter the agglomeration (evenly subsampled); the rest is assigned to the nearest
    *  centroid afterwards. Default 3000 (a 3000² float32 distance matrix is 36 MB). */
@@ -142,81 +150,103 @@ export function clusterEmbeddings(embeddings: readonly Float32Array[], o: Cluste
   for (let i = 0; i < m; i++) sample.push(m === n ? i : Math.floor((i * n) / m));
 
   // --- agglomeration over the sample (centroid linkage, squared Euclidean distances) ---
-  const cent: Float32Array[] = sample.map((i) => Float32Array.from(X[i] ?? new Float32Array(dim)));
-  const size = new Int32Array(m).fill(1);
-  const active = new Uint8Array(m).fill(1);
-  const lab = new Int32Array(m);
-  for (let i = 0; i < m; i++) lab[i] = i;
-  const D = new Float32Array(m * m);
-  for (let i = 0; i < m; i++) {
-    for (let j = i + 1; j < m; j++) {
-      const d = sqDist(cent[i] ?? new Float32Array(dim), cent[j] ?? new Float32Array(dim));
-      D[i * m + j] = d;
-      D[j * m + i] = d;
-    }
-  }
-  const nnIdx = new Int32Array(m).fill(-1);
-  const nnDist = new Float32Array(m).fill(Infinity);
-  const rescan = (i: number): void => {
-    let best = -1;
-    let bestD = Infinity;
-    for (let j = 0; j < m; j++) {
-      if (j === i || !active[j]) continue;
-      const d = D[i * m + j] ?? Infinity;
-      if (d < bestD) {
-        bestD = d;
-        best = j;
-      }
-    }
-    nnIdx[i] = best;
-    nnDist[i] = bestD;
-  };
-  for (let i = 0; i < m; i++) rescan(i);
-
-  const thr2 = o.threshold * o.threshold;
-  let clusters = m;
-  const target = o.numSpeakers !== undefined ? Math.max(1, Math.floor(o.numSpeakers)) : 1;
-  while (clusters > target) {
-    let a = -1;
-    let best = Infinity;
+  const forced = o.numSpeakers !== undefined ? Math.max(1, Math.floor(o.numSpeakers)) : undefined;
+  const minSize = Math.max(1, o.minClusterSize);
+  const agglomerate = (thr2: number): { lab: Int32Array; size: Int32Array; active: Uint8Array } => {
+    const cent: Float32Array[] = sample.map((i) => Float32Array.from(X[i] ?? new Float32Array(dim)));
+    const size = new Int32Array(m).fill(1);
+    const active = new Uint8Array(m).fill(1);
+    const lab = new Int32Array(m);
+    for (let i = 0; i < m; i++) lab[i] = i;
+    const D = new Float32Array(m * m);
     for (let i = 0; i < m; i++) {
-      if (active[i] && (nnDist[i] ?? Infinity) < best) {
-        best = nnDist[i] ?? Infinity;
-        a = i;
+      for (let j = i + 1; j < m; j++) {
+        const d = sqDist(cent[i] ?? new Float32Array(dim), cent[j] ?? new Float32Array(dim));
+        D[i * m + j] = d;
+        D[j * m + i] = d;
       }
     }
-    if (a < 0) break;
-    if (o.numSpeakers === undefined && best > thr2) break;
-    const b = nnIdx[a] ?? -1;
-    if (b < 0) break;
-    // merge b into a
-    const ca = cent[a] ?? new Float32Array(dim);
-    const cb = cent[b] ?? new Float32Array(dim);
-    const sa = size[a] ?? 1;
-    const sb = size[b] ?? 1;
-    for (let k = 0; k < dim; k++) ca[k] = ((ca[k] ?? 0) * sa + (cb[k] ?? 0) * sb) / (sa + sb);
-    size[a] = sa + sb;
-    active[b] = 0;
-    for (let i = 0; i < m; i++) if (lab[i] === b) lab[i] = a;
-    for (let j = 0; j < m; j++) {
-      if (!active[j] || j === a) continue;
-      const d = sqDist(ca, cent[j] ?? new Float32Array(dim));
-      D[a * m + j] = d;
-      D[j * m + a] = d;
-    }
-    rescan(a);
-    for (let j = 0; j < m; j++) {
-      if (!active[j] || j === a) continue;
-      if (nnIdx[j] === a || nnIdx[j] === b) rescan(j);
-      else if ((D[j * m + a] ?? Infinity) < (nnDist[j] ?? Infinity)) {
-        nnIdx[j] = a;
-        nnDist[j] = D[j * m + a] ?? Infinity;
+    const nnIdx = new Int32Array(m).fill(-1);
+    const nnDist = new Float32Array(m).fill(Infinity);
+    const rescan = (i: number): void => {
+      let best = -1;
+      let bestD = Infinity;
+      for (let j = 0; j < m; j++) {
+        if (j === i || !active[j]) continue;
+        const d = D[i * m + j] ?? Infinity;
+        if (d < bestD) {
+          bestD = d;
+          best = j;
+        }
       }
-    }
-    clusters--;
-  }
+      nnIdx[i] = best;
+      nnDist[i] = bestD;
+    };
+    for (let i = 0; i < m; i++) rescan(i);
 
-  // --- small clusters dissolve into the nearest large one (not when the count is forced) ---
+    const largeCount = (): number => {
+      let c = 0;
+      for (let i = 0; i < m; i++) if (active[i] && (size[i] ?? 0) >= minSize) c++;
+      return c;
+    };
+    let clusters = m;
+    while (clusters > 1) {
+      let a = -1;
+      let best = Infinity;
+      for (let i = 0; i < m; i++) {
+        if (active[i] && (nnDist[i] ?? Infinity) < best) {
+          best = nnDist[i] ?? Infinity;
+          a = i;
+        }
+      }
+      if (a < 0) break;
+      // Beyond the threshold only a forced count keeps merging, and only while more large clusters than speakers remain.
+      if (best > thr2 && (forced === undefined || largeCount() <= forced)) break;
+      const b = nnIdx[a] ?? -1;
+      if (b < 0) break;
+      // merge b into a
+      const ca = cent[a] ?? new Float32Array(dim);
+      const cb = cent[b] ?? new Float32Array(dim);
+      const sa = size[a] ?? 1;
+      const sb = size[b] ?? 1;
+      for (let k = 0; k < dim; k++) ca[k] = ((ca[k] ?? 0) * sa + (cb[k] ?? 0) * sb) / (sa + sb);
+      size[a] = sa + sb;
+      active[b] = 0;
+      for (let i = 0; i < m; i++) if (lab[i] === b) lab[i] = a;
+      for (let j = 0; j < m; j++) {
+        if (!active[j] || j === a) continue;
+        const d = sqDist(ca, cent[j] ?? new Float32Array(dim));
+        D[a * m + j] = d;
+        D[j * m + a] = d;
+      }
+      rescan(a);
+      for (let j = 0; j < m; j++) {
+        if (!active[j] || j === a) continue;
+        if (nnIdx[j] === a || nnIdx[j] === b) rescan(j);
+        else if ((D[j * m + a] ?? Infinity) < (nnDist[j] ?? Infinity)) {
+          nnIdx[j] = a;
+          nnDist[j] = D[j * m + a] ?? Infinity;
+        }
+      }
+      clusters--;
+    }
+    return { lab, size, active };
+  };
+  // A forced count with fewer large clusters than speakers means the threshold merged speakers: lower it and cut again.
+  let thr = o.threshold;
+  let cut = agglomerate(thr * thr);
+  const countLarge = (c: { size: Int32Array; active: Uint8Array }): number => {
+    let k = 0;
+    for (let i = 0; i < m; i++) if (c.active[i] && (c.size[i] ?? 0) >= minSize) k++;
+    return k;
+  };
+  while (forced !== undefined && countLarge(cut) < forced && thr > 1e-3) {
+    thr *= 0.7;
+    cut = agglomerate(thr * thr);
+  }
+  const { lab } = cut;
+
+  // --- small clusters dissolve into the nearest large one (also when the count is forced: outliers never take a speaker slot) ---
   const finalLabel = new Int32Array(n).fill(-1);
   const groups = new Map<number, number[]>(); // cluster id → positions in the sample
   for (let i = 0; i < m; i++) {
@@ -224,11 +254,10 @@ export function clusterEmbeddings(embeddings: readonly Float32Array[], o: Cluste
     if (g) g.push(i);
     else groups.set(lab[i] ?? 0, [i]);
   }
-  let keep: number[] = [...groups.keys()];
-  if (o.numSpeakers === undefined) {
-    const large = keep.filter((g) => (groups.get(g)?.length ?? 0) >= o.minClusterSize);
-    keep = large.length > 0 ? large : [keep.reduce((p, c) => ((groups.get(c)?.length ?? 0) > (groups.get(p)?.length ?? 0) ? c : p), keep[0] ?? 0)];
-  }
+  const bySize = [...groups.keys()].sort((x, y) => (groups.get(y)?.length ?? 0) - (groups.get(x)?.length ?? 0));
+  let keep = bySize.filter((g) => (groups.get(g)?.length ?? 0) >= minSize);
+  // Too few large clusters (little data): the largest ones fill the speaker slots; without any, the largest alone stays.
+  if (keep.length < (forced ?? 1)) keep = bySize.slice(0, Math.min(bySize.length, forced ?? 1));
   // centroids of the kept clusters from their own members
   const keptCentroid = new Map<number, Float32Array>();
   const keptCount = new Map<number, number>();
