@@ -28,7 +28,8 @@ import { buildRecordingLog } from "../core/recording-log";
 import { createMeetingFolder, type NoteRef } from "./meeting-folder";
 import { extensionForMime, mimeForFileName } from "../vendor/code-kit/audio-mime";
 import { errorMessage } from "../vendor/code-kit/error-message";
-import { audioFileName, canon, logEvents, writeRecordingLog } from "./recovery";
+import { canonVaultDir } from "../vendor/kit/vault-path";
+import { audioFileName, logEvents, writeRecordingLog } from "./recovery";
 
 export { recoverAll } from "./recovery";
 
@@ -223,7 +224,7 @@ export class RecordingSession {
   /** Gehört `folder` (wie ihn `findUnfinished` meldet) zur laufenden Aufnahme? Vergleicht normalisiert: Wurzel „/“, doppelte Schrägstriche und NFC/NFD machen aus demselben Ordner sonst zwei Namen. */
   isActive(folder: string): boolean {
     const active = this.activeFolder();
-    return active !== null && canon(active) === canon(folder);
+    return active !== null && canonVaultDir(active) === canonVaultDir(folder);
   }
 
   async stop(): Promise<void> {

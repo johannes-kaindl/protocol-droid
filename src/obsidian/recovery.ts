@@ -11,7 +11,7 @@ import { extensionForMime, mimeForFileName, sniffMime } from "../vendor/code-kit
 import { errorMessage } from "../vendor/code-kit/error-message";
 import { baseName } from "../vendor/code-kit/rel-path";
 import { localTime } from "../vendor/code-kit/local-stamp";
-import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
+import { canonVaultDir, joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 import { meetingFrontmatter } from "../core/meeting";
 import { buildRecordingLog, parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
 
@@ -25,8 +25,6 @@ export interface RecoveryDeps {
   updateFrontmatter(path: string, patch: Record<string, unknown>): Promise<void>;
 }
 
-/** Ordnerpfad in der Form, die Obsidians Adapter zurückgibt (ohne Rand-Schrägstriche, NFC); für Vergleiche, nie für Namen auf der Platte. */
-export const canon = (path: string): string => normalizeVaultDir(path).normalize("NFC");
 
 /** Segment 1 `aufnahme.<ext>`, ab 2 `aufnahme-<n>.<ext>` (Spec §3: Dateinamen nie überschreiben). */
 export function audioFileName(segment: number, ext: string): string {
@@ -97,7 +95,7 @@ export async function recoverAll(
   skip: readonly (string | null)[] | (() => readonly (string | null)[]) = [],
 ): Promise<RecoverEntry[]> {
   const out: RecoverEntry[] = [];
-  const skipped = (f: string): boolean => (typeof skip === "function" ? skip() : skip).some((x) => x !== null && canon(x) === canon(f));
+  const skipped = (f: string): boolean => (typeof skip === "function" ? skip() : skip).some((x) => x !== null && canonVaultDir(x) === canonVaultDir(f));
   for (const folder of await findUnfinished(deps.store, rootFolder)) {
     if (skipped(folder)) continue;
     const manifest = await readManifest(deps.store, folder);
@@ -162,7 +160,7 @@ export function recoveryRoots(current: string, known: readonly string[] | undefi
   const seen = new Set<string>();
   const out: string[] = [];
   for (const r of [current, ...(known ?? [])]) {
-    const c = canon(r);
+    const c = canonVaultDir(r);
     if (seen.has(c)) continue;
     seen.add(c);
     out.push(normalizeVaultDir(r));

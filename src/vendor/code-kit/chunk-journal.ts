@@ -1,4 +1,4 @@
-// vendored from code-kit@0.49.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.50.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length

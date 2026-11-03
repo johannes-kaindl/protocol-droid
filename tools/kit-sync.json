@@ -4,7 +4,7 @@
       "ref": "0.75.0"
     },
     "code-kit": {
-      "ref": "584d58d"
+      "ref": "2756127"
     }
   },
   "targets": [
@@ -28,7 +28,8 @@
         "elapsed",
         "speech-regions",
         "error-message",
-        "asr-chunks"
+        "asr-chunks",
+        "loopback"
       ]
     },
     {
@@ -57,7 +58,10 @@
       "modules": [
         "frontmatter-patch",
         "frontmatter",
-        "vault-path"
+        {
+          "name": "vault-path",
+          "ref": "ee7c842"
+        }
       ]
     },
     {

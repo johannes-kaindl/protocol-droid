@@ -75,7 +75,6 @@ export function assetSet(id: string): ModelAssetSet | undefined {
   return files ? { id, assets: files } : undefined;
 }
 
-export function assetUrl(file: AssetFile, base: string = `${RELEASE_BASE_URL}/${ASSET_RELEASE}`): string {
-  return `${base}/${file.fileName}`;
-}
+/** Wo die Release-Assets liegen, wenn `assetBaseUrl` nichts anderes sagt. */
+export const DEFAULT_ASSET_BASE = `${RELEASE_BASE_URL}/${ASSET_RELEASE}`;
 

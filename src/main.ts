@@ -3,7 +3,8 @@ import { pickLang, setLang } from "./vendor/code-kit/i18n";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
 import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
 import { findUnfinishedIn, findUnfinishedOrNull } from "./vendor/code-kit/chunk-journal";
-import { recoverAllIn, recoveryRoots, canon, type RecoverEntry } from "./obsidian/recovery";
+import { canonVaultDir } from "./vendor/kit/vault-path";
+import { recoverAllIn, recoveryRoots, type RecoverEntry } from "./obsidian/recovery";
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
@@ -376,7 +377,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   /** Merkt den Wurzelordner einer begonnenen Aufnahme, auch den eingestellten: wechselt der Nutzer später den Ordner, bleibt eine offene Aufnahme hier auffindbar
    *  (P4 B1: ein Vergleich mit dem eingestellten Ordner merkte nie etwas, denn die Sitzung liest dieselbe Einstellung). `pruneKnownRoots` räumt auf. */
   private async rememberRoot(root: string): Promise<void> {
-    if ((this.settings.knownRoots ?? []).some((r) => canon(r) === canon(root))) return;
+    if ((this.settings.knownRoots ?? []).some((r) => canonVaultDir(r) === canonVaultDir(root))) return;
     this.settings.knownRoots = [...(this.settings.knownRoots ?? []), root];
     await this.saveSettings();
   }

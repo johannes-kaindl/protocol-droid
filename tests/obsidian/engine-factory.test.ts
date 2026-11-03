@@ -1,16 +1,25 @@
-import { describe, expect, it } from "vitest";
-import { acceptedAssetBase } from "../../src/obsidian/engine-factory";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-describe("acceptedAssetBase", () => {
-  it("nimmt nur loopback an", () => {
-    expect(acceptedAssetBase("http://127.0.0.1:8765/assets")).toBe("http://127.0.0.1:8765/assets");
-    expect(acceptedAssetBase("http://localhost:1/assets/")).toBe("http://localhost:1/assets");
-    expect(acceptedAssetBase("http://127.0.0.1")).toBe("http://127.0.0.1");
+const realStoreDeps = vi.hoisted(() => vi.fn(() => ({})));
+vi.mock("../../src/obsidian/asset-transport", () => ({ realStoreDeps }));
+
+import { createEngineHost } from "../../src/obsidian/engine-factory";
+
+// Die Regel selbst (nur http auf Loopback) prüft code-kit `loopback`; hier steht, dass `createEngineHost` sie vor `data.json` anwendet (Review P1 G1).
+describe("createEngineHost: assetBaseUrl aus data.json", () => {
+  beforeEach(() => realStoreDeps.mockClear());
+
+  it("nimmt Loopback an", () => {
+    for (const ok of ["http://127.0.0.1:8765/assets", "http://localhost:1/assets/", "http://127.0.0.1"]) {
+      createEngineHost(ok);
+      expect(realStoreDeps).toHaveBeenLastCalledWith(ok);
+    }
   });
 
-  it("verwirft fremde hosts, https, userinfo-tricks und leere werte", () => {
+  it("verwirft fremde Hosts, https, Userinfo-Tricks und leere Werte (Release-Pfad)", () => {
     for (const bad of [undefined, "", "https://evil.example/assets", "http://evil.example/", "http://127.0.0.1.evil.example/x", "http://127.0.0.1@evil.example/x", "https://127.0.0.1/x", "ftp://127.0.0.1/x"]) {
-      expect(acceptedAssetBase(bad), String(bad)).toBeUndefined();
+      createEngineHost(bad);
+      expect(realStoreDeps, String(bad)).toHaveBeenLastCalledWith(undefined);
     }
   });
 });

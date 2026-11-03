@@ -2,6 +2,7 @@
 import { EngineHost, type WorkerLike } from "./engine-host";
 import { realStoreDeps } from "./asset-transport";
 import { AssetStore } from "../vendor/code-kit/asset-store";
+import { isLoopbackHttpUrl } from "../vendor/code-kit/loopback";
 
 /** Startet den Worker als Blob-Modul aus dem geprüften Quelltext (kein Pfad, kein Netz). */
 function makeBlobWorker(source: string): WorkerLike {
@@ -14,14 +15,10 @@ function makeBlobWorker(source: string): WorkerLike {
 
 /** `assetBaseUrl` aus `data.json` liegt im (synchronisierten) Vault; im Produktivbetrieb gilt nur Loopback, sonst bestimmte wer `data.json` schreibt
  *  Ziel und Schema des Klicks (Review P1 G1). Alles andere wird ignoriert und der Release-Pfad genommen. */
-export function acceptedAssetBase(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url) ? url.replace(/\/$/, "") : undefined;
-}
-
 export function createEngineHost(assetBaseUrl?: string): EngineHost {
+  const base = assetBaseUrl !== undefined && isLoopbackHttpUrl(assetBaseUrl) ? assetBaseUrl : undefined;
   return new EngineHost({
-    store: new AssetStore(realStoreDeps(acceptedAssetBase(assetBaseUrl))),
+    store: new AssetStore(realStoreDeps(base)),
     makeWorker: makeBlobWorker,
     clock: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => window.clearTimeout(id) },
   });

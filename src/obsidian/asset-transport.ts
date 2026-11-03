@@ -4,8 +4,8 @@
 // kennt aber weder Streaming noch Abbruch: der Körper kommt am Stück (WASM 27 MB im Speicher: tragbar), ein Abbruch wirkt zwischen den Dateien.
 // Deshalb hier ein Zeitlimit je Datei, sonst hinge ein stockender Download ewig.
 import { requestUrl } from "obsidian";
-import { ASSET_NAMESPACE, ENGINE_CACHE_NAME, assetUrl } from "../core/engine-manifest";
-import { subtleSha256Hex, type AssetStoreDeps } from "../vendor/code-kit/asset-store";
+import { ASSET_NAMESPACE, DEFAULT_ASSET_BASE, ENGINE_CACHE_NAME } from "../core/engine-manifest";
+import { joinAssetUrl, subtleSha256Hex, type AssetStoreDeps } from "../vendor/code-kit/asset-store";
 import type { FetchLike } from "../vendor/code-kit/cache-download";
 
 const PER_FILE_TIMEOUT_MS = 15 * 60_000;
@@ -37,7 +37,7 @@ export function realStoreDeps(assetBaseUrl?: string): AssetStoreDeps {
     openCache: () => caches.open(ENGINE_CACHE_NAME),
     fetchFn: fetchViaRequestUrl,
     digest: (buf) => subtleSha256Hex(buf, crypto.subtle),
-    urlFor: (file) => assetUrl(file, assetBaseUrl),
+    urlFor: (file) => joinAssetUrl(assetBaseUrl ?? DEFAULT_ASSET_BASE, file.fileName),
     namespace: ASSET_NAMESPACE,
   };
 }
