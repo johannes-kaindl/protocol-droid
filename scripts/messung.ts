@@ -41,7 +41,9 @@ const PUNKTE_LADEPROBE = [
   "worker-startet",
   "segmentierung-form",
   "netz-kontrolle-sieht-worker",
+  "pd-worker-sitzung-erfasst",
   "worker-ohne-anfragen",
+  "pd-worker-ohne-node",
   "kein-cdn-oder-hf",
 ] as const;
 
@@ -71,6 +73,13 @@ class NetLog {
     return log;
   }
 
+  /** Ausdruck in der Sitzung (Worker) auswerten. */
+  async evaluate(sessionId: string, expression: string): Promise<unknown> {
+    const r = (await this.sende("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)) as { result?: { value?: unknown }; exceptionDetails?: { text?: string } } | undefined;
+    if (r?.exceptionDetails) throw new Error(`Worker-Auswertung: ${r.exceptionDetails.text ?? "Ausnahme"}`);
+    return r?.result?.value;
+  }
+
   private sende(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve) => {
@@ -93,6 +102,10 @@ class NetLog {
         await this.sende("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, neu);
         await this.sende("Runtime.runIfWaitingForDebugger", {}, neu);
       })();
+      return;
+    }
+    if (method === "Network.webSocketCreated" || method === "Network.webTransportCreated") {
+      this.eintraege.push({ sitzung: this.sitzungen.get(sid) ?? `?:${sid}`, art: method, url: String(params.url ?? ""), methode: method, zeit: Date.now() });
       return;
     }
     if (method === "Network.requestWillBeSent") {
@@ -209,28 +222,53 @@ async function ladeprobe(port: number): Promise<void> {
     const shape = job.shape ?? [];
     record("segmentierung-form", shape.length === 3 && shape[0] === 1 && shape[2] === 7, `Form ${q(shape)} (F=${shape[1]}), Aufruf ${Math.round(Number((t.workerMs as { totalMs?: number } | undefined)?.totalMs))} ms`);
 
-    // Gegenprobe Prüfsumme: einen Cache-Eintrag verfälschen, der Host muss mit dem Dateinamen ablehnen (CORE-TEST-08/20).
-    const gegen = await cdp.evaluate<{ abgelehnt: boolean; meldung: string }>(`
+    // Der pd-worker lebt noch (Leerlauffrist 5 min): seine Sitzung eindeutig an `name` erkennen und von innen befragen (vor der Gegenprobe, die den Host neu baut).
+    const blobSitzungen = [...netlog.sitzungen.entries()].filter(([, v]) => v.startsWith("worker:blob:")).map(([id]) => id);
+    const namen = new Map<string, string>();
+    for (const id of blobSitzungen) namen.set(id, String(await netlog.evaluate(id, "self.name")));
+    const pdSitzungen = blobSitzungen.filter((id) => namen.get(id) === "pd-worker");
+    record("pd-worker-sitzung-erfasst", pdSitzungen.length === 1, `Worker-Sitzungen ${q([...namen.values()])}`);
+    let knoten = "keine pd-worker-Sitzung";
+    let ohneNode = false;
+    const pdId = pdSitzungen[0];
+    if (pdId !== undefined) {
+      const innen = (await netlog.evaluate(pdId, `(async () => {
+        const probe = (f) => { try { return String(f()); } catch (e) { return "wirft: " + (e && e.message || e); } };
+        return {
+          typeofProcess: typeof process, typeofModule: typeof module,
+          require: probe(() => require("node:https")),
+          worker: probe(() => new Worker("blob:x")),
+          fetch: await fetch("https://example.invalid/").then(() => "geht", (e) => "wirft: " + (e && e.message || e)),
+        };
+      })()`)) as { typeofProcess: string; typeofModule: string; require: string; worker: string; fetch: string };
+      knoten = q(innen);
+      ohneNode = innen.typeofProcess === "undefined" && innen.typeofModule === "undefined" && /kein Netz \(require\)/.test(innen.require) && /kein Netz/.test(innen.worker) && /kein Netz/.test(innen.fetch);
+    }
+    record("pd-worker-ohne-node", ohneNode, knoten);
+
+    // Gegenprobe Prüfsumme: einen Cache-Eintrag verfälschen, der Host muss mit dem Dateinamen ablehnen und den Eintrag entfernen (CORE-TEST-08/20).
+    const gegen = await cdp.evaluate<{ abgelehnt: boolean; meldung: string; entfernt: boolean }>(`
       const p = ${P};
       const cache = await caches.open("protocol-droid-engines");
       const keys = await cache.keys();
       const modell = keys.find((k) => k.url.endsWith("pyannote-segmentation-3.0--onnx--model.onnx"));
-      if (!modell) return { abgelehnt: false, meldung: "kein Modell im Cache" };
+      if (!modell) return { abgelehnt: false, meldung: "kein Modell im Cache", entfernt: false };
       const alt = await (await cache.match(modell)).arrayBuffer();
       const kaputt = new Uint8Array(alt.slice(0)); kaputt[100] = (kaputt[100] + 1) % 256;
       await cache.put(modell, new Response(kaputt));
       const eng = p.rebuildEngine();
       let meldung = "";
       try { await eng.ensure(["runtime", "diarization"]); } catch (e) { meldung = String(e && e.message || e); }
+      const entfernt = (await cache.match(modell)) === undefined;
       await cache.put(modell, new Response(alt));
-      return { abgelehnt: /checksum mismatch/.test(meldung) && /pyannote-segmentation-3.0--onnx--model.onnx/.test(meldung), meldung };
+      return { abgelehnt: /checksum mismatch/.test(meldung) && /pyannote-segmentation-3.0--onnx--model.onnx/.test(meldung), meldung, entfernt };
     `);
-    record("pruefsumme-gegenprobe", gegen.abgelehnt, gegen.meldung);
+    record("pruefsumme-gegenprobe", gegen.abgelehnt && gegen.entfernt, `${gegen.meldung}; Eintrag danach entfernt: ${gegen.entfernt}`);
 
-    // Kontrolle des Protokolls: ein Wegwerf-Worker holt per import() eine Datei vom Server.
+    // Kontrolle des Protokolls: ein ungeschützter Wegwerf-Worker holt per import() eine Datei vom Server und hat Node.
     await cdp.evaluate(`
       const url = URL.createObjectURL(new Blob([${q(`import(${q(`${server.base}/kontrolle.mjs`)}).catch(() => {});`)}], { type: "text/javascript" }));
-      window.__pdKontrolle = new Worker(url, { type: "module" });
+      window.__pdKontrolle = new Worker(url, { type: "module", name: "kontrolle" });
       return true;
     `);
     await sleep(2000);
@@ -238,13 +276,11 @@ async function ladeprobe(port: number): Promise<void> {
     const kontrolle = nachher.find((e) => e.url.endsWith("/kontrolle.mjs"));
     record("netz-kontrolle-sieht-worker", kontrolle !== undefined && kontrolle.sitzung.startsWith("worker"), kontrolle ? `Anfrage in Sitzung ${kontrolle.sitzung}` : "Anfrage des Kontroll-Workers nicht protokolliert");
 
-    // Der pd-worker: seine Sitzung (Blob-URL) darf nach seinem Start keine Anfrage gemacht haben.
-    const pdSitzungen = [...netlog.sitzungen.entries()].filter(([, v]) => v.startsWith("worker:blob:")).map(([k]) => k);
+    // Anfragen aus Worker-Sitzungen außer der Kontrolle (und dem eigenen Blob-Skript): keine. WebSocket/WebTransport zählen mit.
     const vomWorker = nachher.filter((e) => e.sitzung.startsWith("worker") && !e.url.endsWith("/kontrolle.mjs") && !e.url.startsWith("blob:") && !e.url.startsWith("data:"));
-    record("worker-ohne-anfragen", pdSitzungen.length >= 1 && vomWorker.length === 0, `Worker-Sitzungen ${pdSitzungen.length}, Anfragen aus Workern ${q(vomWorker.map((e) => e.url))}`);
-    const verboten = netlog.eintraege.filter((e) => /cdn\.jsdelivr\.net|huggingface\.co|unpkg\.com/.test(e.url));
-    const serverSah = server.anfragen.filter((u) => /jsdelivr|huggingface/.test(u));
-    record("kein-cdn-oder-hf", verboten.length === 0 && serverSah.length === 0, `Anfragen insgesamt ${netlog.eintraege.length} (seit Start ${nachher.length}); verbotene ${verboten.length}; Server sah ${server.anfragen.length}`);
+    record("worker-ohne-anfragen", pdSitzungen.length === 1 && vomWorker.length === 0, `pd-worker-Sitzung ${pdSitzungen.length}, Anfragen aus Workern ${q(vomWorker.map((e) => e.url))}`);
+    const verboten = netlog.eintraege.filter((e) => /cdn\.jsdelivr\.net|huggingface\.co|unpkg\.com|\.invalid/.test(e.url));
+    record("kein-cdn-oder-hf", verboten.length === 0, `Anfragen im CDP-Protokoll ${netlog.eintraege.length} (seit Start ${nachher.length}); verbotene ${verboten.length}. Hauptbeleg für „nur nach Klick, nur vom Release“ ist das Chromium-Net-Log (EXTRA_ARGS --log-net-log), das auch requestUrl sieht; CDP sieht requestUrl nicht.`);
     console.log("  Anfragen seit Start (gekürzt):");
     for (const e of nachher.slice(0, 40)) console.log(`   ${e.sitzung.slice(0, 20)} ${e.methode} ${e.url.slice(0, 110)}`);
   } finally {

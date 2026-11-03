@@ -3,7 +3,7 @@
 // Worker, Store und Uhr sind injiziert, damit alles Node-testbar bleibt.
 import { assetSet as defaultAssetSet, modelRequestUrl, type AssetSetId, type ModelAssetSet } from "../core/engine-manifest";
 import type { DiarizeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
-import type { AssetProgress, AssetStatus, AssetStore } from "../vendor/code-kit/asset-store";
+import { AssetIntegrityError, type AssetProgress, type AssetStatus, type AssetStore } from "../vendor/code-kit/asset-store";
 import type { SpeakerTurn } from "../vendor/code-kit/diarization";
 
 export type { WorkerProgress };
@@ -21,7 +21,7 @@ export interface Clock {
 }
 
 export interface EngineHostDeps {
-  store: Pick<AssetStore, "status" | "download" | "verify" | "getText" | "getBuffer">;
+  store: Pick<AssetStore, "status" | "download" | "getVerified" | "discard">;
   makeWorker(source: string): WorkerLike;
   clock: Clock;
   /** Worker nach Untätigkeit freigeben (Modelle im Speicher). Vorgabe 5 min. */
@@ -48,6 +48,7 @@ export class EngineHost {
   private workerReady: Promise<void> | null = null;
   private readonly loaded = new Set<string>();
   private idleTimer: number | null = null;
+  private disposed = false;
   private nextId = 1;
   private readonly jobs = new Map<number, Job>();
   private readonly waiters = new Map<string, { resolve(): void; reject(e: Error): void }[]>();
@@ -68,37 +69,58 @@ export class EngineHost {
     for (const id of sets) await this.deps.store.download(this.setOf(id), onProgress, signal);
   }
 
-  /** verify → Blob-Worker starten → init → load je Menge. Wirft mit Dateinamen bei Prüfsummenfehler. */
+  /** Prüft, was gebraucht wird (die geprüften Bytes sind zugleich die verwendeten), startet den Blob-Worker, schickt `init` und je Menge `load`.
+   *  Eine Datei, die ihre Prüfsumme nicht trägt, wird entfernt (der nächste Klick lädt sie neu) und mit Dateinamen gemeldet. */
   async ensure(sets: AssetSetId[]): Promise<void> {
+    this.assertLive();
     this.clearIdle();
-    const ordered: string[] = sets.includes("runtime") ? sets : ["runtime", ...sets];
-    for (const id of ordered) {
-      const verdict = await this.deps.store.verify(this.setOf(id));
-      if (!verdict.ok) {
-        throw new Error(`checksum mismatch: ${verdict.fileName} (expected ${verdict.expected.slice(0, 12)}…, got ${verdict.actual.slice(0, 12)}…)`);
-      }
+    const wanted: string[] = sets.includes("runtime") ? sets : ["runtime", ...sets];
+    const needRuntime = this.worker === null;
+    const needSets = wanted.filter((id) => id !== "runtime" && !this.loaded.has(id));
+    // Alles lesen und prüfen, bevor ein Worker entsteht: ein Fehler startet nichts.
+    const runtime = needRuntime ? await this.readVerified("runtime", ["worker", "wasm"]) : null;
+    const models = new Map<string, Map<string, ArrayBuffer>>();
+    for (const id of needSets) {
+      const keys = this.setOf(id).assets.filter((f) => f.modelId && f.path).map((f) => f.key);
+      models.set(id, await this.readVerified(id, keys));
     }
-    await this.startWorker();
-    for (const id of ordered) {
-      if (id === "runtime" || this.loaded.has(id)) continue;
-      await this.loadSet(id);
-    }
+    this.assertLive();
+    if (runtime) await this.startWorker(runtime);
+    for (const [id, buffers] of models) await this.loadSet(id, buffers);
     this.armIdle();
   }
 
-  private startWorker(): Promise<void> {
+  private async readVerified(setId: string, keys: string[]): Promise<Map<string, ArrayBuffer>> {
+    const set = this.setOf(setId);
+    const out = new Map<string, ArrayBuffer>();
+    for (const key of keys) {
+      try {
+        out.set(key, await this.deps.store.getVerified(set, key));
+      } catch (e) {
+        if (e instanceof AssetIntegrityError) await this.deps.store.discard(set, key);
+        throw e;
+      }
+    }
+    return out;
+  }
+
+  private assertLive(): void {
+    if (this.disposed) throw new Error("engine host disposed");
+  }
+
+  private startWorker(runtime: Map<string, ArrayBuffer>): Promise<void> {
     if (this.workerReady) return this.workerReady;
     const ready = (async (): Promise<void> => {
-      const runtime = this.setOf("runtime");
-      const [source, wasm] = await Promise.all([this.deps.store.getText(runtime, "worker"), this.deps.store.getBuffer(runtime, "wasm")]);
+      const source = new TextDecoder().decode(runtime.get("worker"));
+      const wasm = runtime.get("wasm");
+      if (!wasm) throw new Error("runtime wasm missing");
       const worker = this.deps.makeWorker(source);
       this.worker = worker;
       worker.onmessage = (e) => this.onMessage(e.data);
       worker.onerror = (e) => this.onFatal(`worker error: ${e.message}`);
       await new Promise<void>((resolve, reject) => {
         const timeout = this.deps.clock.setTimeout(() => {
-          const msg = "worker init timeout";
-          this.onFatal(msg);
+          this.onFatal("worker init timeout");
         }, this.deps.initTimeoutMs ?? 60_000);
         this.addWaiter("ready", {
           resolve: () => { this.deps.clock.clearTimeout(timeout); resolve(); },
@@ -112,12 +134,14 @@ export class EngineHost {
     return ready;
   }
 
-  private async loadSet(id: string): Promise<void> {
+  private async loadSet(id: string, buffers: Map<string, ArrayBuffer>): Promise<void> {
     const set = this.setOf(id);
     const files: { requestUrl: string; data: ArrayBuffer }[] = [];
     for (const f of set.assets) {
       if (!f.modelId || !f.path) continue;
-      files.push({ requestUrl: modelRequestUrl(f.modelId, f.path), data: await this.deps.store.getBuffer(set, f.key) });
+      const data = buffers.get(f.key);
+      if (!data) throw new Error(`model file missing: ${f.fileName}`);
+      files.push({ requestUrl: modelRequestUrl(f.modelId, f.path), data });
     }
     const worker = this.worker;
     if (!worker) throw new Error("worker unavailable");
@@ -195,15 +219,16 @@ export class EngineHost {
     signal: AbortSignal | undefined,
   ): Promise<T> {
     const worker = this.worker;
-    if (!worker) return Promise.reject(new Error("worker unavailable"));
+    if (this.disposed || !worker) return Promise.reject(new Error(this.disposed ? "engine host disposed" : "worker unavailable"));
     if (signal?.aborted) return Promise.reject(abortError());
     this.clearIdle();
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const onAbort = (): void => {
         this.jobs.delete(id);
-        // Der Worker kennt keinen Abbruch mitten in der Inferenz: beenden, der nächste Aufruf startet neu.
-        this.terminate();
+        // Der Worker kennt keinen Abbruch mitten in der Inferenz: beenden, der nächste Aufruf startet neu. Andere Aufträge und Wartende
+        // desselben Workers lehnt `onFatal` ab, statt sie hängen zu lassen.
+        this.onFatal("job aborted");
         reject(abortError());
       };
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -242,6 +267,7 @@ export class EngineHost {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.onFatal("engine host disposed");
   }
 }

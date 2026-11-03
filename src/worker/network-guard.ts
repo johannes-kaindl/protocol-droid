@@ -24,8 +24,14 @@ export function installNetworkGuard(scope: Record<string, unknown>): void {
     const target = typeof input === "string" ? input : input instanceof URL ? input.href : typeof (input as { url?: unknown })?.url === "string" ? (input as { url: string }).url : "?";
     return Promise.reject(new Error(`${NO_NET} (fetch ${target})`));
   });
-  for (const name of ["XMLHttpRequest", "WebSocket", "EventSource"]) {
+  // Weitere Wege nach draußen, die ein Web-Worker im Obsidian-Renderer hat (Review P1, G2): WebTransport und verschachtelte Worker, deren
+  // frisches `fetch` der Wächter nicht trüge.
+  for (const name of ["XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "Worker", "SharedWorker"]) {
     if (name in scope) lock(scope, name, function guarded(this: unknown): never { throw new Error(`${NO_NET} (${name})`); });
   }
   if ("importScripts" in scope) lock(scope, "importScripts", blocker("importScripts"));
+  // Der Worker im Obsidian-Renderer trägt Node (`require`, `process`, gemessen 2026-11-03, Review P1 W2, Obsidian 1.15.0): ohne diese Sperre käme
+  // ein `require("https")` an Wächter, CDP-Protokoll und Chromium-Net-Log vorbei. Sperren heißt: `require` wirft, `process` und `module` sind weg.
+  if ("require" in scope) lock(scope, "require", blocker("require"));
+  for (const name of ["process", "module"]) if (name in scope) lock(scope, name, undefined);
 }

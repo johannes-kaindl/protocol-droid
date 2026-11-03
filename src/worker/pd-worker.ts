@@ -37,6 +37,8 @@ function configure(wasm: ArrayBuffer): void {
   ort.proxy = false;
   // transformers.js trägt als Vorgabe einen jsDelivr-Pfad ein; ohne Überschreibung nutzt ONNX Runtime seine eingebettete Fabrik und `wasmBinary`.
   ort.wasmPaths = undefined;
+  // Zwei Schalter, an denen das ORT-Laden still wieder ins Netz laufen würde (Review P1 G3): ein gesetzter wasmPaths-Wert lässt ORT eine URL importieren.
+  if (ort.wasmPaths !== undefined || env.useWasmCache) throw new Error("pd-worker: wasmPaths/useWasmCache müssen aus sein");
 }
 
 async function handle(msg: WorkerRequest): Promise<void> {

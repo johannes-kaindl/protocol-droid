@@ -65,11 +65,26 @@ export async function subtleSha256Hex(buf: ArrayBuffer, subtle: Pick<SubtleCrypt
   return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** A stored or fetched file does not match its digest. Carries the file name and both digests (shortened in the message). */
+export class AssetIntegrityError extends Error {
+  constructor(
+    readonly fileName: string,
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super(`checksum mismatch: ${fileName} (expected ${expected.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`);
+    this.name = "AssetIntegrityError";
+  }
+}
+
 function abortError(): Error {
   return new DOMException("aborted", "AbortError");
 }
 
 export class AssetStore {
+  /** One running download per cache key: two callers fetching the same file share one transfer (P1 review W1). */
+  private readonly inflight = new Map<string, Promise<void>>();
+
   constructor(private readonly deps: AssetStoreDeps) {}
 
   private keyFor(file: AssetFile): string {
@@ -108,7 +123,8 @@ export class AssetStore {
     return n === set.assets.length ? "complete" : "partial";
   }
 
-  /** Fetches only missing files. On abort the finished files stay, the unfinished one is discarded. */
+  /** Fetches only missing files. On abort the finished files stay, the unfinished one is discarded. Every fetched file is hashed
+   *  after it was stored; a file that does not match its digest is removed again (no entry survives that `verify` would reject). */
   async download(set: AssetSet, onProgress: (p: AssetProgress) => void, signal: AbortSignal): Promise<void> {
     const cache = await this.deps.openCache();
     const have = new Set((await this.cachedFiles(set)).map((f) => f.key));
@@ -119,23 +135,64 @@ export class AssetStore {
       const file = todo[i];
       if (!file) continue;
       const overallBefore = overallReceived;
-      const r = await streamIntoCache({
-        cache,
-        fetchFn: (u, init) => this.deps.fetchFn(u, init),
-        url: this.deps.urlFor(file),
-        key: this.keyFor(file),
-        signal,
-        label: file.fileName,
-        expectedBytes: file.bytes,
-        ...(this.deps.stallMs !== undefined ? { stallMs: this.deps.stallMs } : {}),
-        ...(this.deps.timer ? { timer: this.deps.timer } : {}),
-        abortError,
-        onProgress: (received) => {
-          overallReceived = overallBefore + received;
-          onProgress({ fileIndex: i + 1, totalFiles: todo.length, fileName: file.fileName, receivedBytes: received, overallReceived, overallTotal });
-        },
-      });
-      overallReceived = overallBefore + r.received;
+      const k = this.keyFor(file);
+      for (;;) {
+        const running = this.inflight.get(k);
+        if (running) {
+          // Someone else is already fetching this file: wait for that transfer instead of starting a second one.
+          try {
+            await running;
+          } catch (e) {
+            // The other caller was aborted (not us): take over; any other failure is ours as well.
+            if (e instanceof DOMException && e.name === "AbortError" && !signal.aborted) continue;
+            throw e;
+          }
+          if (signal.aborted) throw abortError();
+          overallReceived = overallBefore + file.bytes;
+          onProgress({ fileIndex: i + 1, totalFiles: todo.length, fileName: file.fileName, receivedBytes: file.bytes, overallReceived, overallTotal });
+          break;
+        }
+        // The claim on this key is registered synchronously (no await before `inflight.set`), so two callers cannot both start.
+        // A download that finished this file while we were busy with an earlier one leaves nothing to fetch.
+        const transfer = (async (): Promise<void> => {
+          if (await cache.match(k)) return;
+          await this.fetchOne(cache, file, signal, (received) => {
+            overallReceived = overallBefore + received;
+            onProgress({ fileIndex: i + 1, totalFiles: todo.length, fileName: file.fileName, receivedBytes: received, overallReceived, overallTotal });
+          });
+        })();
+        this.inflight.set(k, transfer);
+        try {
+          await transfer;
+        } finally {
+          this.inflight.delete(k);
+        }
+        overallReceived = overallBefore + file.bytes;
+        break;
+      }
+    }
+  }
+
+  private async fetchOne(cache: CacheLike, file: AssetFile, signal: AbortSignal, onReceived: (received: number) => void): Promise<void> {
+    const k = this.keyFor(file);
+    await streamIntoCache({
+      cache,
+      fetchFn: (u, init) => this.deps.fetchFn(u, init),
+      url: this.deps.urlFor(file),
+      key: k,
+      signal,
+      label: file.fileName,
+      expectedBytes: file.bytes,
+      ...(this.deps.stallMs !== undefined ? { stallMs: this.deps.stallMs } : {}),
+      ...(this.deps.timer ? { timer: this.deps.timer } : {}),
+      abortError,
+      onProgress: (received) => onReceived(received),
+    });
+    const stored = await cache.match(k);
+    const actual = stored ? await this.deps.digest(await stored.arrayBuffer()) : "";
+    if (actual !== file.sha256) {
+      await cache.delete(k).catch(() => false);
+      throw new AssetIntegrityError(file.fileName, file.sha256, actual);
     }
   }
 
@@ -164,6 +221,22 @@ export class AssetStore {
 
   async getText(set: AssetSet, key: string): Promise<string> {
     return (await this.matchOrThrow(set, key)).text();
+  }
+
+  /** Reads one file, hashes exactly the bytes it returns and compares them with the manifest digest. The caller uses THESE
+   *  bytes (not a second read of the cache), so what was checked is what is used. Throws `AssetIntegrityError` on mismatch. */
+  async getVerified(set: AssetSet, key: string): Promise<ArrayBuffer> {
+    const file = this.fileFor(set, key);
+    const buf = await (await this.matchOrThrow(set, key)).arrayBuffer();
+    const actual = await this.deps.digest(buf);
+    if (actual !== file.sha256) throw new AssetIntegrityError(file.fileName, file.sha256, actual);
+    return buf;
+  }
+
+  /** Removes one file of a set (a file that failed its check, so the next download fetches it again). */
+  async discard(set: AssetSet, key: string): Promise<void> {
+    const cache = await this.deps.openCache();
+    await cache.delete(this.keyFor(this.fileFor(set, key)));
   }
 
   /** Removes the files of this set. `keepAlive` names the other sets: a file that a still complete set needs stays,

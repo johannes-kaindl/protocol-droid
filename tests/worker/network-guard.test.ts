@@ -18,6 +18,20 @@ describe("network-guard", () => {
     expect(() => (scope.importScripts as (u: string) => void)("https://x/y.js")).toThrow(/pd-worker: kein Netz/);
   });
 
+  it("sperrt auch webtransport, verschachtelte worker und die node-zugänge require, process, module", () => {
+    const scope: Record<string, unknown> = {
+      WebTransport: class {}, Worker: class {}, SharedWorker: class {},
+      require: () => "node", process: { versions: { node: "22" } }, module: {},
+    };
+    installNetworkGuard(scope);
+    for (const n of ["WebTransport", "Worker", "SharedWorker"]) expect(() => new (scope[n] as new () => unknown)()).toThrow(/pd-worker: kein Netz/);
+    expect(() => (scope.require as (m: string) => unknown)("node:https")).toThrow(/kein Netz \(require\)/);
+    expect(scope.process).toBeUndefined();
+    expect(scope.module).toBeUndefined();
+    scope.process = { versions: {} };
+    expect(scope.process).toBeUndefined();
+  });
+
   it("die fehlermeldung nennt, was versucht wurde", async () => {
     const scope: Record<string, unknown> = { fetch: () => Promise.resolve(new Response("x")) };
     installNetworkGuard(scope);

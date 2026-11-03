@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EngineHost, type Clock, type WorkerLike } from "../../src/obsidian/engine-host";
-import type { AssetFile, AssetProgress, AssetStatus, VerifyResult } from "../../src/vendor/code-kit/asset-store";
+import { AssetIntegrityError, type AssetFile, type AssetProgress, type AssetStatus } from "../../src/vendor/code-kit/asset-store";
 import type { ModelAssetSet } from "../../src/core/engine-manifest";
 import type { WorkerRequest, WorkerResponse } from "../../src/core/worker-protocol";
 import { MODEL_REMOTE_HOST } from "../../src/core/worker-protocol";
@@ -21,17 +21,25 @@ const DIAR: ModelAssetSet = {
 const SETS: Record<string, ModelAssetSet> = { runtime: RUNTIME, diarization: DIAR };
 
 class FakeStore {
-  verifyResult: VerifyResult = { ok: true };
-  verifyCalls: string[] = [];
+  /** Datei (key), die ihre Prüfsumme nicht trägt: getVerified wirft AssetIntegrityError. */
+  badKey: string | null = null;
+  verifiedReads: string[] = [];
+  discarded: string[] = [];
   downloads: string[] = [];
   async status(set: ModelAssetSet): Promise<AssetStatus> { void set; return "complete"; }
   async download(set: ModelAssetSet, onProgress: (p: AssetProgress) => void, signal: AbortSignal): Promise<void> {
     void signal; this.downloads.push(set.id);
     onProgress({ fileIndex: 1, totalFiles: 1, fileName: "x", receivedBytes: 10, overallReceived: 10, overallTotal: 10 });
   }
-  async verify(set: ModelAssetSet): Promise<VerifyResult> { this.verifyCalls.push(set.id); return this.verifyResult; }
-  async getText(set: ModelAssetSet, key: string): Promise<string> { void set; return `text:${key}`; }
-  async getBuffer(set: ModelAssetSet, key: string): Promise<ArrayBuffer> { void set; return new TextEncoder().encode(`buf:${key}`).buffer as ArrayBuffer; }
+  async getVerified(set: ModelAssetSet, key: string): Promise<ArrayBuffer> {
+    this.verifiedReads.push(`${set.id}/${key}`);
+    if (this.badKey === key) {
+      const f = set.assets.find((a) => a.key === key);
+      throw new AssetIntegrityError(f?.fileName ?? key, "e".repeat(64), "f".repeat(64));
+    }
+    return new TextEncoder().encode(key === "worker" ? "worker-source" : `buf:${key}`).buffer as ArrayBuffer;
+  }
+  async discard(set: ModelAssetSet, key: string): Promise<void> { this.discarded.push(`${set.id}/${key}`); }
 }
 
 class FakeWorker implements WorkerLike {
@@ -82,16 +90,17 @@ const O = { stepSec: 1 as const, embeddingDevice: "wasm" as const, clustering: P
 describe("EngineHost", () => {
   it("prüfsummenfehler startet keinen worker und nennt die datei", async () => {
     const { host, store, workers } = make();
-    store.verifyResult = { ok: false, fileName: "ort.wasm", expected: "e".repeat(64), actual: "f".repeat(64) };
+    store.badKey = "wasm";
     await expect(host.ensure(["runtime", "diarization"])).rejects.toThrow(/ort\.wasm/);
     expect(workers).toHaveLength(0);
+    expect(store.discarded).toEqual(["runtime/wasm"]); // die abweichende Datei wird entfernt, der nächste Klick lädt sie neu
   });
 
   it("ensure verifiziert vor dem start, startet den worker aus dem cache, init mit wasm, dann load je menge", async () => {
     const { host, store, workers, sources } = make();
     await host.ensure(["runtime", "diarization"]);
-    expect(store.verifyCalls).toEqual(["runtime", "diarization"]);
-    expect(sources).toEqual(["text:worker"]);
+    expect(store.verifiedReads).toEqual(["runtime/worker", "runtime/wasm", "diarization/seg-model", "diarization/seg-config"]);
+    expect(sources).toEqual(["worker-source"]);
     const sent = workers[0]?.sent ?? [];
     expect(sent[0]?.type).toBe("init");
     const load = sent.find((m) => m.type === "load");
@@ -102,6 +111,7 @@ describe("EngineHost", () => {
     await host.ensure(["runtime", "diarization"]);
     expect(workers).toHaveLength(1);
     expect(sent.filter((m) => m.type === "load")).toHaveLength(1);
+    expect(store.verifiedReads).toHaveLength(4); // nichts zweimal gelesen, solange der Worker läuft
   });
 
   it("init-zeitlimit beendet den worker mit meldung", async () => {
@@ -179,6 +189,42 @@ describe("EngineHost", () => {
     ctrl.abort();
     await expect(p).rejects.toMatchObject({ name: "AbortError" });
     expect(workers[0]?.terminated).toBe(true);
+  });
+
+  it("die geprüften bytes sind die an den worker gesendeten", async () => {
+    const { host, workers } = make();
+    await host.ensure(["runtime", "diarization"]);
+    const load = workers[0]?.sent.find((m) => m.type === "load");
+    if (!load || load.type !== "load") throw new Error("kein load");
+    expect(new TextDecoder().decode(load.files[0]?.data)).toBe("buf:seg-model");
+  });
+
+  it("dispose während ensure startet keinen worker", async () => {
+    const { host, workers } = make();
+    const p = host.ensure(["runtime", "diarization"]);
+    host.dispose();
+    await expect(p).rejects.toThrow(/disposed/);
+    expect(workers).toHaveLength(0);
+    await expect(host.ensure(["runtime"])).rejects.toThrow(/disposed/);
+  });
+
+  it("abbruch eines auftrags lehnt andere offene aufträge ab, statt sie hängen zu lassen", async () => {
+    const { host } = make({
+      onWorker: (w) => {
+        w.respond = (m, self) => {
+          if (m.type === "init") queueMicrotask(() => self.emit({ type: "ready" }));
+          if (m.type === "load") queueMicrotask(() => self.emit({ type: "loaded", set: m.set }));
+        };
+      },
+    });
+    await host.ensure(["runtime", "diarization"]);
+    const ctrl = new AbortController();
+    const first = host.diarize(PCM, O, undefined, ctrl.signal);
+    const second = host.diarize(PCM, O);
+    await new Promise((r) => setTimeout(r, 1));
+    ctrl.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(second).rejects.toThrow(/aborted/);
   });
 
   it("download reicht fortschritt und abbruch an den store", async () => {

@@ -33,6 +33,19 @@ describe("engine-manifest", () => {
     }
   });
 
+  it("gleicher modelId/pfad heißt gleiche prüfsumme über alle mengen (der Speicher-Cache im Worker schlüsselt danach)", () => {
+    const seen = new Map<string, string>();
+    for (const files of Object.values(ASSET_SETS)) {
+      for (const f of files) {
+        if (!f.modelId || !f.path) continue;
+        const k = `${f.modelId}/${f.path}`;
+        const prev = seen.get(k);
+        if (prev !== undefined) expect(prev, k).toBe(f.sha256);
+        seen.set(k, f.sha256);
+      }
+    }
+  });
+
   it("assetUrl nutzt ASSET_RELEASE, nicht die plugin-version", () => {
     const f = assetSet("runtime")?.assets[0];
     if (!f) throw new Error("runtime ohne datei");
