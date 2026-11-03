@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-03: Plan 2 (Transkript) umgesetzt, GUI-Smoke 26 grün, Schluss-Review P6 behoben, 0.2.0 release-reif gemeldet, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
+**Stand 2026-11-03 (Abend): Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben; vor 0.2.0 bereinigt (Bibliothek-Gate 0 offen, README- und Doku-Standard, Release-Probelauf), nicht veröffentlicht.** Kein Tag, kein Release, kein GitHub (bewusst, nur Forgejo), kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
 
 ## Dach-Kontext (obsidian-plugins)
 
@@ -21,7 +21,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Kit-first.** Alles Wiederverwendbare entsteht in `code-kit` (obsidian-frei) oder `obsidian-kit` und kommt vendored ins Repo; neue exportierte reine Funktionen sind gate-pflichtig (`python3 ../tools/bibliothek/gate.py --repo protocol-droid --liste`).
 - **`src/core` ist rein**, ohne `obsidian`-Import; nur `src/main.ts` und die Obsidian-Schicht importieren `obsidian`. `npm run check:pure` prüft `src/core`, `src/vendor/code-kit` und `src/vendor/kit`.
 - **Genau eine Ansicht** (Hub, UI-STANDARD §4), nur Theme-CSS-Variablen, Status nie nur über Farbe.
-- **Vendoring-Ziele** (Pins in `tools/kit-sync.json`): `src/vendor/code-kit/` (code-kit `pcm`, `audio-quality`, `chunk-journal`, `rel-path`, `marker-zone`, `i18n`, `busy-guard`, `recorder`, `audio-mime`, `elapsed`, `speech-regions`, `filename-template`, `local-stamp`, `diarization`, `diarization-score`, `asset-store`, `cache-download`, `decode-audio`), `src/vendor/kit/` (obsidian-kit `frontmatter-patch`, `frontmatter`), `src/vendor/kit-obsidian/` (`hub`), `tests/vendor/kit/` (`obsidian-mock`).
+- **Vendoring-Ziele** (Pins in `tools/kit-sync.json`): `src/vendor/code-kit/` (code-kit `pcm`, `audio-quality`, `chunk-journal`, `rel-path`, `marker-zone`, `i18n`, `busy-guard`, `recorder`, `audio-mime`, `elapsed`, `speech-regions`, `filename-template`, `local-stamp`, `diarization`, `diarization-score`, `asset-store`, `cache-download`, `decode-audio`, `network-guard`, `error-message`, `asr-chunks`, `loopback`), `src/vendor/kit/` (obsidian-kit `frontmatter-patch`, `frontmatter`, `vault-path`), `src/vendor/kit-obsidian/` (`hub`), `tests/vendor/kit/` (`obsidian-mock`).
 
 ## Commands
 
