@@ -43,6 +43,12 @@ describe("ProtocolDroidPlugin", () => {
     expect(getLang()).toBe("en");
   });
 
+  it("der Rekorder bekommt den Worklet-Weg für den PCM-Abgriff (sonst bleibt onPcm still)", async () => {
+    const plugin = await loaded();
+    const deps = (plugin.session as unknown as { deps: { recorderDeps: { createWorkletModuleUrl?: unknown } } }).deps.recorderDeps;
+    expect(typeof deps.createWorkletModuleUrl).toBe("function");
+  });
+
   it("onunload wirft nicht", async () => {
     expect((await loaded()).onunload()).toBeUndefined();
   });

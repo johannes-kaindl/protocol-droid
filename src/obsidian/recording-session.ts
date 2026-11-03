@@ -99,6 +99,8 @@ export interface LiveVad {
   createAudioContext(): AudioContext;
   start(): void;
   feed(block: Float32Array): void;
+  /** Der PCM-Abgriff kam nicht zustande (kein AudioWorklet, Frist, Ablehnung): die Aufnahme läuft ohne Modell-Urteil weiter, der Live-Text meldet die Pause. */
+  unavailable?(reason: string): void;
   stop(): void;
   /** Letztes Urteil mit dem Zeitpunkt (ms, Uhr von `deps.now()`), zu dem es eintraf. */
   verdict(): { speech: boolean; at: number } | null;
@@ -402,7 +404,10 @@ export class RecordingSession {
         mimePreference: RECORDER_MIME_PREFERENCE,
         audioBitsPerSecond: RECORDER_BITS_PER_SECOND,
         ...(s.micProcessing === "off" ? { processing: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } : {}),
-        ...(vad !== null ? { onPcm: (block: Float32Array, rate: number) => { if (rate === 16000) vad.feed(block.slice()); } } : {}),
+        ...(vad !== null ? {
+          onPcm: (block: Float32Array, rate: number) => { if (rate === 16000) vad.feed(block.slice()); },
+          onPcmUnavailable: (reason: string) => { console.warn("protocol-droid: PCM tap unavailable, the energy gate stays in charge:", reason); vad.unavailable?.(reason); },
+        } : {}),
         onChunk: (data) => this.onChunk(cycle, data),
         onFrame: (samples, dtMs) => this.onFrame(samples, dtMs),
         onEnded: (reason, detail) => this.onEnded(cycle, reason, detail),

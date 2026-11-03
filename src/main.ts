@@ -57,6 +57,9 @@ function browserRecorderDeps(): RecorderDeps {
     getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
     MediaRecorderCtor: window.MediaRecorder,
     createAudioContext: () => new AudioContext(),
+    // PCM-Abgriff (Modell-VAD, Live-Text): ohne diese beiden bliebe `onPcm` still ("no AudioWorklet support"), gemessen 2026-11-03.
+    createWorkletModuleUrl: (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+    ...(typeof AudioWorkletNode !== "undefined" ? { AudioWorkletNodeCtor: AudioWorkletNode } : {}),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (id) => window.clearInterval(id),
     now: () => performance.now(),

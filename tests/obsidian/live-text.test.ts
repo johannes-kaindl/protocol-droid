@@ -33,6 +33,17 @@ function streamSetup(over: { text?: boolean; modelFails?: boolean } = {}) {
 }
 
 describe("live-text", () => {
+  it("ein fehlender pcm-abgriff pausiert den live-text, nicht die aufnahme", async () => {
+    const e = streamSetup();
+    e.vad.start();
+    await flush();
+    const seen: LiveTextState[] = [];
+    e.text.subscribe((s) => seen.push(s));
+    e.vad.unavailable?.("no AudioWorklet support");
+    expect(seen[seen.length - 1]?.paused).toBe(true);
+    expect(e.engine.liveStop).not.toHaveBeenCalled();
+  });
+
   it("live-text hängt phrasen an und markiert die laufende als pending", async () => {
     const e = streamSetup();
     const seen: LiveTextState[] = [];

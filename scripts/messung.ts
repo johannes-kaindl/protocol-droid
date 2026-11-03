@@ -708,7 +708,14 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
       await cdp.evaluate(`
         const p = ${P};
         p.settings.micProcessing = ${q(modus)};
-        const M = window.__pdMic = { frames: 0, speaking: 0, noisy: 0, vadFrames: 0, snr: [], zustand: [], fehler: null, ende: null };
+        const M = window.__pdMic = { frames: 0, speaking: 0, noisy: 0, vadFrames: 0, snr: [], zustand: [], fehler: null, ende: null, vadBloecke: 0, angehaengt: new WeakSet() };
+        // Kontrollprobe (CORE-TEST-08): kommt überhaupt PCM beim Strom der Modell-VAD an? Ohne Blöcke entschiede das Energie-Gate, und die Messung gälte einem anderen Pfad.
+        window.__pdMicTimer = window.setInterval(() => {
+          const en = p.engine;
+          if (!en || M.angehaengt.has(en)) return;
+          M.angehaengt.add(en);
+          const f = en.liveFeed.bind(en); en.liveFeed = (...a) => { M.vadBloecke++; return f(...a); };
+        }, 100);
         // Anfangszustand der Sitzung mitschreiben: ein „done“ aus dem Vorlauf darf den Lauf nicht gültig machen (nur der Endzustand nach stop() zählt).
         window.__pdMicUnsub = p.session.subscribe((v) => {
           if (v.model.error) M.fehler = v.model.error;
@@ -722,17 +729,17 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
         return true;
       `);
       await sleep((truth.durationSec + 3) * 1000);
-      const m = await cdp.evaluate<{ frames: number; speaking: number; noisy: number; snr: number[]; zustand: string[]; fehler: string | null; ende: string }>(`
+      const m = await cdp.evaluate<{ frames: number; speaking: number; noisy: number; snr: number[]; zustand: string[]; fehler: string | null; ende: string; vadBloecke: number }>(`
         await ${P}.session.stop(); for (let i = 0; i < 50 && ${P}.session.state() !== "done" && ${P}.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
-        window.__pdMicUnsub(); window.__pdMic.ende = ${P}.session.state();
+        window.__pdMicUnsub(); window.clearInterval(window.__pdMicTimer); window.__pdMic.angehaengt = undefined; window.__pdMic.ende = ${P}.session.state();
         return window.__pdMic;
       `);
       const anteil = m.speaking > 0 ? m.noisy / m.speaking : null;
       const snr = [...m.snr].sort((a, b) => a - b);
       const ergebnis = {
         lauf, datei, verarbeitung: modus, modellVad: vadBereit, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version,
-        frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, ende: m.ende, fehler: m.fehler,
-        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.ende === "done",
+        frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, ende: m.ende, vadBloecke: m.vadBloecke, fehler: m.fehler,
+        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.ende === "done" && (!vadBereit || m.vadBloecke > 0),
       };
       writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
       ergebnisse.push(ergebnis);
@@ -763,6 +770,8 @@ function ffprobeDauer(datei: string): number | null {
 async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
   const datei = args.value("datei") ?? "L1";
   const modelle = (args.value("modell") ?? "asr-base,asr-small").split(",").filter(Boolean);
+  /** Diagnose: kürzere Aufnahme als die Datei; so ein Lauf ist nie gültig. */
+  const kurzSek = args.value("sekunden") !== undefined ? Number(args.value("sekunden")) : null;
   for (const m of modelle) if (!ASR_MODELS.some((a) => a.id === m)) throw new Error(`Unbekanntes --modell „${m}“ (bekannt: ${ASR_MODELS.map((a) => a.id).join(", ")})`);
   const truth = JSON.parse(readFileSync(join(CORPUS, `${datei}.truth.json`), "utf8")) as Truth & { language?: string; lang?: string };
   const sprache = (truth.lang ?? truth.language ?? "de") === "en" ? "en" : "de";
@@ -824,22 +833,37 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
           if (M.letzterTakt !== null) M.maxAbstandMs = Math.max(M.maxAbstandMs, jetzt - M.letzterTakt);
           M.letzterTakt = jetzt;
         });
+        // Diagnose: Nachrichten des Workers nach Art zählen (ein Strom, der nichts meldet, ist sonst nicht von einem stillen Strom zu unterscheiden).
+        M.nachrichten = {}; M.fehlerTexte = []; M.angehaengt = new WeakSet(); M.aufrufe = {}; M.konsole = [];
+        const alt = console.error; console.error = (...a) => { M.konsole.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ").slice(0, 300)); alt.apply(console, a); };
+        M.konsoleAlt = alt;
+        window.__pdLiveTimer = window.setInterval(() => {
+          const en = p.engine;
+          if (en && !M.angehaengt.has(en)) {
+            M.angehaengt.add(en);
+            for (const n of ["liveStart", "liveFeed", "liveStop", "ensure"]) { const f = en[n].bind(en); en[n] = (...a) => { M.aufrufe[n] = (M.aufrufe[n] ?? 0) + 1; return f(...a); }; }
+          }
+          const w = p.engine?.worker;
+          if (!w || M.angehaengt.has(w)) return;
+          M.angehaengt.add(w);
+          w.addEventListener("message", (e) => { const t = e.data?.type ?? "?"; M.nachrichten[t] = (M.nachrichten[t] ?? 0) + 1; if (t === "error" || t === "live-error") M.fehlerTexte.push(String(e.data.message).slice(0, 300)); });
+        }, 200);
         p.session.setDraft({ title: "Live ${datei} ${modell}", announced: false });
         await p.session.startFromDraft();
         return true;
       `);
       const start = Date.now();
-      await sleep((truth.durationSec + 1) * 1000);
+      await sleep((kurzSek ?? truth.durationSec) * 1000 + 1000);
       // Die letzte Phrase ist erst nach dem Schnitt (700 ms Stille) und der Erkennung da: bis zu 40 s warten, solange noch eine läuft (das Mikrofon spielt die Datei danach von vorn).
       for (let i = 0; i < 40; i++) {
         const pending = await cdp.evaluate<boolean>(`return ${P}.liveText.state().pending;`);
         if (!pending) break;
         await sleep(1000);
       }
-      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
+      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; nachrichten: Record<string, number>; fehlerTexte: string[]; aufrufe: Record<string, number>; konsole: string[]; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
         const p = ${P};
         await p.session.stop(); for (let i = 0; i < 100 && p.session.state() !== "done" && p.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
-        window.__pdLiveUnsub(); const M = window.__pdLive; M.ende = p.session.state();
+        window.__pdLiveUnsub(); window.clearInterval(window.__pdLiveTimer); console.error = window.__pdLive.konsoleAlt; const M = window.__pdLive; M.ende = p.session.state(); M.angehaengt = undefined;
         const l = await app.vault.adapter.list(M.folder);
         return { ...M, letzteQualitaet: undefined, paused: p.liveText.state().paused, files: l.files, phrases: p.liveText.phrases().map((x) => ({ ...x })) };
       `);
@@ -855,7 +879,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
       // Das Mikrofon spielt die Datei nach dem Ende von vorn: nur Phrasen, die innerhalb der Dauer der Datei beginnen, gehören zur WER.
       const hypothese = m.phrases.filter((x) => x.startSec < truth.durationSec).map((x) => x.text).join(" ");
       const w = hypothese !== "" ? wer(referenz, hypothese) : null;
-      const gueltig = m.fehler === null && m.ende === "done" && m.frames > 0 && bereit.sichtbar && bereit.vad && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0 && m.phrases.length > 0;
+      const gueltig = m.fehler === null && m.ende === "done" && m.frames > 0 && bereit.sichtbar && bereit.vad && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0 && m.phrases.length > 0 && kurzSek === null;
       const traegt = gueltig && !m.paused && p90 !== null && p90 <= 3.0 && aussetzerOk;
       const ergebnis = {
         lauf, korpus: datei, modell, geraet: (ASR_MODELS.find((a) => a.id === modell)?.devices[0]) ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
@@ -864,7 +888,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         phrasen: m.phrases.length, verzoegerungP90Sek: p90, verzoegerungMedianSek: perzentil(verzoegerungen, 50), verzoegerungMaxSek: verzoegerungen.length > 0 ? Math.max(...verzoegerungen) : null,
         verzoegerungen, verworfenePhrasen: m.phrases[m.phrases.length - 1]?.skipped ?? 0, liveTextPausiert: m.paused,
         aussetzer: { ok: aussetzerOk, dauerLautFfprobeSek: dauerLaut, audioDateien, angezeigteAufnahmezeitSek: angezeigtSek, maxAbstandQualitaetsmeldungMs: Math.round(m.maxAbstandMs), meldungen: m.frames },
-        wer: w?.wer ?? null, werDetail: w, phrasenListe: m.phrases, zustand: m.zustand, ende: m.ende, fehler: m.fehler,
+        wer: w?.wer ?? null, werDetail: w, phrasenListe: m.phrases, zustand: m.zustand, ende: m.ende, fehler: m.fehler, workerNachrichten: m.nachrichten, workerFehler: m.fehlerTexte, aufrufeEngine: m.aufrufe, konsoleFehler: m.konsole, kurzSek,
         validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), uptimeStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, modelleGeladen: bereit },
       };
       writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));

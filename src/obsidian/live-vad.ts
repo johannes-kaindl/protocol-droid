@@ -60,6 +60,9 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
         console.error("protocol-droid: model VAD could not start, the energy gate stays in charge", e);
       });
     },
+    unavailable(reason) {
+      env.text?.fail(new Error(reason));
+    },
     feed(block) {
       if (streaming) env.engine()?.liveFeed(block);
     },
