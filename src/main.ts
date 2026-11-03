@@ -48,7 +48,7 @@ export type ProtocolDroidSettings = SessionSettings & {
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "off";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {

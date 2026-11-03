@@ -56,11 +56,11 @@ describe("ProtocolDroidPlugin", () => {
 
   it("Einstellungen haben die Vorgaben und übernehmen Gespeichertes", async () => {
     const plugin = await loaded();
-    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
+    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off" });
     const other = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
     await other.saveData({ rootFolder: "Sitzungen", keepScreenOn: false });
     await other.onload();
-    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
+    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off" });
   });
 
   it("onload findet unfertige Aufnahmen nach onLayoutReady", async () => {

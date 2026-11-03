@@ -12,7 +12,7 @@ This is a development version (0.2.0 in preparation): it is not yet in the commu
 - **See the quality while you record.** Level, noise, too-quiet speech and gaps are shown with icon and word, never by colour alone. Desktop: a small voice-activity model (Silero) decides what counts as speech.
 - **Import** an existing audio file from the vault or from disk; it becomes a meeting like a recording.
 - **Transcribe (desktop).** "Transcribe meeting" runs speech recognition and speaker separation locally and writes `transkript.json` next to the note; the Meetings tab shows it as time · person N · text. By default it starts by itself after a recording or import once the models are loaded.
-- **Live text (desktop, optional).** While recording, a rough text appears phrase by phrase. It is volatile and never saved; the transcript stays the truth.
+- **Live text (desktop, optional, off by default).** While recording, a rough text can appear phrase by phrase. It is volatile and never saved; the transcript stays the truth. On the measured computer it lags by 5 seconds or more with the processor models and makes the recording display stutter with the graphics models, so it is off; for live captions use the audio-ui plugin.
 - **iPhone.** Recording, import and recovery work; transcription is done on the desktop ("Transcription runs on the desktop").
 
 ## Models and licences
