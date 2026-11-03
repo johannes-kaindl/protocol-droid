@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "source": {
+    "dataset": "facebook/voxpopuli",
+    "license": "CC0-1.0",
+    "revision": "42f01879c780b4a2e90ec0b4f616c2ece526e4f1",
+    "note": "Einzeln gesprochene Äußerungen aus Plenarsitzungen des Europäischen Parlaments, 16 kHz mono WAV; nur Zeilen mit bekannter speaker_id"
+  },
+  "build": {
+    "sampleRate": 16000,
+    "speechLevelDbfsRms": -23,
+    "speakerOffsetDb": [-6, 3],
+    "beitragUtterances": [1, 4],
+    "gapBetweenBeitraegeSec": [0.2, 1.5],
+    "gapWithinBeitragSec": [0.1, 0.4],
+    "overlapSec": [0.3, 1.5],
+    "noise": "pink",
+    "noteOverlap": "Der Überlappungsanteil wird nicht je Grenze ausgewürfelt, sondern von einem Regler geführt: liegt der bisherige Anteil unter dem Ziel, überlappt der nächste Beitrag, sonst folgt eine Lücke. Der erreichte Anteil steht in meta.overlapShare.",
+    "noteSpeakers": "Sprecher je Gespräch per Seed aus den Sprechern des Pools mit genug Material. Reicht das Material einer Sprechers nicht, darf (allowReuse) seine Äußerungsliste neu gemischt von vorn beginnen; die Zahl der Wiederverwendungen steht in meta.reuse. Wiederverwendung gibt es nur in K5 und K6, deren Text nicht bewertet wird."
+  },
+  "pools": {
+    "de": ["de/test-00000-of-00001.parquet", "de/validation-00000-of-00001.parquet"],
+    "de-lang": ["de/test-00000-of-00001.parquet", "de/validation-00000-of-00001.parquet", "de/train-00000-of-00016.parquet"],
+    "en": ["en/test-00000-of-00001.parquet", "en/validation-00000-of-00001.parquet"]
+  },
+  "conversations": [
+    { "id": "K1", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 600,  "snrDb": null, "overlap": 0.00, "seed": 101, "allowReuse": false },
+    { "id": "K2", "lang": "de", "pool": "de", "speakers": 3, "durationSec": 900,  "snrDb": 20,   "overlap": 0.05, "seed": 102, "allowReuse": false },
+    { "id": "K3", "lang": "de", "pool": "de", "speakers": 4, "durationSec": 900,  "snrDb": 10,   "overlap": 0.05, "seed": 103, "allowReuse": false },
+    { "id": "K4", "lang": "en", "pool": "en", "speakers": 3, "durationSec": 600,  "snrDb": 20,   "overlap": 0.00, "seed": 104, "allowReuse": false },
+    { "id": "K5", "lang": "de", "pool": "de-lang", "speakers": 4, "durationSec": 3600, "snrDb": 20, "overlap": 0.05, "seed": 105, "allowReuse": true },
+    { "id": "K6", "lang": "de", "pool": "de-lang", "speakers": 5, "durationSec": 5400, "snrDb": 15, "overlap": 0.05, "seed": 106, "allowReuse": true },
+    { "id": "L1", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 300,  "snrDb": 20,   "overlap": 0.00, "seed": 107, "allowReuse": false },
+    { "id": "C30", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 180, "snrDb": 30,   "overlap": 0.00, "seed": 111, "allowReuse": false },
+    { "id": "C20", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 180, "snrDb": 20,   "overlap": 0.00, "seed": 112, "allowReuse": false },
+    { "id": "C15", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 180, "snrDb": 15,   "overlap": 0.00, "seed": 113, "allowReuse": false },
+    { "id": "C10", "lang": "de", "pool": "de", "speakers": 2, "durationSec": 180, "snrDb": 10,   "overlap": 0.00, "seed": 114, "allowReuse": false },
+    { "id": "C5",  "lang": "de", "pool": "de", "speakers": 2, "durationSec": 180, "snrDb": 5,    "overlap": 0.00, "seed": 115, "allowReuse": false }
+  ]
+}
