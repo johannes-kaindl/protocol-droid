@@ -4,7 +4,7 @@
       "ref": "0.75.0"
     },
     "code-kit": {
-      "ref": "0.46.0"
+      "ref": "7867674"
     }
   },
   "targets": [
@@ -21,7 +21,9 @@
         "i18n",
         "busy-guard",
         "filename-template",
-        "local-stamp"
+        "local-stamp",
+        "diarization",
+        "diarization-score"
       ]
     },
     {
@@ -29,7 +31,16 @@
       "source": "code-kit",
       "from": "src/ts/web",
       "modules": [
-        "recorder"
+        "recorder",
+        "asset-store",
+        "cache-download",
+        "decode-audio"
+      ],
+      "rewrite": [
+        [
+          "../pure/",
+          "./"
+        ]
       ]
     },
     {

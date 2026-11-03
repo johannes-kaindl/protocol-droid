@@ -106,6 +106,12 @@ function setup(): void {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.has("setup")) { setup(); return; }
+  // `--messung <modus>`: der Messlauf des Dachs fährt nur `smoke:gui`; die Messungen von Plan 2 liegen in `scripts/messung.ts`.
+  const messung = args.value("messung");
+  if (messung) {
+    const rc = spawnSync("npm", ["run", "messung", "--", "--modus", messung, ...process.argv.slice(2).filter((a, i, all) => a === "--port" || all[i - 1] === "--port")], { stdio: "inherit" });
+    process.exit(rc.status ?? 2);
+  }
   const portArg = args.value("port");
   if (!portArg || !Number.isInteger(Number(portArg))) throw new Error("--port <Port> ist Pflicht (Zweitinstanz, z. B. --port 9394) — kein Standardport.");
   const port = Number(portArg);

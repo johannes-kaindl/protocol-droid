@@ -9,3 +9,5 @@ data.json
 .shots.mjs
 .claude/
 fixtures/smoke/signal.wav
+dist-assets/
+.messung.mjs

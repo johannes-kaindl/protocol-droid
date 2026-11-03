@@ -1,4 +1,4 @@
-import { Notice, Plugin, getLanguage, normalizePath } from "obsidian";
+import { Notice, Platform, Plugin, getLanguage, normalizePath } from "obsidian";
 import { pickLang, setLang } from "./vendor/code-kit/i18n";
 import { findUnfinished } from "./vendor/code-kit/chunk-journal";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
@@ -11,8 +11,11 @@ import { bindSessionNotices } from "./obsidian/session-notices";
 import { errorText } from "./obsidian/recording-panel";
 import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab";
 import { t } from "./i18n/strings";
+import type { EngineHost } from "./obsidian/engine-host";
+import { createEngineHost } from "./obsidian/engine-factory";
 
-export type ProtocolDroidSettings = SessionSettings;
+/** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
+export type ProtocolDroidSettings = SessionSettings & { assetBaseUrl?: string };
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = { rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true };
 
@@ -50,6 +53,8 @@ export default class ProtocolDroidPlugin extends Plugin {
   session: RecordingSession | null = null;
   /** Ordner mit unfertiger Aufnahme, beim Laden gefunden; Task 10 bietet daraus die Wiederherstellung an. */
   unfinished: string[] = [];
+  /** Modell-Laufzeit (Worker, ONNX); nur am Desktop. Plan 2, Aufgabe 3. */
+  engine: EngineHost | null = null;
 
   private deps: RecordingSessionDeps | null = null;
   private unbindStatusBar: (() => void) | null = null;
@@ -74,6 +79,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       },
     };
     this.session = new RecordingSession(this.deps, () => this.settings);
+    this.rebuildEngine();
 
     const session = this.session;
     this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session));
@@ -148,7 +154,15 @@ export default class ProtocolDroidPlugin extends Plugin {
     if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => errorText(f.error ?? null)).join(" ")));
   }
 
+  /** Baut den Engine-Host neu (nach Änderung von `assetBaseUrl`); am Handy gibt es keinen. */
+  rebuildEngine(): EngineHost | null {
+    this.engine?.dispose();
+    this.engine = Platform.isMobile ? null : createEngineHost(this.settings.assetBaseUrl);
+    return this.engine;
+  }
+
   onunload(): void {
+    this.engine?.dispose();
     // Obsidian wartet nicht auf Versprechen; die bereits geschriebenen Teile sind die Sicherung.
     this.unbindStatusBar?.();
     this.unbindNotices?.();

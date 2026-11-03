@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { ASSET_NAMESPACE, ASSET_RELEASE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
+import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
+
+describe("engine-manifest", () => {
+  it("RELEASE_BASE_URL enthält weder github.com noch huggingface.co", () => {
+    expect(RELEASE_BASE_URL).not.toMatch(/github\.com/);
+    expect(RELEASE_BASE_URL).not.toMatch(/huggingface\.co/);
+    expect(RELEASE_BASE_URL.startsWith("https://git.jkaindl.de/jkaindl/protocol-droid/releases/download")).toBe(true);
+  });
+
+  it("jede datei aller mengen hat eine 64-stellige hex-prüfsumme, eine lizenz und eine größe", () => {
+    const ids = Object.keys(ASSET_SETS);
+    expect(ids).toContain("runtime");
+    expect(ids).toContain("diarization");
+    for (const id of ids) {
+      for (const f of ASSET_SETS[id] ?? []) {
+        expect(f.sha256, `${id}/${f.fileName}`).toMatch(/^[0-9a-f]{64}$/);
+        expect(f.license.length, `${id}/${f.fileName}`).toBeGreaterThan(0);
+        expect(f.bytes, `${id}/${f.fileName}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("dateinamen sind über alle mengen eindeutig oder byte-gleich", () => {
+    const seen = new Map<string, string>();
+    for (const files of Object.values(ASSET_SETS)) {
+      for (const f of files) {
+        const prev = seen.get(f.fileName);
+        if (prev !== undefined) expect(prev).toBe(f.sha256);
+        seen.set(f.fileName, f.sha256);
+      }
+    }
+  });
+
+  it("assetUrl nutzt ASSET_RELEASE, nicht die plugin-version", () => {
+    const f = assetSet("runtime")?.assets[0];
+    if (!f) throw new Error("runtime ohne datei");
+    expect(assetUrl(f)).toBe(`${RELEASE_BASE_URL}/${ASSET_RELEASE}/${f.fileName}`);
+    expect(assetUrl(f, "http://127.0.0.1:1/assets")).toBe(`http://127.0.0.1:1/assets/${f.fileName}`);
+  });
+
+  it("assetSet kennt die mengen, totalBytes summiert", () => {
+    expect(assetSet("gibtsnicht")).toBeUndefined();
+    const s = assetSet("diarization");
+    expect(s?.id).toBe("diarization");
+    expect(totalBytes(s ?? { id: "x", assets: [] })).toBe((s?.assets ?? []).reduce((n, f) => n + f.bytes, 0));
+    expect(ASSET_NAMESPACE).toBe("protocol-droid");
+  });
+
+  it("modelle tragen modelId und pfad für den speicher-cache im worker", () => {
+    const models = (assetSet("diarization")?.assets ?? []).filter((f) => "modelId" in f);
+    expect(models.length).toBeGreaterThanOrEqual(6);
+    const m = models.find((f) => "path" in f && f.path === "onnx/model.onnx");
+    expect(m).toBeDefined();
+    if (m && "modelId" in m && m.modelId && "path" in m && m.path) {
+      expect(modelRequestUrl(m.modelId, m.path)).toBe(`${MODEL_REMOTE_HOST}${m.modelId}/resolve/main/${m.path}`);
+    }
+  });
+});
