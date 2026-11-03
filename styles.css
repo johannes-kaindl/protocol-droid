@@ -138,8 +138,8 @@
 .pd-transcript-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); }
 .pd-transcript-head .pd-section-heading { margin: 0; overflow-wrap: anywhere; }
 .pd-transcript-error { color: var(--text-error); }
-.pd-transcript-body { display: flex; flex-direction: column; gap: var(--size-4-2); user-select: text; }
-.pd-tline { display: grid; grid-template-columns: auto 1fr; column-gap: var(--size-4-2); row-gap: var(--size-2-1); }
+.pd-transcript-body { display: flex; flex-direction: column; gap: var(--size-4-2); -webkit-user-select: text; user-select: text; }
+.pd-tline { display: grid; grid-template-columns: auto 1fr; gap: var(--size-2-1) var(--size-4-2); }
 .pd-tline-time { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .pd-tline-who { font-weight: var(--font-semibold); font-size: var(--font-ui-smaller); }
 .pd-tline-text { grid-column: 1 / -1; overflow-wrap: anywhere; }
