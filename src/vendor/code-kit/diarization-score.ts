@@ -1,4 +1,4 @@
-// vendored from code-kit@0.47.0, src/ts/pure/diarization-score.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.48.0, src/ts/pure/diarization-score.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by its first consumer protocol-droid (Plan 2: measuring speaker diarization).
 // Pure scoring of a speaker-diarization hypothesis against a reference, by speaking time on a fixed raster.
 // No I/O, no clock. Contract (protocol-droid Plan 2, "Sprechzeit-Trefferquote"):
