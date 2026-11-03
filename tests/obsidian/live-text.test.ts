@@ -40,7 +40,7 @@ describe("live-text", () => {
     const seen: LiveTextState[] = [];
     e.text.subscribe((s) => seen.push(s));
     e.vad.unavailable?.("no AudioWorklet support");
-    expect(seen[seen.length - 1]?.paused).toBe(true);
+    expect(seen[seen.length - 1]).toMatchObject({ paused: true, reason: "no AudioWorklet support" });
     expect(e.engine.liveStop).not.toHaveBeenCalled();
   });
 
@@ -60,7 +60,7 @@ describe("live-text", () => {
     e.phrase(phrase("Guten Morgen.", 1, 3, 4.2, true)); // eine zweite Phrase ist schon offen
     expect(e.text.state()).toMatchObject({ text: "Guten Morgen.", pending: true });
     e.phrase(phrase("Wir fangen an.", 4, 6, 7.1, false));
-    expect(e.text.state()).toEqual({ text: "Guten Morgen. Wir fangen an.", pending: false, paused: false, visible: true });
+    expect(e.text.state()).toEqual({ text: "Guten Morgen. Wir fangen an.", pending: false, paused: false, reason: null, visible: true });
     expect(e.text.phrases().map((p) => [p.startSec, p.endSec, p.readyAudioSec])).toEqual([[1, 3, 4.2], [4, 6, 7.1]]);
     // Das Abo bekam sofort den Anfangszustand und danach jede Änderung.
     expect(seen[0]).toMatchObject({ text: "", pending: false });
@@ -125,7 +125,7 @@ describe("live-text", () => {
     await flush();
     expect(e.engine.liveStart).toHaveBeenCalledWith({ vad: true }, expect.any(Function));
     expect(e.engine.ensure).not.toHaveBeenCalledWith(["asr-base"]);
-    expect(e.text.state()).toEqual({ text: "", pending: false, paused: false, visible: false });
+    expect(e.text.state()).toEqual({ text: "", pending: false, paused: false, reason: null, visible: false });
     // Sichtbar wird er erst mit allen Voraussetzungen und einer laufenden Aufnahme (oder Text vom letzten Lauf).
     e.env.on = true;
     expect(liveAreaShown(e.text.state(), false)).toBe(false);

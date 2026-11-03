@@ -232,7 +232,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
       setIcon(this.liveIcon, look.icon);
       this.shownLiveIcon = look.icon;
     }
-    const word = t(look.key);
+    const word = s.paused && s.reason !== null ? `${t(look.key)}: ${s.reason}` : t(look.key);
     if (this.liveStatusText.textContent !== word) this.liveStatusText.setText(word); // `role=status`: nur bei Änderung schreiben
     const tail = liveTailText(s.text);
     if (tail !== this.shownTail) {

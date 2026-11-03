@@ -19,6 +19,8 @@ export interface LiveTextState {
   pending: boolean;
   /** Der Worker ist ausgefallen oder die Erkennung gescheitert; die Aufnahme läuft weiter. */
   paused: boolean;
+  /** Warum der Live-Text fehlt (Meldung des Fehlers, gekürzt); `null`, solange er läuft. */
+  reason: string | null;
   /** Der Bereich darf erscheinen (Desktop, Einstellung, Modelle geladen). */
   visible: boolean;
 }
@@ -50,8 +52,9 @@ export function createLiveText(env: LiveTextEnv): LiveText {
   let text = "";
   let pending = false;
   let paused = false;
+  let reason: string | null = null;
 
-  const state = (): LiveTextState => ({ text, pending, paused, visible: env.enabled() });
+  const state = (): LiveTextState => ({ text, pending, paused, reason, visible: env.enabled() });
   const emit = (): void => {
     const s = state();
     for (const fn of [...subs]) {
@@ -79,6 +82,7 @@ export function createLiveText(env: LiveTextEnv): LiveText {
       text = "";
       pending = false;
       paused = false;
+      reason = null;
       emit();
     },
     end() {
@@ -105,6 +109,7 @@ export function createLiveText(env: LiveTextEnv): LiveText {
     fail(e) {
       console.error("protocol-droid: live text stopped, the recording goes on", e);
       paused = true;
+      reason = (e instanceof Error ? e.message : String(e)).slice(0, 120);
       pending = false;
       emit();
     },

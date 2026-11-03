@@ -40,11 +40,11 @@ export type ProtocolDroidSettings = SessionSettings & {
   liveModel: AssetSetId;
 };
 
-/** Vorgabe der Mikrofon-Verarbeitung: bleibt `browser`, weil die Regel (aus nur, wenn `noisy` ohne Verarbeitung auf C10 mindestens 80 % meldet) nicht erfüllt ist (gemessen 9 %, Plan 2, Aufgabe 10, Schritt 5; decisions.md). */
-export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "browser";
+/** Vorgabe der Mikrofon-Verarbeitung: `off` nach der festen Regel des Plans (C10: mit Verarbeitung 0 %, ohne 96 % `noisy`; gemessen 2026-11-03, decisions.md). Die Browser-Rauschunterdrückung machte die Anzeige „zu laut“ blind. */
+export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "off";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {

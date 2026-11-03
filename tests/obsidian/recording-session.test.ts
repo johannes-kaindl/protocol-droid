@@ -1043,8 +1043,10 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
   describe("Modell-VAD in der Aufnahme (Aufgabe 10)", () => {
     function fakeVad(enabled: boolean, verdict: { speech: boolean; ageMs: number } | null, now: () => number) {
       const calls = { start: 0, stop: 0, contexts: 0 };
+      const unavailable: string[] = [];
       const ctx = new FakeCtx();
       const vad = {
+        unavailable: (reason: string) => { unavailable.push(reason); },
         enabled: () => enabled,
         createAudioContext: () => { calls.contexts++; return ctx as unknown as AudioContext; },
         start: () => { calls.start++; },
@@ -1052,7 +1054,7 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
         stop: () => { calls.stop++; },
         verdict: () => (verdict === null ? null : { speech: verdict.speech, at: now() - verdict.ageMs }),
       };
-      return { vad, calls, ctx };
+      return { vad, calls, ctx, unavailable };
     }
     const speakingAfterFrames = async (e: ReturnType<typeof setup>): Promise<boolean | undefined> => {
       await START(e);
@@ -1091,6 +1093,16 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       expect(await speakingAfterFrames(e)).toBe(false); // Energie-Gate; das Urteil des Modells wird nicht einmal gelesen
       expect(f.calls).toEqual({ start: 0, stop: 0, contexts: 0 });
       expect(e.audioContexts.n).toBe(1); // der Standardkontext
+    });
+
+    it("ein fehlender pcm-abgriff wird der vad gemeldet, die aufnahme läuft weiter", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const f = fakeVad(true, null, () => 0);
+      const e = setup({ vad: f.vad });
+      await START(e);
+      await settle();
+      expect(f.unavailable).toEqual(["no AudioWorklet support"]); // die Fakes tragen keinen Worklet-Weg
+      expect(e.last().model.state).toBe("recording");
     });
 
     it("die vad wird mit dem ende der aufnahme beendet", async () => {
