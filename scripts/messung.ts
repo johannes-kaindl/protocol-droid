@@ -39,7 +39,7 @@
  *
  * ══ Ende des Messvertrags ══
  *
- * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>`, `--korpus K1,K2,...`, `--zusatz`). Ausgabe je Lauf als JSON unter
+ * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
  *
@@ -342,11 +342,12 @@ async function ladeprobe(port: number): Promise<void> {
 /* ── Sprechertrennung (Aufgabe 4) ──────────────────────────────────────────────────────────────────────────────────────────── */
 
 interface Konfig { name: string; stepSec: 1 | 2.5; device: "wasm" | "webgpu" }
+// Reihenfolge nur zur Planung der Läufe (die schnell erwarteten zuerst); die Menge der vier Konfigurationen steht im Messvertrag.
 const KONFIGS: Konfig[] = [
-  { name: "1.0-wasm", stepSec: 1, device: "wasm" },
+  { name: "2.5-webgpu", stepSec: 2.5, device: "webgpu" },
   { name: "1.0-webgpu", stepSec: 1, device: "webgpu" },
   { name: "2.5-wasm", stepSec: 2.5, device: "wasm" },
-  { name: "2.5-webgpu", stepSec: 2.5, device: "webgpu" },
+  { name: "1.0-wasm", stepSec: 1, device: "wasm" },
 ];
 const CLUSTERING = { threshold: 0.7045654963945799, minClusterSize: 12 };
 
@@ -354,14 +355,16 @@ interface Truth { id: string; lang: string; durationSec: number; speakers: strin
 
 const sh = (cmd: string, args: string[]): string => { try { return execFileSync(cmd, args, { encoding: "utf8" }).trim(); } catch (e) { return `FEHLER ${String(e).slice(0, 120)}`; } };
 
-/** Summe der RSS (MB) aller Prozesse der Zweitinstanz (Profil im Kommandozeilen-Argument). */
+/** Summe der RSS (MB) aller Prozesse der Zweitinstanz: Hauptprozess (Profil im Kommandozeilen-Argument) samt allen Nachfahren (Renderer, GPU, Dienste;
+ *  die Hilfsprozesse tragen das Argument nicht, gemessen 2026-11-03: nur der Hauptprozess, 198 MB). */
 function rssSummeMb(): number {
-  let sum = 0;
-  for (const line of sh("ps", ["-axo", "rss=,command="]).split("\n")) {
-    if (!line.includes(`user-data-dir=${UD}`)) continue;
-    sum += Number(line.trim().split(/\s+/)[0] ?? 0) / 1024;
-  }
-  return sum;
+  const rows = sh("ps", ["-axo", "pid=,ppid=,rss=,command="]).split("\n").map((l) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+    return m ? { pid: Number(m[1]), ppid: Number(m[2]), rss: Number(m[3]), cmd: m[4] ?? "" } : null;
+  }).filter((r): r is { pid: number; ppid: number; rss: number; cmd: string } => r !== null);
+  const dabei = new Set(rows.filter((r) => r.cmd.includes(`user-data-dir=${UD}`)).map((r) => r.pid));
+  for (let rund = 0; rund < 8; rund++) for (const r of rows) if (dabei.has(r.ppid)) dabei.add(r.pid);
+  return rows.filter((r) => dabei.has(r.pid)).reduce((n, r) => n + r.rss, 0) / 1024;
 }
 
 /** Andere Obsidian-Instanzen mit Debug-Port (außer unserer): laufende Zweitinstanzen stören die Zeitmessung. */
@@ -412,7 +415,8 @@ function kontrollproben(truth: Truth): { ok: boolean; selbst: number; vertauscht
 
 async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
   const konfigArg = args.value("konfig") ?? "all";
-  const konfigs = konfigArg === "all" ? KONFIGS : KONFIGS.filter((k) => k.name === konfigArg);
+  const namen = konfigArg.split(",");
+  const konfigs = konfigArg === "all" ? KONFIGS : namen.map((n) => KONFIGS.find((k) => k.name === n)).filter((k): k is Konfig => k !== undefined);
   if (konfigs.length === 0) throw new Error(`Unbekannte --konfig „${konfigArg}“ (bekannt: all, ${KONFIGS.map((k) => k.name).join(", ")})`);
   const korpus = (args.value("korpus") ?? "K1,K2,K3,K4,K5").split(",").filter(Boolean);
   const zusatz = args.has("zusatz");
@@ -511,14 +515,15 @@ async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>
         }
         const ergebnis = {
           lauf, korpus: id, konfig: k.name, zusatzSprecherzahl: numSpeakers ?? null, gueltig, absturz, fehler: status.fehler ?? null, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version.slice(0, 80),
-          audioSec: status.audioSec ?? null, wallMs, ensureMs: status.ensureMs ?? null, decodeMs: status.decodeMs ?? null, diarizeMs: status.diarizeMs ?? null, workerTimingsMs: status.timingsMs ?? null,
+          audioSec: status.audioSec ?? null, wallMs, ensureMs: status.ensureMs ?? null, decodeMs: status.decodeMs ?? null, diarizeMs: status.diarizeMs ?? null,
+          dekodierenBisErgebnisMs: status.decodeMs !== undefined && status.diarizeMs !== undefined ? Math.round(status.decodeMs + status.diarizeMs) : null, workerTimingsMs: status.timingsMs ?? null,
           quote: score?.accuracy ?? null, score, sprecherHypothese: status.turns ? new Set(status.turns.map((t) => t.speaker)).size : null, sprecherReferenz: truth.speakers.length, turns: status.turns?.length ?? null,
           spitzeRssMb: Math.round(spitze), ruheRssMb: Math.round(ruhe), spitzeNettoMb: Math.round(spitze - ruhe),
           validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), batterieProzent: prozent, uptimeStart: loadStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, fremdeInstanzenEnde: fremdeEnde, engineVerify: status.ensureMs !== undefined, kontrollproben: kontrolle },
         };
         writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
         ergebnisse.push(ergebnis);
-        console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · Quote ${score ? score.accuracy.toFixed(4) : "–"} · Sprecher ${ergebnis.sprecherHypothese}/${truth.speakers.length} · Wanduhr ${(wallMs / 60000).toFixed(1)} min (Dekodieren ${(Number(status.decodeMs) / 1000).toFixed(1)} s) · Spitze ${ergebnis.spitzeNettoMb} MB netto${status.fehler ? ` · Fehler ${status.fehler}` : ""}${absturz ? ` · ${absturz}` : ""}`);
+        console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · Quote ${score ? score.accuracy.toFixed(4) : "–"} · Sprecher ${ergebnis.sprecherHypothese}/${truth.speakers.length} · Dekodieren bis Ergebnis ${((Number(status.decodeMs) + Number(status.diarizeMs)) / 60000).toFixed(1)} min (Dekodieren ${(Number(status.decodeMs) / 1000).toFixed(1)} s, Wanduhr gesamt ${(wallMs / 60000).toFixed(1)} min) · Spitze ${ergebnis.spitzeNettoMb} MB netto${status.fehler ? ` · Fehler ${status.fehler}` : ""}${absturz ? ` · ${absturz}` : ""}`);
         if (absturz) throw new Error(`Lauf ${lauf} abgestürzt: ${absturz}`);
       }
     }
