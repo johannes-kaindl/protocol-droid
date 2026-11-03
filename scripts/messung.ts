@@ -62,8 +62,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cwd } from "node:process";
@@ -73,6 +71,8 @@ import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/ob
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
 import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/core/engine-manifest.js";
+import { starteServer } from "./asset-server.js";
+import { NetLog } from "./netlog.js";
 import { perzentil, wer } from "./wer.js";
 
 const REPO_NAME = "protocol-droid";
@@ -98,105 +98,6 @@ const PUNKTE_LADEPROBE = [
   "pd-worker-ohne-node",
   "kein-cdn-oder-hf",
 ] as const;
-
-/* ── Netz-Protokoll über eine eigene CDP-Verbindung mit Sitzungen ───────────────────────────────────────────────────────────────── */
-
-interface NetEintrag { sitzung: string; art: string; url: string; methode: string; zeit: number }
-
-class NetLog {
-  readonly eintraege: NetEintrag[] = [];
-  readonly sitzungen = new Map<string, string>(); // sessionId → "page" | "worker:<url>"
-  private ws!: WebSocket;
-  private nextId = 1;
-  private readonly offen = new Map<number, (r: unknown) => void>();
-
-  static async verbinde(port: number, vault: string): Promise<NetLog> {
-    const liste = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; title: string; url: string; webSocketDebuggerUrl?: string }[];
-    const seite = liste.find((t) => t.type === "page" && t.url.startsWith("app://obsidian.md") && t.title.toLowerCase().includes(vault.toLowerCase()) && t.webSocketDebuggerUrl);
-    if (!seite?.webSocketDebuggerUrl) throw new Error("NetLog: kein Obsidian-Fenster gefunden");
-    const log = new NetLog();
-    log.ws = new WebSocket(seite.webSocketDebuggerUrl);
-    await new Promise<void>((res, rej) => { log.ws.addEventListener("open", () => res(), { once: true }); log.ws.addEventListener("error", () => rej(new Error("NetLog: Verbindung fehlgeschlagen")), { once: true }); });
-    log.ws.addEventListener("message", (e: MessageEvent) => log.eingang(JSON.parse(String(e.data)) as Record<string, unknown>));
-    await log.sende("Network.enable");
-    log.sitzungen.set("", "page");
-    // Auto-Attach mit Warten: ein neuer Worker hält an, bis wir `Network` eingeschaltet haben — so geht keine frühe Anfrage verloren.
-    await log.sende("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-    return log;
-  }
-
-  /** Ausdruck in der Sitzung (Worker) auswerten. */
-  async evaluate(sessionId: string, expression: string): Promise<unknown> {
-    const r = (await this.sende("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)) as { result?: { value?: unknown }; exceptionDetails?: { text?: string } } | undefined;
-    if (r?.exceptionDetails) throw new Error(`Worker-Auswertung: ${r.exceptionDetails.text ?? "Ausnahme"}`);
-    return r?.result?.value;
-  }
-
-  private sende(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.offen.set(id, resolve);
-      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    });
-  }
-
-  private eingang(m: Record<string, unknown>): void {
-    if (typeof m.id === "number") { this.offen.get(m.id)?.(m.result); this.offen.delete(m.id); return; }
-    const method = String(m.method ?? "");
-    const sid = typeof m.sessionId === "string" ? m.sessionId : "";
-    const params = (m.params ?? {}) as Record<string, unknown>;
-    if (method === "Target.attachedToTarget") {
-      const info = (params.targetInfo ?? {}) as { type?: string; url?: string };
-      const neu = String(params.sessionId ?? "");
-      this.sitzungen.set(neu, `${info.type ?? "?"}:${info.url ?? ""}`);
-      void (async () => {
-        await this.sende("Network.enable", {}, neu);
-        await this.sende("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, neu);
-        await this.sende("Runtime.runIfWaitingForDebugger", {}, neu);
-      })();
-      return;
-    }
-    if (method === "Network.webSocketCreated" || method === "Network.webTransportCreated") {
-      this.eintraege.push({ sitzung: this.sitzungen.get(sid) ?? `?:${sid}`, art: method, url: String(params.url ?? ""), methode: method, zeit: Date.now() });
-      return;
-    }
-    if (method === "Network.requestWillBeSent") {
-      const req = (params.request ?? {}) as { url?: string; method?: string };
-      this.eintraege.push({ sitzung: this.sitzungen.get(sid) ?? `?:${sid}`, art: "request", url: String(req.url ?? ""), methode: String(req.method ?? ""), zeit: Date.now() });
-    }
-  }
-
-  close(): void { this.ws.close(); }
-}
-
-/* ── Asset-Server (nur Loopback, nur dist-assets plus eine Kontrolldatei) ───────────────────────────────────────────────────── */
-
-function starteServer(): Promise<{ base: string; anfragen: string[]; schliesse(): void }> {
-  const anfragen: string[] = [];
-  const server = createServer((req, res) => {
-    const url = (req.url ?? "/").split("?")[0] ?? "/";
-    anfragen.push(url);
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    if (url === "/kontrolle.mjs") { res.setHeader("Content-Type", "text/javascript"); res.end("export default 1;\n"); return; }
-    try {
-      const name = decodeURIComponent(url.replace(/^\/assets\//, ""));
-      if (name.includes("/") || name.includes("..")) throw new Error("pfad");
-      const body = readFileSync(join(REPO_ROOT, "dist-assets", name));
-      res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Length", body.length);
-      res.end(body);
-    } catch {
-      res.statusCode = 404;
-      res.end("nicht gefunden");
-    }
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const port = (server.address() as AddressInfo).port;
-      resolve({ base: `http://127.0.0.1:${port}`, anfragen, schliesse: () => { server.close(); } });
-    });
-  });
-}
 
 /** 16-kHz-Samples [vonSek, bisSek) aus einer 16-bit-Mono-WAV des Korpus. */
 function lesePcm(id: string, vonSek: number, bisSek: number): Float32Array {
