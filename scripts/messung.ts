@@ -686,6 +686,11 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
   const pmset = sh("pmset", ["-g", "batt"]);
   const netzteil = /AC Power/.test(pmset);
   if (!netzteil) throw new Error("Kein Netzteil angeschlossen (pmset): Johannes fragen (Memory strom-vor-modell-last).");
+  // Gültigkeit wie im Vertrag: Prüfsumme der gespielten Datei, keine Fremdinstanz am Anfang und Ende, Last und Netzteil im JSON.
+  const korpusPruefung = pruefeKorpus([datei]);
+  if (!korpusPruefung.ok) throw new Error(`Korpusdatei ${datei} trägt nicht die Prüfsumme aus SHA256SUMS: ${korpusPruefung.abweichend.join(", ")}`);
+  const fremdeStart = fremdeInstanzen(port);
+  const uptimeStart = sh("uptime", []);
   const server = await starteServer();
   const cdp0 = await attachTo("workspace", port, REPO_NAME);
   if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
@@ -739,7 +744,8 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
       const ergebnis = {
         lauf, datei, verarbeitung: modus, modellVad: vadBereit, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version,
         frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, ende: m.ende, vadBloecke: m.vadBloecke, fehler: m.fehler,
-        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.ende === "done" && (!vadBereit || m.vadBloecke > 0),
+        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.ende === "done" && (!vadBereit || m.vadBloecke > 0) && korpusPruefung.ok && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0,
+        validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), uptimeStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, vadBloecke: m.vadBloecke },
       };
       writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
       ergebnisse.push(ergebnis);
@@ -764,9 +770,10 @@ function ffprobeDauer(datei: string): number | null {
   return ausgabe !== "" && !ausgabe.startsWith("FEHLER") && Number.isFinite(n) ? n : null;
 }
 
-/** Nimmt `L1` über das künstliche Mikrofon auf, mit Live-Text je Modell, und misst gegen den Messvertrag: Verzögerung (Text bereit − Phrasenende) ausschließlich auf der
- *  Audio-Uhr des Workers (`readyAudioSec` und `phraseEndSec` = gefütterte Samples / 16000, nie die Wanduhr des Treibers oder des Renderers), Aussetzer (Dauer der Audiodatei laut
- *  `ffprobe` gegen die angezeigte Aufnahmezeit, größter Abstand der Qualitätsmeldungen im Renderer) und WER des Live-Textes (nur berichtet). */
+/** Nimmt `L1` über das künstliche Mikrofon auf, mit Live-Text je Modell, und misst gegen den Messvertrag: Verzögerung (Text bereit − Phrasenende) auf einer Audio-Uhr, nie auf der Wanduhr
+ *  des Treibers: der Uhr des Renderers (`arrivedSec` = an den Worker gelieferte Samples / 16000 beim Eintreffen des Textes; schließt den Rückstand eines blockierten Workers ein).
+ *  Die Uhr des Workers (`readyAudioSec`, nur verarbeitete Samples) steht still, solange die wasm-Erkennung den Worker blockiert, und ist deshalb nur Vergleichswert (Prüfer P5, Befund 1).
+ *  Aussetzer = Anzeige-Stockung (Dauer der Audiodatei laut `ffprobe` gegen die angezeigte Aufnahmezeit, größter Abstand der Qualitätsmeldungen im Renderer); WER des Live-Textes nur berichtet. */
 async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
   const datei = args.value("datei") ?? "L1";
   const modelle = (args.value("modell") ?? "asr-base,asr-small").split(",").filter(Boolean);
@@ -860,7 +867,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         if (!pending) break;
         await sleep(1000);
       }
-      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; nachrichten: Record<string, number>; fehlerTexte: string[]; aufrufe: Record<string, number>; konsole: string[]; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
+      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; nachrichten: Record<string, number>; fehlerTexte: string[]; aufrufe: Record<string, number>; konsole: string[]; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; arrivedSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
         const p = ${P};
         await p.session.stop(); for (let i = 0; i < 100 && p.session.state() !== "done" && p.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
         window.__pdLiveUnsub(); window.clearInterval(window.__pdLiveTimer); console.error = window.__pdLive.konsoleAlt; const M = window.__pdLive; M.ende = p.session.state(); M.angehaengt = undefined;
@@ -872,7 +879,10 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
       const dauern = audioDateien.map((f) => ffprobeDauer(join(vaultInfo.basePath, f)));
       const dauerLaut = dauern.every((d): d is number => d !== null) && dauern.length > 0 ? (dauern as number[]).reduce((a, b) => a + b, 0) : null;
       const angezeigtSek = m.maxElapsedMs / 1000;
-      const verzoegerungen = m.phrases.map((x) => x.readyAudioSec - x.endSec);
+      // Audio-Uhr des Renderers (an den Worker gelieferte Samples / 16000): schließt den Rückstand eines blockierten Workers ein. Die Uhr des Workers (`readyAudioSec`) steht still, solange
+      // die wasm-Erkennung ihn blockiert, und läge dann zu niedrig (Prüfer P5, Befund 1); sie bleibt als Vergleichswert im JSON.
+      const verzoegerungen = m.phrases.map((x) => x.arrivedSec - x.endSec);
+      const verzoegerungenWorkerUhr = m.phrases.map((x) => x.readyAudioSec - x.endSec);
       const p90 = perzentil(verzoegerungen, 90);
       const aussetzerOk = dauerLaut !== null && dauerLaut >= angezeigtSek - 0.5 && m.maxAbstandMs <= 500;
       const referenz = truth.segments.map((x) => (x as { text?: string }).text ?? "").join(" ");
@@ -884,7 +894,8 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
       const ergebnis = {
         lauf, korpus: datei, modell, geraet: (ASR_MODELS.find((a) => a.id === modell)?.devices[0]) ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
         obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version, gueltig, traegt, wallMs,
-        uhr: "Verzögerung = readyAudioSec − phraseEndSec, beide aus der Audio-Uhr des Workers (gefütterte Samples / 16000); die Wanduhr (wallMs) geht nicht ein",
+        uhr: "Verzögerung = arrivedSec − phraseEndSec: Audio-Uhr des Renderers (an den Worker gelieferte Samples / 16000) beim Eintreffen des Textes minus Phrasenende auf der Audioachse; die Wanduhr (wallMs) geht nicht ein, ein blockierter Worker zählt mit. Vergleich: verzoegerungenWorkerUhr (readyAudioSec, blind für den Rückstand)",
+        verzoegerungenWorkerUhr,
         phrasen: m.phrases.length, verzoegerungP90Sek: p90, verzoegerungMedianSek: perzentil(verzoegerungen, 50), verzoegerungMaxSek: verzoegerungen.length > 0 ? Math.max(...verzoegerungen) : null,
         verzoegerungen, verworfenePhrasen: m.phrases[m.phrases.length - 1]?.skipped ?? 0, liveTextPausiert: m.paused,
         aussetzer: { ok: aussetzerOk, dauerLautFfprobeSek: dauerLaut, audioDateien, angezeigteAufnahmezeitSek: angezeigtSek, maxAbstandQualitaetsmeldungMs: Math.round(m.maxAbstandMs), meldungen: m.frames },

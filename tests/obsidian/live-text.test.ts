@@ -33,6 +33,17 @@ function streamSetup(over: { text?: boolean; modelFails?: boolean } = {}) {
 }
 
 describe("live-text", () => {
+  it("arrivedSec zählt die an den Worker gelieferten Samples, nicht die verarbeiteten", async () => {
+    const e = streamSetup();
+    e.vad.start();
+    await flush();
+    for (let i = 0; i < 4; i++) e.vad.feed(new Float32Array(16000)); // 4 s geliefert, der Worker meldet noch nur 1 s verarbeitet
+    e.phrase({ type: "live-text", text: "Hallo.", phraseStartSec: 0, phraseEndSec: 1, readyAudioSec: 1, pending: false, skipped: 0 } as never);
+    const p = e.text.phrases()[0];
+    expect(p?.readyAudioSec).toBe(1);
+    expect(p?.arrivedSec).toBe(4); // Verzögerung = 4 − 1 = 3 s, nicht 0 s: ein blockierter Worker zählt mit
+  });
+
   it("ein fehlender pcm-abgriff pausiert den live-text, nicht die aufnahme", async () => {
     const e = streamSetup();
     e.vad.start();

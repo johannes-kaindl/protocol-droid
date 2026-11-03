@@ -26,7 +26,7 @@ export interface LiveTextState {
 }
 
 /** Eine fertige Phrase mit den Zeiten der Audio-Uhr des Workers (Sekunden gefütterten Audios). Für die Messung; das Panel braucht sie nicht. */
-export interface LivePhrase { text: string; startSec: number; endSec: number; readyAudioSec: number; /** Phrasen, die der Worker bis dahin verworfen hat (Rückstand). */ skipped: number }
+export interface LivePhrase { text: string; startSec: number; endSec: number; readyAudioSec: number; /** Audio-Uhr des Renderers beim Eintreffen: an den Worker gelieferte Samples / 16000. Schließt den Rückstand eines blockierten Workers ein (`readyAudioSec` zählt nur, was der Worker schon verarbeitet hat). */ arrivedSec: number; /** Phrasen, die der Worker bis dahin verworfen hat (Rückstand). */ skipped: number }
 
 export interface LiveText {
   subscribe(fn: (s: LiveTextState) => void): () => void;
@@ -41,7 +41,7 @@ export interface LiveText {
   /** Ende der Aufnahme: nichts läuft mehr, der Text bleibt bis zur nächsten stehen. */
   end(): void;
   handleSpeech(m: Extract<WorkerResponse, { type: "live-speech" }>): void;
-  handleText(m: Extract<WorkerResponse, { type: "live-text" }>): void;
+  handleText(m: Extract<WorkerResponse, { type: "live-text" }>, arrivedSec?: number): void;
   /** Worker oder Erkennung ausgefallen: das Panel zeigt „Live-Text pausiert“. */
   fail(e: unknown): void;
 }
@@ -97,10 +97,10 @@ export function createLiveText(env: LiveTextEnv): LiveText {
       pending = next;
       emit();
     },
-    handleText(m) {
+    handleText(m, arrivedSec) {
       if (paused) return;
       if (m.text !== "") {
-        phrases.push({ text: m.text, startSec: m.phraseStartSec, endSec: m.phraseEndSec, readyAudioSec: m.readyAudioSec, skipped: m.skipped ?? 0 });
+        phrases.push({ text: m.text, startSec: m.phraseStartSec, endSec: m.phraseEndSec, readyAudioSec: m.readyAudioSec, arrivedSec: arrivedSec ?? m.readyAudioSec, skipped: m.skipped ?? 0 });
         text = phrases.map((p) => p.text).join(" ");
       }
       pending = m.pending ?? false;

@@ -22,12 +22,15 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
   let verdict: { speech: boolean; at: number } | null = null;
   let generation = 0;
   let streaming = false;
+  /** Audio-Uhr des Renderers: Samples, die an den Worker gegangen sind (16 kHz). */
+  let sentSamples = 0;
   return {
     enabled: () => env.enabled(),
     createAudioContext: () => env.createContext(),
     start() {
       const mine = ++generation;
       verdict = null;
+      sentSamples = 0;
       const engine = env.engine();
       const text = env.text !== undefined && env.text.enabled() ? env.text : null;
       text?.begin();
@@ -51,7 +54,7 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
           (e: unknown) => { text.fail(e); return false; },
         ).then((modelReady) => {
           if (mine !== generation) return;
-          if (modelReady) engine.liveStart(asr.options, onSpeech, { onText: (m) => { text.handleText(m); }, onError: (e) => { text.fail(e); } });
+          if (modelReady) engine.liveStart(asr.options, onSpeech, { onText: (m) => { text.handleText(m, sentSamples / 16000); }, onError: (e) => { text.fail(e); } });
           else engine.liveStart({ vad: true }, onSpeech);
           streaming = true;
         });
@@ -64,7 +67,9 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
       env.text?.fail(new Error(reason));
     },
     feed(block) {
-      if (streaming) env.engine()?.liveFeed(block);
+      if (!streaming) return;
+      sentSamples += block.length;
+      env.engine()?.liveFeed(block);
     },
     stop() {
       generation++;
