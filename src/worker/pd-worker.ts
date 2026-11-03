@@ -4,6 +4,7 @@ import "./network-guard-install";
 import { env } from "@huggingface/transformers";
 import { MODEL_REMOTE_HOST, type WorkerRequest, type WorkerResponse } from "../core/worker-protocol";
 import { Diarizer } from "./diarize";
+import { Transcriber } from "./transcribe";
 
 const scope = self as unknown as { postMessage(m: WorkerResponse, transfer?: Transferable[]): void; onmessage: ((e: { data: WorkerRequest }) => void) | null };
 const post = (m: WorkerResponse): void => scope.postMessage(m);
@@ -12,6 +13,7 @@ const post = (m: WorkerResponse): void => scope.postMessage(m);
 const memory = new Map<string, ArrayBuffer>();
 const cancelled = new Set<number>();
 const diarizer = new Diarizer();
+const transcriber = new Transcriber();
 
 function configure(wasm: ArrayBuffer): void {
   // allowRemoteModels bleibt true, weil transformers.js „lokal UND remote aus“ als Konfigurationsfehler wirft; Treffer kommen aus dem
@@ -63,6 +65,11 @@ async function handle(msg: WorkerRequest): Promise<void> {
     case "diarize": {
       const r = await diarizer.run(msg.pcm, msg.options, (stage, done, total) => post({ type: "progress", id: msg.id, stage, done, total }), () => cancelled.has(msg.id));
       post({ type: "diarized", id: msg.id, turns: r.turns, timingsMs: r.timingsMs });
+      return;
+    }
+    case "transcribe": {
+      const r = await transcriber.run(msg.pcm, msg.options, (done, total) => post({ type: "progress", id: msg.id, stage: "asr", done, total }), () => cancelled.has(msg.id));
+      post({ type: "transcribed", id: msg.id, segments: r.segments, timingsMs: r.timingsMs });
       return;
     }
     default:

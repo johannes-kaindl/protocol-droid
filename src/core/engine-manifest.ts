@@ -3,7 +3,7 @@
 import type { AssetFile, AssetSet } from "../vendor/code-kit/asset-store";
 import { ASSET_SETS } from "./engine-manifest.generated";
 import { PYANNOTE_31_CLUSTERING } from "../vendor/code-kit/diarization";
-import { MODEL_REMOTE_HOST, type DiarizeOptions } from "./worker-protocol";
+import { MODEL_REMOTE_HOST, type Device, type DiarizeOptions, type Dtype } from "./worker-protocol";
 
 /** Release-Assets liegen am Forgejo-Release des Plugins (Spec §9). Nie GitHub, nie Hugging Face zur Laufzeit. */
 export const RELEASE_BASE_URL = "https://git.jkaindl.de/jkaindl/protocol-droid/releases/download";
@@ -16,6 +16,32 @@ export const ENGINE_CACHE_NAME = "protocol-droid-engines";
  *  Schnellste Konfiguration, die auf dem M5 alle Auslöser erfüllt (Quote ≥ 0,85, K5 ≤ 60 min, K6 ohne Absturz): Schritt 2,5 s,
  *  Embeddings auf webgpu. VORLÄUFIG: der M1 ist nicht gemessen; Messung und Bestätigung stehen als offene Task im Cockpit. */
 export const DEFAULT_DIARIZE: DiarizeOptions = { stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING };
+
+/** Ein Spracherkennungsmodell, wie es die Oberfläche und der Stufe-1-Lauf kennen. `dtype` je ONNX-Teil bestimmt, welche Datei transformers.js lädt
+ *  (`q8` → `_quantized`, `q4`, `q4f16`, `fp32` → ohne Suffix) und muss zu den Dateien der Menge in `scripts/build-assets.mjs` passen. */
+export interface AsrModel {
+  id: AssetSetId;
+  modelId: string;
+  /** Commit auf Hugging Face, aus dem die Dateien stammen (steht auch in `scripts/build-assets.mjs`; `engine-manifest.test.ts` hält beide gleich). */
+  revision: string;
+  dtype: { encoder_model: Dtype; decoder_model_merged: Dtype };
+  /** Geräte, für die die Dateien gedacht sind (q8 läuft auf webgpu nicht sinnvoll, fp16-Anteile nicht auf wasm). */
+  devices: readonly Device[];
+}
+
+export const ASR_MODELS: readonly AsrModel[] = [
+  { id: "asr-base", modelId: "onnx-community/whisper-base", revision: "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c", dtype: { encoder_model: "q8", decoder_model_merged: "q8" }, devices: ["wasm"] },
+  { id: "asr-small", modelId: "onnx-community/whisper-small", revision: "36050c46d777d46dc4b5f43f6d90574fc38f8732", dtype: { encoder_model: "q8", decoder_model_merged: "q8" }, devices: ["wasm"] },
+  { id: "asr-small-webgpu", modelId: "onnx-community/whisper-small", revision: "36050c46d777d46dc4b5f43f6d90574fc38f8732", dtype: { encoder_model: "fp32", decoder_model_merged: "q4" }, devices: ["webgpu"] },
+  { id: "asr-large-v3-turbo", modelId: "onnx-community/whisper-large-v3-turbo", revision: "360ebcde2559d60bb474678be3c1de9ef347d01a", dtype: { encoder_model: "q4f16", decoder_model_merged: "q4f16" }, devices: ["webgpu"] },
+];
+
+/** Vorgabe der Spracherkennung. VORLÄUFIG bis zur Messung (Plan 2, Aufgabe 9, Schritt 6). */
+export const DEFAULT_ASR_MODEL: AssetSetId = "asr-small";
+
+export function asrModel(id: string): AsrModel | undefined {
+  return ASR_MODELS.find((m) => m.id === id);
+}
 
 export type AssetSetId = "runtime" | "diarization" | "vad" | `asr-${string}`;
 

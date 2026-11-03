@@ -6,6 +6,8 @@ import type { ClusterOptions, SpeakerTurn, TimedText } from "../vendor/code-kit/
 export const MODEL_REMOTE_HOST = "https://protocol-droid.invalid/";
 
 export type Device = "wasm" | "webgpu";
+/** Datei-Variante eines ONNX-Teils (transformers.js `dtype`): q8 → `_quantized`, fp32 → ohne Suffix. */
+export type Dtype = "fp32" | "fp16" | "q8" | "q4" | "q4f16";
 
 export interface DiarizeOptions {
   /** Schritt der Segmentierungsfenster in Sekunden (pyannote-Vorgabe 1,0). */
@@ -15,8 +17,15 @@ export interface DiarizeOptions {
   clustering: ClusterOptions;
 }
 
-// Aufgaben 9 und 11 ergänzen diese Optionen.
-export type TranscribeOptions = Record<string, never>;
+export interface TranscribeOptions {
+  language: "de" | "en" | "auto";
+  device: Device;
+  /** Hugging-Face-Kennung des Modells (Schlüssel im Speicher-Cache des Workers) und die Datei-Variante je ONNX-Teil. */
+  modelId: string;
+  dtype: { encoder_model: Dtype; decoder_model_merged: Dtype };
+}
+
+// Aufgabe 11 ergänzt diese Optionen.
 export type LiveOptions = Record<string, never>;
 
 export type WorkerRequest =

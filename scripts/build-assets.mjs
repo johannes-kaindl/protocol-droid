@@ -13,6 +13,18 @@ const CACHE = join(homedir(), ".cache", "protocol-droid-assets", "models");
 const HF = "https://huggingface.co";
 
 /** Mengen mit Modellen. Reihenfolge der Dateien = Reihenfolge im Manifest. */
+const WHISPER_COMMON = ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json"];
+const WHISPER_LICENSE = "MIT (OpenAI Whisper), ONNX-Konvertierung onnx-community";
+
+/** Spracherkennungs-Mengen (Plan 2, Aufgabe 9). Kein `sha256`-Pin von Hand: Der Bezug wird gegen die Baumangabe von Hugging Face zum gepinnten Commit geprüft
+ *  (LFS-Dateien: SHA-256, übrige: Git-Blob-SHA-1), danach schreibt das Manifest die SHA-256 jeder Datei. dtype je Datei steht in `engine-manifest.ts` (ASR_MODELS). */
+const ASR_SETS = {
+  "asr-base": { modelId: "onnx-community/whisper-base", revision: "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c", onnx: ["onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx"] },
+  "asr-small": { modelId: "onnx-community/whisper-small", revision: "36050c46d777d46dc4b5f43f6d90574fc38f8732", onnx: ["onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx"] },
+  "asr-small-webgpu": { modelId: "onnx-community/whisper-small", revision: "36050c46d777d46dc4b5f43f6d90574fc38f8732", onnx: ["onnx/encoder_model.onnx", "onnx/decoder_model_merged_q4.onnx"] },
+  "asr-large-v3-turbo": { modelId: "onnx-community/whisper-large-v3-turbo", revision: "360ebcde2559d60bb474678be3c1de9ef347d01a", onnx: ["onnx/encoder_model_q4f16.onnx", "onnx/decoder_model_merged_q4f16.onnx"] },
+};
+
 const MODEL_SETS = {
   diarization: [
     {
@@ -34,10 +46,33 @@ const MODEL_SETS = {
   ],
 };
 
+for (const [id, a] of Object.entries(ASR_SETS)) {
+  MODEL_SETS[id] = [{ modelId: a.modelId, revision: a.revision, license: WHISPER_LICENSE, files: [...WHISPER_COMMON, ...a.onnx], verify: "hf" }];
+}
+
 mkdirSync("dist-assets", { recursive: true });
 execSync("node esbuild.config.mjs --worker-only", { stdio: "inherit" });
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const gitBlobSha1 = (path) => { const b = readFileSync(path); return createHash("sha1").update(`blob ${b.length}\0`).update(b).digest("hex"); };
+
+/** Baumangabe von Hugging Face zu (Modell, Commit): Pfad → Eintrag. Einmal je Paar abgerufen. */
+const trees = new Map();
+async function hfTree(modelId, revision) {
+  const key = `${modelId}@${revision}`;
+  if (!trees.has(key)) {
+    const r = await fetch(`${HF}/api/models/${modelId}/tree/${revision}?recursive=true`);
+    if (!r.ok) throw new Error(`${key}: Baumangabe HTTP ${r.status}`);
+    trees.set(key, new Map((await r.json()).map((e) => [e.path, e])));
+  }
+  return trees.get(key);
+}
+async function verifyHf(m, path, file) {
+  const entry = (await hfTree(m.modelId, m.revision)).get(path);
+  if (!entry) throw new Error(`${m.modelId}@${m.revision}: ${path} fehlt in der Baumangabe`);
+  const ok = entry.lfs ? entry.lfs.oid === sha256(file) : entry.oid === gitBlobSha1(file);
+  if (!ok) throw new Error(`${m.modelId}/${path}: weicht von der Baumangabe von Hugging Face ab (Cache ${file} löschen und neu laden)`);
+}
 
 // Name der ORT-WASM-Datei aus dem gebauten Worker lesen: die WASM-Variante MUSS zum Bundle-Glue passen
 // (REGISTRY „asyncify statt jsep“), deshalb kein fest eingetragener Name.
@@ -80,9 +115,13 @@ for (const [setId, models] of Object.entries(MODEL_SETS)) {
         mkdirSync(dirname(cached), { recursive: true });
         writeFileSync(cached, Buffer.from(await r.arrayBuffer()));
       }
-      const pin = m.sha256[path];
-      if (!pin) throw new Error(`${m.modelId}/${path}: keine erwartete SHA-256 in MODEL_SETS`);
-      if (sha256(cached) !== pin) throw new Error(`${m.modelId}/${path}: SHA-256 weicht vom gepinnten Wert ab (Cache ${cached} löschen und neu laden, sonst Quelle prüfen)`);
+      if (m.verify === "hf") {
+        await verifyHf(m, path, cached);
+      } else {
+        const pin = m.sha256[path];
+        if (!pin) throw new Error(`${m.modelId}/${path}: keine erwartete SHA-256 in MODEL_SETS`);
+        if (sha256(cached) !== pin) throw new Error(`${m.modelId}/${path}: SHA-256 weicht vom gepinnten Wert ab (Cache ${cached} löschen und neu laden, sonst Quelle prüfen)`);
+      }
       const fileName = `${m.modelId.split("/")[1]}--${path.replaceAll("/", "--")}`;
       copyFileSync(cached, join("dist-assets", fileName));
       sets[setId].push({

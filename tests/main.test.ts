@@ -49,11 +49,11 @@ describe("ProtocolDroidPlugin", () => {
 
   it("Einstellungen haben die Vorgaben und übernehmen Gespeichertes", async () => {
     const plugin = await loaded();
-    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true });
+    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-small", autoTranscribe: false });
     const other = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
     await other.saveData({ rootFolder: "Sitzungen", keepScreenOn: false });
     await other.onload();
-    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false });
+    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-small", autoTranscribe: false });
   });
 
   it("onload findet unfertige Aufnahmen nach onLayoutReady", async () => {
@@ -103,7 +103,7 @@ describe("ProtocolDroidPlugin", () => {
     // Der Obsidian-Mock sammelt Befehle und Ansichten in öffentlichen Feldern, die die echten Typen nicht kennen.
     const mock = plugin as unknown as { commands: { id: string; checkCallback(checking: boolean): boolean }[]; views: Record<string, unknown> };
     const ids = mock.commands.map((c) => c.id).sort();
-    expect(ids).toEqual(["import-file", "import-vault", "open", "pause-recording", "recover", "toggle-recording"]);
+    expect(ids).toEqual(["import-file", "import-vault", "open", "pause-recording", "recover", "toggle-recording", "transcribe"]);
     expect(Object.keys(mock.views)).toEqual(["protocol-droid-view"]);
     const recover = mock.commands.find((c) => c.id === "recover");
     plugin.unfinished = [];

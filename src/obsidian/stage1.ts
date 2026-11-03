@@ -1,0 +1,196 @@
+import type { OfflineContextLike } from "../vendor/code-kit/decode-audio";
+import { attributeSpeakers } from "../vendor/code-kit/diarization";
+import type { SpeechRegion } from "../vendor/code-kit/speech-regions";
+import { asrModel, DEFAULT_DIARIZE, type AssetSetId } from "../core/engine-manifest";
+import { parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
+import { qualityTimeline } from "../core/quality-timeline";
+import { buildTranscript, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
+import type { WorkerProgress } from "../core/worker-protocol";
+import { AudioDecodeError, readMeetingAudio, type MeetingAudio } from "./audio-input";
+import type { EngineHost } from "./engine-host";
+
+/** Stufe 1 (Plan 2, Aufgabe 9): aus den Audiodateien einer Besprechung ein `transkript.json` mit Sprechern, Zeiten, Pausen, Unterbrechungen und Qualitätsbefunden.
+ *  Importiert `obsidian` nicht; Vault, Engine und Uhr kommen über `Stage1Deps`. Überschreibt nie (`nextTranscriptName`). */
+export type Stage1Error = "recording-active" | "engine-missing" | "audio-missing" | "undecodable" | "too-long" | "cancelled" | "worker-failed" | "write-failed";
+
+export interface Stage1Progress { stage: "decode" | "vad" | "diarization" | "asr" | "write"; done: number; total: number }
+
+export interface NoteHandle { path: string }
+
+export interface Stage1Deps {
+  engine: Pick<EngineHost, "status" | "ensure" | "diarize" | "transcribe">;
+  isRecording(): boolean;
+  now(): Date;
+  pluginVersion: string;
+  readText(path: string): Promise<string | null>;
+  readBinary(path: string): Promise<ArrayBuffer>;
+  /** Dateinamen (ohne Pfad) im Ordner. */
+  list(folder: string): Promise<string[]>;
+  writeText(path: string, text: string): Promise<void>;
+  frontmatter(note: NoteHandle): Record<string, unknown>;
+  patchFrontmatter(note: NoteHandle, patch: Record<string, unknown>): Promise<void>;
+  /** `metadataCache.getFirstLinkpathDest`: Pfad der verlinkten Datei oder `null`. */
+  resolveLink(link: string, from: NoteHandle): string | null;
+  createContext: (channels: number, length: number, sampleRate: number) => OfflineContextLike;
+  settings(): { meetingLanguage: "de" | "en" | "auto"; asrModel: AssetSetId };
+}
+
+export type Stage1Result = { transcriptPath: string } | { error: Stage1Error; detail: string };
+
+const dirOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+const joinPath = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** `[[Pfad|Anzeige]]` oder `[[Pfad#Anker]]` → Pfad. */
+function linkTarget(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const m = /^\s*\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]\s*$/.exec(raw);
+  return m?.[1]?.trim() ?? (raw.trim() === "" ? null : raw.trim());
+}
+
+/** Die Audiodateien in Reihenfolge: zuerst über `aufnahme.json` im Ordner der Notiz (überlebt Umbenennen), sonst über die `audio`-Links der Notiz. */
+async function findAudio(note: NoteHandle, deps: Stage1Deps, log: RecordingLogV1 | null): Promise<{ files: string[] } | { missing: string }> {
+  if (log !== null && log.segments.length > 0) {
+    const folder = dirOf(note.path);
+    return { files: log.segments.map((s) => joinPath(folder, s.file)) };
+  }
+  const audio = deps.frontmatter(note)["audio"];
+  const links = (Array.isArray(audio) ? audio : audio === undefined || audio === null ? [] : [audio]).map(linkTarget);
+  if (links.length === 0) return { missing: `${note.path}: no audio` };
+  const files: string[] = [];
+  for (const link of links) {
+    const path = link === null ? null : deps.resolveLink(link, note);
+    if (path === null) return { missing: link ?? note.path };
+    files.push(path);
+  }
+  return { files };
+}
+
+/** Ereignisse aus `aufnahme.json` auf die Achse: Unterbrechung am Ende des laufenden Segments, Fortsetzen am Anfang des nächsten. */
+function recordingEventsOnAxis(log: RecordingLogV1 | null, axis: MeetingAudio["segments"]): { t: number; kind: "interrupted" | "resumed" }[] {
+  if (log === null) return [];
+  const out: { t: number; kind: "interrupted" | "resumed" }[] = [];
+  for (const e of log.events) {
+    if (e.kind === "interrupted" && e.segment !== undefined) {
+      const seg = axis[e.segment - 1];
+      if (seg) out.push({ t: seg.offsetSec + seg.durationSec, kind: "interrupted" });
+    } else if (e.kind === "segment" && e.segment !== undefined && e.segment >= 2) {
+      const seg = axis[e.segment - 1];
+      if (seg) out.push({ t: seg.offsetSec, kind: "resumed" });
+    }
+  }
+  return out;
+}
+
+function wallStartsOf(log: RecordingLogV1 | null, count: number): (string | null)[] {
+  if (log === null) return Array.from({ length: count }, () => null);
+  return Array.from({ length: count }, (_, i) => (i === 0 ? log.startedAt : log.events.find((e) => e.kind === "segment" && e.segment === i + 1)?.at ?? null));
+}
+
+export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: (p: Stage1Progress) => void, signal: AbortSignal): Promise<Stage1Result> {
+  const fail = (error: Stage1Error, detail: string): Stage1Result => ({ error, detail });
+  const cancelled = (): boolean => signal.aborted;
+  // Rechenlast während einer laufenden Aufnahme würde die Aufnahme stören (Review Focus 1).
+  if (deps.isRecording()) return fail("recording-active", "");
+
+  const settings = deps.settings();
+  const model = asrModel(settings.asrModel);
+  if (model === undefined) return fail("engine-missing", settings.asrModel);
+  const sets: AssetSetId[] = ["runtime", "diarization", model.id];
+  for (const id of sets) {
+    if ((await deps.engine.status(id)) !== "complete") return fail("engine-missing", id);
+  }
+
+  const folder = dirOf(note.path);
+  const logText = await deps.readText(joinPath(folder, RECORDING_LOG_FILE)).catch(() => null);
+  const log = logText === null ? null : parseRecordingLog(logText);
+  const found = await findAudio(note, deps, log);
+  if ("missing" in found) return fail("audio-missing", found.missing);
+
+  // Dauer vor dem Dekodieren, wo die Notiz sie kennt: ein 3-Stunden-Mitschnitt soll nicht erst den Speicher füllen.
+  const noteMin = deps.frontmatter(note)["duration_min"];
+  if (typeof noteMin === "number" && noteMin > MAX_STAGE1_MIN) return fail("too-long", `${noteMin} min > ${MAX_STAGE1_MIN} min`);
+
+  if (cancelled()) return fail("cancelled", "");
+  onProgress({ stage: "decode", done: 0, total: 1 });
+  let audio: MeetingAudio;
+  try {
+    audio = await readMeetingAudio(found.files, { readBinary: (p) => deps.readBinary(p), createContext: deps.createContext });
+  } catch (e) {
+    if (e instanceof AudioDecodeError) return fail(e.message.includes("cannot read") ? "audio-missing" : "undecodable", e.message.includes("cannot read") ? e.file : e.message);
+    return fail("undecodable", message(e));
+  }
+  onProgress({ stage: "decode", done: 1, total: 1 });
+  const totalSec = audio.pcm.length / audio.sampleRate;
+  if (totalSec > MAX_STAGE1_MIN * 60) return fail("too-long", `${Math.round(totalSec / 60)} min > ${MAX_STAGE1_MIN} min`);
+  if (cancelled()) return fail("cancelled", "");
+
+  const timingsMs: Record<string, number> = {};
+  const speakerCount = deps.frontmatter(note)["speaker_count"];
+  const diarize = {
+    ...DEFAULT_DIARIZE,
+    clustering: {
+      ...DEFAULT_DIARIZE.clustering,
+      ...(typeof speakerCount === "number" && Number.isInteger(speakerCount) && speakerCount >= 1 ? { numSpeakers: speakerCount } : {}),
+    },
+  };
+  const device = model.devices[0] ?? "wasm";
+  let turns, segments;
+  const speech: SpeechRegion[] | null = null;
+  try {
+    await deps.engine.ensure(sets);
+    const onWorker = (stage: Stage1Progress["stage"]) => (p: WorkerProgress): void => onProgress({ stage, done: p.done, total: p.total });
+    const d = await deps.engine.diarize(audio.pcm, diarize, onWorker("diarization"), signal);
+    turns = d.turns;
+    Object.assign(timingsMs, Object.fromEntries(Object.entries(d.timingsMs).map(([k, v]) => [`diarization.${k}`, v])));
+    if (cancelled()) return fail("cancelled", "");
+    const lang = settings.meetingLanguage;
+    const a = await deps.engine.transcribe(audio.pcm, { language: lang, device, modelId: model.modelId, dtype: model.dtype }, onWorker("asr"), signal);
+    segments = a.segments;
+    Object.assign(timingsMs, Object.fromEntries(Object.entries(a.timingsMs).map(([k, v]) => [`asr.${k}`, v])));
+  } catch (e) {
+    if (cancelled()) return fail("cancelled", "");
+    return fail("worker-failed", message(e));
+  }
+  if (cancelled()) return fail("cancelled", "");
+
+  const quality = qualityTimeline(audio.pcm, audio.sampleRate);
+  const transcript: TranscriptV1 = buildTranscript({
+    meeting: note.path,
+    createdAt: deps.now(),
+    pluginVersion: deps.pluginVersion,
+    source: log?.source ?? (deps.frontmatter(note)["source"] === "import" ? "import" : "recording"),
+    language: settings.meetingLanguage,
+    axis: audio.segments,
+    wallStarts: wallStartsOf(log, audio.segments.length),
+    turns,
+    segments: attributeSpeakers(segments, turns),
+    speech,
+    quality,
+    recordingEvents: recordingEventsOnAxis(log, audio.segments),
+    engine: {
+      kind: "renderer",
+      asr: { model: model.modelId, revision: model.revision, device },
+      diarization: { segmentation: "onnx-community/pyannote-segmentation-3.0", embedding: "onnx-community/wespeaker-voxceleb-resnet34-LM", stepSec: diarize.stepSec, clustering: diarize.clustering },
+      vad: null,
+      timingsMs,
+    },
+  });
+
+  onProgress({ stage: "write", done: 0, total: 1 });
+  try {
+    const name = nextTranscriptName(await deps.list(folder));
+    const path = joinPath(folder, name);
+    await deps.writeText(path, `${JSON.stringify(transcript, null, 2)}\n`);
+    try {
+      await deps.patchFrontmatter(note, { transcript: `[[${path}]]`, language: settings.meetingLanguage, pd_stage: "transcribed" });
+    } catch (e) {
+      // Das Transkript liegt im Ordner; nur die Notiz ließ sich nicht ergänzen.
+      return fail("write-failed", `${path}: note not updated (${message(e)})`);
+    }
+    onProgress({ stage: "write", done: 1, total: 1 });
+    return { transcriptPath: path };
+  } catch (e) {
+    return fail("write-failed", message(e));
+  }
+}

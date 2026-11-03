@@ -2,9 +2,9 @@
 // und übersetzt Worker-Nachrichten in Promises/Fortschritt. Muster: audio-interface/src/obsidian/engines/piper-engine.ts.
 // Worker, Store und Uhr sind injiziert, damit alles Node-testbar bleibt.
 import { assetSet as defaultAssetSet, modelRequestUrl, type AssetSetId, type ModelAssetSet } from "../core/engine-manifest";
-import type { DiarizeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
+import type { DiarizeOptions, TranscribeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
 import { AssetIntegrityError, type AssetProgress, type AssetStatus, type AssetStore } from "../vendor/code-kit/asset-store";
-import type { SpeakerTurn } from "../vendor/code-kit/diarization";
+import type { SpeakerTurn, TimedText } from "../vendor/code-kit/diarization";
 
 export type { WorkerProgress };
 
@@ -252,6 +252,18 @@ export class EngineHost {
       signal,
     );
     return { turns: res.turns, timingsMs: res.timingsMs };
+  }
+
+  /** Spracherkennung: Segmente mit Zeiten auf der Achse des übergebenen Audios. */
+  async transcribe(pcm: Float32Array, o: TranscribeOptions, onProgress?: (p: WorkerProgress) => void, signal?: AbortSignal): Promise<{ segments: TimedText[]; timingsMs: Record<string, number> }> {
+    const res = await this.request(
+      (id) => ({ type: "transcribe", id, pcm, options: o }),
+      [],
+      (m): m is Extract<WorkerResponse, { type: "transcribed" }> => m.type === "transcribed",
+      onProgress,
+      signal,
+    );
+    return { segments: res.segments, timingsMs: res.timingsMs };
   }
 
   /** Nur für die Ladeprobe: ein Segmentierungsaufruf, Ausgabeform und Zeit zurück. */

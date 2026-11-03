@@ -1,9 +1,10 @@
-import { PluginSettingTab, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
+import { PluginSettingTab, Platform, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
 import { githubHelpUrls, helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
 import { renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
 import { FolderSuggest } from "../vendor/kit-obsidian/folder-suggest";
 import { t } from "../i18n/strings";
+import { ASR_MODELS } from "../core/engine-manifest";
 import type { ProtocolDroidSettings } from "../main";
 
 /** Was der Tab vom Plugin braucht. */
@@ -34,6 +35,14 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       { name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } },
       { name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } },
     ];
+    // Spracherkennung gibt es nur am Desktop (Plan 2): am Telefon bleiben Aufnahme, Pegel, Qualität und Import.
+    if (!Platform.isMobile) {
+      defs.push(
+        { name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } },
+        { name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } },
+        { name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } },
+      );
+    }
     return defs as unknown as SettingDefinitionItem[];
   }
 
@@ -43,8 +52,8 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (key === "keepScreenOn") {
-      this.host.settings.keepScreenOn = Boolean(value);
+    if (key === "keepScreenOn" || key === "autoTranscribe") {
+      this.host.settings[key] = Boolean(value);
       await this.host.saveSettings();
     }
   }
@@ -66,6 +75,28 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       });
       text.inputEl.setAttribute("aria-label", t("settings.rootFolder"));
       new FolderSuggest(this.app, text.inputEl);
+    });
+  }
+
+  private renderLanguage(setting: Setting): void {
+    setting.setName(t("settings.meetingLanguage")).setDesc(t("settings.meetingLanguageDesc"));
+    setting.addDropdown((dd) => {
+      for (const lang of ["de", "en", "auto"] as const) dd.addOption(lang, t(`settings.lang.${lang}`));
+      dd.setValue(this.host.settings.meetingLanguage).onChange((v) => {
+        this.host.settings.meetingLanguage = v === "en" || v === "auto" ? v : "de";
+        void this.host.saveSettings();
+      });
+    });
+  }
+
+  private renderAsrModel(setting: Setting): void {
+    setting.setName(t("settings.asrModel")).setDesc(t("settings.asrModelDesc"));
+    setting.addDropdown((dd) => {
+      for (const m of ASR_MODELS) dd.addOption(m.id, t(`asr.${m.id}` as never));
+      dd.setValue(this.host.settings.asrModel).onChange((v) => {
+        this.host.settings.asrModel = v as ProtocolDroidSettings["asrModel"];
+        void this.host.saveSettings();
+      });
     });
   }
 

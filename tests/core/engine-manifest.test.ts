@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
+import { readFileSync } from "node:fs";
+import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
 import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
 import { PYANNOTE_31_CLUSTERING } from "../../src/vendor/code-kit/diarization";
 
@@ -74,5 +75,24 @@ describe("engine-manifest", () => {
 
   it("DEFAULT_DIARIZE ist die gemessene Vorgabe: Schritt 2,5 s, Embeddings auf webgpu, pyannote-Clustering", () => {
     expect(DEFAULT_DIARIZE).toEqual({ stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING });
+  });
+
+  describe("Spracherkennungsmodelle", () => {
+    const suffix = { fp32: "", fp16: "_fp16", q8: "_quantized", q4: "_q4", q4f16: "_q4f16" } as const;
+
+    it("jedes Modell hat eine Menge, deren ONNX-Dateien zu den dtype passen, und der Bau pinnt dieselbe Revision", () => {
+      const build = readFileSync("scripts/build-assets.mjs", "utf8");
+      for (const m of ASR_MODELS) {
+        const paths = (ASSET_SETS[m.id] ?? []).filter((f) => f.modelId === m.modelId).map((f) => f.path);
+        expect(paths, m.id).toContain(`onnx/encoder_model${suffix[m.dtype.encoder_model]}.onnx`);
+        expect(paths, m.id).toContain(`onnx/decoder_model_merged${suffix[m.dtype.decoder_model_merged]}.onnx`);
+        expect(paths, m.id).toContain("tokenizer.json");
+        expect(build, m.id).toContain(`revision: "${m.revision}"`);
+      }
+    });
+
+    it("Lizenzangabe nennt Whisper", () => {
+      for (const m of ASR_MODELS) for (const f of ASSET_SETS[m.id] ?? []) expect(f.license).toMatch(/Whisper/);
+    });
   });
 });

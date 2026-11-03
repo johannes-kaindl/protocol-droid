@@ -14,6 +14,8 @@ import { t } from "./i18n/strings";
 import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
+import { DEFAULT_ASR_MODEL, type AssetSetId } from "./core/engine-manifest";
+import { transcribeNote, type Stage1Env } from "./obsidian/stage1-ui";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
@@ -21,9 +23,17 @@ export type ProtocolDroidSettings = SessionSettings & {
   assetBaseUrl?: string;
   /** Wurzelordner, in denen Aufnahmen begonnen wurden (M9): eine offene Aufnahme bleibt nach einem Ordnerwechsel auffindbar. Fehlt bei neuen Installationen. */
   knownRoots?: string[];
+  /** Sprache der Besprechungen für die Spracherkennung (Plan 2, Aufgabe 9). */
+  meetingLanguage: "de" | "en" | "auto";
+  /** Modell der Spracherkennung (Menge aus `ASR_MODELS`); Vorgabe nach der Messung (decisions.md). */
+  asrModel: AssetSetId;
+  /** Stufe 1 startet von selbst, wenn eine Aufnahme gespeichert ist. */
+  autoTranscribe: boolean;
 };
 
-export const DEFAULT_SETTINGS: ProtocolDroidSettings = { rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true };
+export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: DEFAULT_ASR_MODEL, autoTranscribe: false,
+};
 
 function rawLanguage(): string | null {
   try { return getLanguage(); } catch { return null; }
@@ -59,6 +69,7 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   private deps: RecordingSessionDeps | null = null;
   private importEnv: ImportEnv | null = null;
+  private stage1Env: Stage1Env | null = null;
   private unbindStatusBar: (() => void) | null = null;
   private unbindNotices: (() => void) | null = null;
 
@@ -71,6 +82,9 @@ export default class ProtocolDroidPlugin extends Plugin {
     const notes = vaultNotes(this.app);
     const store = new VaultBinaryStore(this.app.vault.adapter);
     this.importEnv = { app: this.app, store, notes, rootFolder: () => this.settings.rootFolder };
+    this.stage1Env = {
+      app: this.app, notes, engine: () => this.engine, settings: () => this.settings, sessionState: () => this.session?.state() ?? "idle", pluginVersion: this.manifest.version,
+    };
     this.deps = {
       store,
       recorderDeps: browserRecorderDeps(),
@@ -147,6 +161,20 @@ export default class ProtocolDroidPlugin extends Plugin {
       id: "import-file",
       name: t("cmd.importFile"),
       callback: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, openNote); },
+    });
+    this.addCommand({
+      id: "transcribe",
+      name: t("cmd.transcribe"),
+      checkCallback: (checking) => {
+        if (Platform.isMobile || this.stage1Env === null) return false; // Desktop-only (Plan 2): am iPhone gibt es die Laufzeit nicht
+        const file = this.app.workspace.getActiveFile();
+        if (file === null || file.extension !== "md") return false;
+        if (!checking) {
+          if (this.app.metadataCache.getFileCache(file)?.frontmatter?.["type"] !== "meeting") new Notice(t("stage1.notAMeeting"));
+          else void transcribeNote(this.stage1Env, file);
+        }
+        return true;
+      },
     });
     this.addCommand({
       id: "recover",
