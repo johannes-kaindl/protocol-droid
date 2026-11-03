@@ -21,7 +21,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Kit-first.** Alles Wiederverwendbare entsteht in `code-kit` (obsidian-frei) oder `obsidian-kit` und kommt vendored ins Repo; neue exportierte reine Funktionen sind gate-pflichtig (`python3 ../tools/bibliothek/gate.py --repo protocol-droid --liste`).
 - **`src/core` ist rein**, ohne `obsidian`-Import; nur `src/main.ts` und die Obsidian-Schicht importieren `obsidian`. `npm run check:pure` prüft `src/core`, `src/vendor/code-kit` und `src/vendor/kit`.
 - **Genau eine Ansicht** (Hub, UI-STANDARD §4), nur Theme-CSS-Variablen, Status nie nur über Farbe.
-- **Vendoring-Ziele** (Pins in `tools/kit-sync.json`): `src/vendor/code-kit/` (code-kit `pcm`, `audio-quality`, `chunk-journal`, `rel-path`, `marker-zone`, `i18n`, `busy-guard`, `recorder`), `src/vendor/kit/` (obsidian-kit `frontmatter-patch`, `frontmatter`), `src/vendor/kit-obsidian/` (`hub`), `tests/vendor/kit/` (`obsidian-mock`).
+- **Vendoring-Ziele** (Pins in `tools/kit-sync.json`): `src/vendor/code-kit/` (code-kit `pcm`, `audio-quality`, `chunk-journal`, `rel-path`, `marker-zone`, `i18n`, `busy-guard`, `recorder`, `audio-mime`, `elapsed`, `speech-regions`, `filename-template`, `local-stamp`, `diarization`, `diarization-score`, `asset-store`, `cache-download`, `decode-audio`), `src/vendor/kit/` (obsidian-kit `frontmatter-patch`, `frontmatter`), `src/vendor/kit-obsidian/` (`hub`), `tests/vendor/kit/` (`obsidian-mock`).
 
 ## Commands
 
@@ -45,7 +45,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **`grep` ist auf dem Rechner ugrep und respektiert `.gitignore`** (Treffer in `src/vendor` können fehlen); im Zweifel `/usr/bin/grep`.
 - **Die Dateien `eslint.config.mjs`, `scripts/check-no-*.mjs` und `.github/workflows/release.yml` sind Vorlagen-Kopien** (`tools/template_drift_check.py`); Abweichungen nur in `eslint.overrides.mjs`.
 - **Künstliches Mikrofon im Smoke braucht `--disable-features=AudioServiceSandbox` (gemessen 2026-11-02, Obsidian 1.15.0, macOS):** ohne den Schalter öffnet `--use-fake-device-for-media-stream` zwar ein Gerät, die WAV-Datei kommt aber nicht an (Stille, Peak 0); mit ihm Peak 0,74 und 10 von 10 Punkten. Die Vorprobe im Treiber meldet es als `unmeasured`.
-- **Aufnahmeformat ist `audio/mp4` (`.m4a`), WebM nur als Rückfall (Plan 1b, gemessen 2026-11-03, Obsidian 1.15.0 Mac):** Obsidian ordnet `.webm` den Videos zu, die Aufnahme vom iPhone kam ohne Audiodatei am Mac an; `preferMp4` in `src/main.ts` setzt den Vorzug (der vendorte Rekorder hat keine Vorzugsliste). Die `.m4a` trägt eine Dauer, die WebM nicht. Ob Sync die `.m4a` überträgt, belegt erst die Wiederholungsaufnahme am iPhone.
+- **Aufnahmeformat ist `audio/mp4` (`.m4a`), WebM nur als Rückfall (Plan 1b, gemessen 2026-11-03, Obsidian 1.15.0 Mac):** Obsidian ordnet `.webm` den Videos zu, die Aufnahme vom iPhone kam ohne Audiodatei am Mac an; `RECORDER_MIME_PREFERENCE` in `src/obsidian/recording-session.ts` setzt den Vorzug (Option `mimePreference` des Rekorder-Bausteins ab code-kit 0.49.0), dazu 48 kbit/s. Die `.m4a` trägt eine Dauer, die WebM nicht. Ob Sync die `.m4a` überträgt, belegt erst die Wiederholungsaufnahme am iPhone.
 - **Der Befehl „Start/Stop“ startet mit dem Entwurf des Panels** (`RecordingSession.startFromDraft`): Titel und Ankündigung, die im Panel stehen, gelten auch für den Befehl.
 
 ## Context index
