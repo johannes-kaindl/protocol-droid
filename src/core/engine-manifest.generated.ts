@@ -7,8 +7,8 @@ export const ASSET_SETS: Record<string, ModelFile[]> = {
     {
       "key": "worker",
       "fileName": "pd-worker.js",
-      "bytes": 562254,
-      "sha256": "f2666bdde48d527b51e4800fdfb7e64075dd46a33a923caa6e6e725bda3703f6",
+      "bytes": 564378,
+      "sha256": "8ff5d445e7265df24a308a5b0563039692c16b1da92f12b47fef3a456ff4bf61",
       "license": "AGPL-3.0-or-later (enthält @huggingface/transformers Apache-2.0, onnxruntime-web MIT)"
     },
     {
@@ -72,6 +72,17 @@ export const ASSET_SETS: Record<string, ModelFile[]> = {
       "sha256": "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb",
       "license": "CC-BY-4.0 (WeSpeaker ResNet34-LM, Namensnennung im README)",
       "modelId": "onnx-community/wespeaker-voxceleb-resnet34-LM",
+      "path": "onnx/model.onnx"
+    }
+  ],
+  "vad": [
+    {
+      "key": "silero-vad--onnx--model.onnx",
+      "fileName": "silero-vad--onnx--model.onnx",
+      "bytes": 2243022,
+      "sha256": "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808",
+      "license": "MIT (Silero VAD v5, ONNX-Konvertierung onnx-community)",
+      "modelId": "onnx-community/silero-vad",
       "path": "onnx/model.onnx"
     }
   ],
