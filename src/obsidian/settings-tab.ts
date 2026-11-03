@@ -1,6 +1,6 @@
 import { PluginSettingTab, Platform, normalizePath, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
-import { githubHelpUrls, helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
+import { helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
 import { refreshSettingsTab, renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
 import { confirmAction } from "../vendor/kit-obsidian/confirm";
 import { getLang } from "../vendor/code-kit/i18n";
@@ -60,7 +60,9 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     ];
     const defs: unknown[] = [
       helpSettingDefinition({
-        ...githubHelpUrls("protocol-droid"),
+        // Das Repo liegt nur auf Forgejo (kein GitHub); `githubHelpUrls` des Kits zeigte ins Leere.
+        docsUrl: "https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/README.md",
+        issuesUrl: "https://git.jkaindl.de/jkaindl/protocol-droid/issues",
         texts: { name: t("settings.helpName"), desc: t("settings.helpDesc"), openDocs: t("settings.helpOpenDocs"), reportIssue: t("settings.helpReport") },
       }),
       { type: "group", heading: t("settings.group.recording"), items: recording },

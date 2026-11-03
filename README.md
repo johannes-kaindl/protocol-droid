@@ -1,21 +1,99 @@
 # Protocol Droid
 
+> 🇬🇧 English · [🇩🇪 Deutsch](README.de.md)
+
 **Record meetings in Obsidian, crash-safe, and turn them into a transcript with speakers — on your computer, with no cloud and no account.**
+
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS)
+[![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases)
+![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Protocol Droid records a meeting in short pieces straight to disk, shows the recording quality live, and recovers the recording if Obsidian or the device crashes. On the desktop it can then transcribe the recording locally and label who spoke. It runs on desktop and on iOS (`isDesktopOnly: false`); the core recording needs no other plugin.
 
-This is a development version (0.2.0 in preparation): it is not yet in the community store.
+This is a development version (0.2.0 in preparation).
 
-## What it does
+## Features
 
-- **Record.** One tap starts a meeting: a folder with a note, the audio in short pieces (`.m4a`, 48 kbit/s, `audio/mp4`), and a manifest (`aufnahme.json`) that lets an interrupted recording be recovered. Title, announcement and the recording folder are set in the panel; the command "Start/stop" uses the panel's draft.
+- **Record.** One tap starts a meeting: a folder with a note, the audio in short pieces (`.m4a`, 48 kbit/s, `audio/mp4`), and a manifest (`aufnahme.json`) that lets an interrupted recording be recovered. Title, announcement and the recording folder are set in the panel and the settings; the command "Start or stop recording" uses the panel's draft.
 - **See the quality while you record.** Level, noise, too-quiet speech and gaps are shown with icon and word, never by colour alone. Desktop: a small voice-activity model (Silero) decides what counts as speech.
 - **Import** an existing audio file from the vault or from disk; it becomes a meeting like a recording.
 - **Transcribe (desktop).** "Transcribe meeting" runs speech recognition and speaker separation locally and writes `transkript.json` next to the note; the Meetings tab shows it as time · person N · text. By default it starts by itself after a recording or import once the models are loaded.
 - **Live text (desktop, optional, off by default).** While recording, a rough text can appear phrase by phrase. It is volatile and never saved; the transcript stays the truth. On the measured computer it lags by 5 seconds or more with the processor models and makes the recording display stutter with the graphics models, so it is off; for live captions use the audio-ui plugin.
 - **iPhone.** Recording, import and recovery work; transcription is done on the desktop ("Transcription runs on the desktop").
 
-## Models and licences
+## Requirements
+
+- **Obsidian 1.11.4 or newer**, desktop or mobile (iOS). Recording, import and recovery work on both; transcription and live text are desktop-only.
+- **A microphone** that Obsidian is allowed to use. The first recording asks for the permission.
+- **For transcription (desktop):** a one-time download of the models you confirm in the settings. The default speech recognition model needs a graphics card (WebGPU) for speed; without one the plugin starts with the smaller `Base` model. How much space each model set takes is listed in the settings and in [Reference](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/reference.md).
+
+## Install
+
+Protocol Droid is not in the Obsidian community store yet: that is intentional, no submission has been made.
+
+### Community plugins
+
+Not available (see above). Use one of the two ways below.
+
+### Manual
+
+Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://git.jkaindl.de/jkaindl/protocol-droid/releases) and copy them into `<vault>/.obsidian/plugins/protocol-droid/`, then enable the plugin under *Settings* → *Community plugins*.
+
+### From source
+
+```bash
+git clone https://git.jkaindl.de/jkaindl/protocol-droid
+cd protocol-droid && npm install && npm run build
+# main.js manifest.json styles.css → <vault>/.obsidian/plugins/protocol-droid/
+```
+
+## Usage
+
+1. Click the **microphone icon** in the ribbon (tooltip "Open Protocol Droid") or run the command "Open view". The view has two tabs: *Recording* and *Meetings*.
+2. In *Recording*, type a meeting title, tick **Recording announced** once everyone present knows about the recording, and press **Start recording**. Allow the microphone when Obsidian asks.
+3. Watch the level bar and the *Recording quality* list. **Pause** and **Resume** pause the recording; **Stop and save** ends it. The status bar shows "Recording 12:34" while it runs; a click on it opens the view.
+4. After saving, **Open note** opens the meeting note. It sits in a folder of its own under the recordings folder, next to `aufnahme.m4a` and `aufnahme.json`.
+5. To import audio instead, use the commands "Import audio from the vault" and "Import audio file", or the buttons under *Import* in the *Meetings* tab.
+6. On the desktop, download the models once (*Settings* → *Protocol Droid* → *Models* → **Download what is missing**), then press **Transcribe** in the *Meetings* tab or run "Transcribe meeting" from a meeting note. **Read transcript** shows the result.
+7. After a crash, run "Recover unfinished recordings"; Obsidian also reminds you with a notice when it finds one at start.
+
+Commands, as they appear in the command palette (prefixed with "Protocol Droid:"):
+
+| Command | What it does |
+|---|---|
+| Start or stop recording | Starts a recording with the title and announcement of the panel; stops a running one |
+| Pause or resume recording | Only offered while a recording runs, is paused or is interrupted |
+| Open view | Opens the Protocol Droid view |
+| Import audio from the vault | Pick an audio file in the vault and make a meeting of it |
+| Import audio file | Pick an audio file from the device and make a meeting of it |
+| Transcribe meeting | Transcribes the open meeting note (desktop only) |
+| Recover unfinished recordings | Only offered while an unfinished recording exists |
+
+### Configuration
+
+Settings → Protocol Droid. The transcription groups and the model list exist on the desktop only; on the iPhone the *Transcription* group holds one note, "Transcription runs on the desktop".
+
+| Setting | What it does | Default |
+|---|---|---|
+| Recordings folder | One subfolder per meeting is created here, with the audio and the note | `Protocol Droid` |
+| Microphone | Which input to record from; names appear once the microphone has been allowed | System default |
+| Keep the screen on while recording | Prevents the screen from locking, which would interrupt the recording on a phone | on |
+| Microphone processing | *Off (raw signal)* keeps the recording raw so the noise warning can work; *Browser default* leaves noise suppression and level control of the system on. Off applies only while the speech detection runs (desktop, models downloaded), otherwise the browser processing stays on | Off (raw signal) |
+| Meeting language | The language spoken in your meetings: German, English or *Detect automatically* (slower and less reliable) | German |
+| Transcribe automatically | Starts the transcription by itself when a recording is saved or an audio file is imported, as soon as the models are downloaded; desktop only, never while a recording runs | on |
+| Speech recognition model | *Base (small, fast)*, *Small*, *Small (graphics card)* or *Large v3 turbo (graphics card)*; larger models are more accurate but need more time and memory | *Large v3 turbo (graphics card)* if the computer reports WebGPU, otherwise *Base (small, fast)*; chosen on first start, saved settings stay |
+| Detect speech with a model while recording | Makes the recording quality hints more reliable; needs the speech detection model | on |
+| Live text while recording | Shows rough text during the meeting; not saved | off |
+| Models for transcription | One button that downloads what transcription needs: runtime, speaker separation, speech detection and the chosen speech recognition model | not downloaded |
+| Models (one row per set) | Size, licence, status, and **Download** / **Resume** / **Cancel** / **Remove** for each set | not downloaded |
+| Help | Opens the documentation and the issue tracker | |
+
+## How it works
+
+Recording writes the audio in pieces of five seconds into a hidden journal folder while you speak; stopping assembles the pieces into the audio file and removes the journal. If Obsidian or the device dies in between, the pieces are still on disk and "Recover unfinished recordings" assembles them. Transcription runs in a worker inside Obsidian: it finds speech (Silero), separates the speakers (pyannote segmentation and WeSpeaker embeddings) and recognises the words (Whisper), then writes `transkript.json` next to the note and adds a link and `pd_stage: transcribed` to the note. The reasoning and the details are in [Explanation](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/explanation.md); architecture notes for contributors are in [`AGENTS.md`](AGENTS.md).
+
+### Models and licences
 
 Models are downloaded once, after you confirm, into Obsidian's own cache outside the vault (never synced). Nothing else in the plugin touches the network; a network guard in the worker blocks everything else (measured in the real renderer).
 
@@ -28,20 +106,27 @@ Models are downloaded once, after you confirm, into Obsidian's own cache outside
 
 **Attribution:** includes the speaker model WeSpeaker ResNet34-LM (CC BY 4.0).
 
+### Measured speed
+
 Defaults (measured on one machine, M5; the M1 is still to be measured): with WebGPU `large-v3-turbo`, otherwise `base`. A 60-minute meeting took about 9 minutes, a 90-minute one about 14 minutes, peak memory about 4 GB. Longer recordings than 90 minutes are refused with a hint (the longest measured length). Quality of the transcript on real meetings will be worse than on the synthetic test corpus.
 
-## Sync
+### Sync
 
-Obsidian Sync only transfers audio files if you switch on "Sync audio" (Settings → Sync → Selective sync) on both devices. Recordings made on the iPhone arrive on the desktop as `.m4a` and can then be transcribed there.
+Obsidian Sync only transfers audio files if you switch on "Sync audio" (Settings → Sync → Selective sync) on both devices. Recordings made on the iPhone arrive on the desktop as `.m4a` and can then be transcribed there. That the `.m4a` really arrives has not yet been confirmed by a repeat recording on the iPhone.
 
-## Install (development)
+## Documentation
 
-Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/protocol-droid/`. Needs Obsidian 1.11.4 or newer.
+- [Documentation](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/README.md) — start here, organised after Diátaxis.
+- [Getting started](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/README.md#getting-started) — from installation to your first recording and transcript.
+- [Troubleshooting](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/README.md#troubleshooting) — something not working? The exact messages, causes and fixes; it ends with where to get help.
 
-## Development
+## Contributing
 
-`npm run gate` lints, type-checks, tests, builds and verifies the model manifest. Measurements run in a second Obsidian instance (`npm run smoke:gui`, see `scripts/`). The test corpus for measurements is synthetic, assembled from single utterances of [VoxPopuli](https://huggingface.co/datasets/facebook/voxpopuli) (CC0); `tools/corpus/` rebuilds it.
+Issues and pull requests on [git.jkaindl.de](https://git.jkaindl.de/jkaindl/protocol-droid). `npm run gate` lints, type-checks, tests, builds and verifies the model manifest; run it before every commit. Measurements run in a second Obsidian instance (`npm run smoke:gui`, see `scripts/`). The test corpus for measurements is synthetic, assembled from single utterances of [VoxPopuli](https://huggingface.co/datasets/facebook/voxpopuli) (CC0); `tools/corpus/` rebuilds it. Contributions are made under the [CLA](CLA.md); see [`AGENTS.md`](AGENTS.md) for the working conventions.
 
-## Licence
+## License
 
-[AGPL-3.0-or-later](LICENSE), documentation under [CC BY-SA 4.0](LICENSE-DOCS).
+- **Code:** AGPL-3.0-or-later ([`LICENSE`](LICENSE); dual-license option in [`LICENSING.md`](LICENSING.md)).
+- **Docs/Text:** CC BY-SA 4.0 ([`LICENSE-DOCS`](LICENSE-DOCS)).
+
+Copyright © 2026 Johannes Kaindl.

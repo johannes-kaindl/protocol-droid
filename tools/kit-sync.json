@@ -4,7 +4,7 @@
       "ref": "0.75.0"
     },
     "code-kit": {
-      "ref": "2756127"
+      "ref": "0.51.0"
     }
   },
   "targets": [
@@ -60,7 +60,7 @@
         "frontmatter",
         {
           "name": "vault-path",
-          "ref": "ee7c842"
+          "ref": "0.78.0"
         }
       ]
     },

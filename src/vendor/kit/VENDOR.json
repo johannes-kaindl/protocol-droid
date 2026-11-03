@@ -2,5 +2,5 @@
   "source": "obsidian-kit",
   "version": "0.75.0",
   "sha": "db768c9",
-  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts (obsidian-kit@0.77.1, ee7c842)"
+  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts (obsidian-kit@0.78.0, c5961de)"
 }
