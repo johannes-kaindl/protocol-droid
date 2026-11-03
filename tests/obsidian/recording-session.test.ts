@@ -555,7 +555,9 @@ describe("RecordingSession", () => {
     // 4 Bytes beliebig, dann „ftyp“ — der Kopf eines MP4
     e.store.files.set(`${dir}/${JOURNAL_DIR}/1-1.part`, bytes(0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 1, 2));
     const res = await recoverAll(e.deps, "Protocol Droid");
-    expect(res).toEqual([{ folder: dir, files: [`${dir}/aufnahme.m4a`] }]);
+    // Das Audio ist da; die Notiz fehlt in diesem Aufbau, und das sagt die Meldung (P4 B6), statt still zu bleiben.
+    expect(res).toEqual([{ folder: dir, files: [`${dir}/aufnahme.m4a`], error: expect.stringMatching(/^note-update-failed: .*aufnahme\.m4a/) as string }]);
+    expect(e.store.files.has(`${dir}/aufnahme.m4a`)).toBe(true);
   });
 
   it("recoverAll: ein kaputter Ordner blockiert die anderen nicht und meldet no-audio", async () => {
@@ -787,10 +789,10 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       await START(e);
       (e.recorders[0] as FakeRecorder).emit(1);
       await settle();
-      const mine = new TextEncoder().encode("{\"meins\":true}").buffer as ArrayBuffer;
+      const mine = new TextEncoder().encode(JSON.stringify({ schema: "protocol-droid/recording", version: 1, startedAt: "2020-01-01T00:00:00.000Z", source: "import", segments: [], events: [] })).buffer as ArrayBuffer;
       await e.store.writeBinary(`${e.folder}/${RECORDING_LOG_FILE}`, mine);
       await e.session.stop();
-      expect(new TextDecoder().decode(e.store.files.get(`${e.folder}/${RECORDING_LOG_FILE}`))).toBe("{\"meins\":true}");
+      expect(logOf(e)?.startedAt).toBe("2020-01-01T00:00:00.000Z");
 
       const f = setup();
       await START(f);
@@ -798,7 +800,17 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       await settle();
       await f.store.writeBinary(`${f.folder}/${RECORDING_LOG_FILE}`, mine);
       await recoverAll(f.deps, "Protocol Droid");
-      expect(new TextDecoder().decode(f.store.files.get(`${f.folder}/${RECORDING_LOG_FILE}`))).toBe("{\"meins\":true}");
+      expect(logOf(f)?.startedAt).toBe("2020-01-01T00:00:00.000Z");
+    });
+
+    it("ein abgeschnittenes aufnahme.json wird ersetzt (P4 B5)", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await e.store.writeBinary(`${e.folder}/${RECORDING_LOG_FILE}`, new TextEncoder().encode("{\"schema\": \"protocol-dr").buffer as ArrayBuffer);
+      await recoverAll(e.deps, "Protocol Droid");
+      expect(logOf(e)?.segments).toEqual([{ file: "aufnahme.webm", mime: "audio/webm;codecs=opus", bytes: 1 }]);
     });
 
     it("scheitert nur das Schreiben von aufnahme.json, ist das Audio trotzdem gespeichert und die Meldung sagt es", async () => {
@@ -936,6 +948,19 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       const res = await recoverAllIn(e.deps, roots);
       expect(res.map((r) => r.folder)).toEqual([e.folder]);
       expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1]);
+    });
+
+    it("recoverAll fragt den Schutz der laufenden Aufnahme je Ordner neu (P4 B4)", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await e.session.unload();
+      let asked = 0;
+      const res = await recoverAll(e.deps, "Protocol Droid", () => { asked++; return [e.folder]; });
+      expect(asked).toBeGreaterThan(0);
+      expect(res).toEqual([]); // der geschützte Ordner bleibt liegen
+      expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([e.folder]);
     });
 
     it("recoveryRoots: normalisiert, ohne Doppelte, eingestellter Ordner zuerst", () => {

@@ -76,6 +76,28 @@ describe("ProtocolDroidPlugin", () => {
     await vi.waitFor(() => expect(plugin.unfinished).toEqual(["Alt/Sitzung"]));
   });
 
+  it("merkt den Wurzelordner jeder begonnenen Aufnahme, auch den eingestellten (P4 B1)", async () => {
+    const plugin = await loaded();
+    await (plugin as unknown as { rememberRoot(r: string): Promise<void> }).rememberRoot("Protocol Droid");
+    expect(plugin.settings.knownRoots).toEqual(["Protocol Droid"]);
+    plugin.settings.rootFolder = "Neu";
+    expect((plugin as unknown as { searchRoots(): string[] }).searchRoots()).toEqual(["Neu", "Protocol Droid"]);
+    await (plugin as unknown as { rememberRoot(r: string): Promise<void> }).rememberRoot("Protocol Droid/");
+    expect(plugin.settings.knownRoots).toEqual(["Protocol Droid"]); // kein Doppeleintrag
+  });
+
+  it("eine gemerkte Wurzel bleibt, wenn die Suche scheitert, und fällt, wenn sie leer ist (P4 B2)", async () => {
+    const app = appWithAdapter();
+    const adapter = app.vault.adapter;
+    adapter.exists.mockImplementation(async (p: string) => p === "Kaputt" || p === "Leer");
+    adapter.list = vi.fn(async (dir: string) => { if (dir === "Kaputt") throw new Error("adapter down"); return { files: [], folders: [] }; });
+    const plugin = new ProtocolDroidPlugin(app as never, { id: "protocol-droid" } as never);
+    await plugin.saveData({ rootFolder: "Neu", knownRoots: ["Kaputt", "Leer"] });
+    await plugin.onload();
+    await plugin.recover();
+    expect(plugin.settings.knownRoots).toEqual(["Kaputt"]);
+  });
+
   it("registriert die Befehle, genau eine Ansicht, und `recover` nur bei unfertiger Aufnahme", async () => {
     const plugin = await loaded();
     // Der Obsidian-Mock sammelt Befehle und Ansichten in öffentlichen Feldern, die die echten Typen nicht kennen.

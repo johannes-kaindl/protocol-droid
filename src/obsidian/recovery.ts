@@ -11,7 +11,7 @@ import { extensionForMime, sniffMime } from "../vendor/code-kit/audio-mime";
 import { localTime } from "../vendor/code-kit/local-stamp";
 import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 import { meetingFrontmatter } from "../core/meeting";
-import { buildRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
+import { buildRecordingLog, parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
 
 /** Wiederherstellung unfertiger Aufnahmen und die gemeinsamen Helfer für Dateinamen und `aufnahme.json`. Importiert `obsidian` nicht;
  *  aus `recording-session.ts` herausgelöst (Plan 2, Aufgabe 7, Rest M16). */
@@ -56,10 +56,15 @@ export function logEvents(manifest: JournalManifest | null): RecordingLogV1["eve
   return (manifest?.events ?? []).filter((e) => validDate(e.at) !== null).map((e) => ({ at: e.at, kind: e.kind, segment: e.segment }));
 }
 
-/** Schreibt `aufnahme.json` in `folder`, außer es liegt schon eine da (die bleibt unverändert). Gibt zurück, ob geschrieben wurde. */
+/** Schreibt `aufnahme.json` in `folder`, außer es liegt schon eine gültige da (die bleibt unverändert). Gibt zurück, ob geschrieben wurde. */
 export async function writeRecordingLog(store: BinaryStore, folder: string, log: RecordingLogV1): Promise<boolean> {
   const path = joinVaultPath(folder, RECORDING_LOG_FILE);
-  if (await store.exists(path)) return false;
+  if (await store.exists(path)) {
+    // Eine gültige Datei bleibt; ein abgeschnittenes JSON (Absturz mitten im Schreiben) wird ersetzt (P4 B5).
+    let valid = false;
+    try { valid = parseRecordingLog(new TextDecoder().decode(await store.readBinary(path))) !== null; } catch { valid = false; }
+    if (valid) return false;
+  }
   const bytes = new TextEncoder().encode(`${JSON.stringify(log, null, 2)}\n`);
   await store.writeBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   return true;
@@ -99,11 +104,14 @@ export interface RecoverEntry { folder: string; files: string[]; error?: string 
 export async function recoverAll(
   deps: RecoveryDeps,
   rootFolder: string,
-  /** Ordner, die nicht angefasst werden (die laufende Aufnahme: `RecordingSession.activeFolder()`). */
-  skip: readonly (string | null)[] = [],
+  /** Ordner, die nicht angefasst werden (die laufende Aufnahme: `RecordingSession.activeFolder()`). Eine Funktion, die je Ordner neu gefragt wird:
+   *  eine Aufnahme, die während der Wiederherstellung beginnt, darf nicht zusammengesetzt werden (P4 B4). */
+  skip: readonly (string | null)[] | (() => readonly (string | null)[]) = [],
 ): Promise<RecoverEntry[]> {
   const out: RecoverEntry[] = [];
-  for (const folder of (await findUnfinished(deps.store, rootFolder)).filter((f) => !skip.some((x) => x !== null && canon(x) === canon(f)))) {
+  const skipped = (f: string): boolean => (typeof skip === "function" ? skip() : skip).some((x) => x !== null && canon(x) === canon(f));
+  for (const folder of await findUnfinished(deps.store, rootFolder)) {
+    if (skipped(folder)) continue;
     const manifest = await readManifest(deps.store, folder);
     const sniffed = await sniffExtensions(deps.store, folder);
     let segments: FinalizedSegment[];
@@ -148,6 +156,9 @@ export async function recoverAll(
         const end = stop !== undefined ? validDate(stop.at) ?? undefined : undefined;
         const fm = meetingFrontmatter({ start, title: "", announced: false, audio: files, end });
         await deps.updateFrontmatter(notePath, end === undefined ? { audio: fm["audio"] } : { audio: fm["audio"], end: localTime(end), duration_min: fm["duration_min"] });
+      } else {
+        // Notiz oder Ordner wurde umbenannt: das Audio ist da, die Notiz bekommt keinen Verweis. Nicht still bleiben (P4 B6).
+        entry.error ??= `note-update-failed: ${files.join(", ")} (${notePath} not found)`;
       }
     } catch (e) {
       entry.error ??= `finalize-failed: ${message(e)}`;
@@ -182,8 +193,13 @@ export async function findUnfinishedIn(store: BinaryStore, roots: readonly strin
   return out;
 }
 
+/** Unfertige Aufnahmen in einer Wurzel; `null`, wenn die Suche scheitert (anders als `[]`: „nichts gefunden“). */
+export async function listUnfinished(store: BinaryStore, root: string): Promise<string[] | null> {
+  try { return await findUnfinished(store, root); } catch { return null; }
+}
+
 /** Wie {@link recoverAll} über alle Wurzeln. */
-export async function recoverAllIn(deps: RecoveryDeps, roots: readonly string[], skip: readonly (string | null)[] = []): Promise<RecoverEntry[]> {
+export async function recoverAllIn(deps: RecoveryDeps, roots: readonly string[], skip: readonly (string | null)[] | (() => readonly (string | null)[]) = []): Promise<RecoverEntry[]> {
   const out: RecoverEntry[] = [];
   for (const root of roots) {
     try {

@@ -229,6 +229,7 @@ export class RecordingSession {
   }
 
   private setWarning(w: string | null): void {
+    if (w === "busy" && this.warning !== null) return; // eine ernstere Meldung (Protokoll nicht geschrieben …) wird nicht überdeckt
     this.warning = w;
     this.publish();
   }
