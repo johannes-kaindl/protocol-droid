@@ -39,7 +39,8 @@
  *
  * ══ Ende des Messvertrags ══
  *
- * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`). Ausgabe je Lauf als JSON unter
+ * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`),
+ * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
  *
@@ -68,6 +69,8 @@ import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bil
 import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
+import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/core/engine-manifest.js";
+import { wer } from "./wer.js";
 
 const REPO_NAME = "protocol-droid";
 const PLUGIN_ID = "protocol-droid";
@@ -539,6 +542,134 @@ async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>
   bilanz.abschluss();
 }
 
+/* ── Stufe 1: Spracherkennung (Aufgabe 9) ─────────────────────────────────────────────────────────────────────────────────── */
+
+interface AsrKonfig { model: AsrModel; device: "wasm" | "webgpu" }
+
+function asrKonfigs(arg: string): AsrKonfig[] {
+  return arg.split(",").filter(Boolean).map((e) => {
+    const [id, device] = e.split(":");
+    const model = ASR_MODELS.find((m) => m.id === id);
+    if (!model || (device !== "wasm" && device !== "webgpu")) throw new Error(`Unbekannte --asr „${e}“ (Form <menge>:<wasm|webgpu>; bekannt: ${ASR_MODELS.map((m) => m.id).join(", ")})`);
+    return { model, device };
+  });
+}
+
+async function stufe1(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
+  const voll = args.has("voll");
+  const konfigs = asrKonfigs(args.value("asr") ?? "asr-small:wasm");
+  const korpus = (args.value("korpus") ?? (voll ? "K5" : "K1")).split(",").filter(Boolean);
+  mkdirSync(MESS_DIR, { recursive: true });
+
+  const korpusPruefung = pruefeKorpus(korpus);
+  const pmset = sh("pmset", ["-g", "batt"]);
+  const netzteil = /AC Power/.test(pmset);
+  const prozent = Number(/(\d+)%/.exec(pmset)?.[1] ?? 0);
+  const fremde = fremdeInstanzen(port);
+  console.log(`  Korpus ${korpusPruefung.ok ? "ok" : `ABWEICHEND ${q(korpusPruefung.abweichend)}`}; ${pmset.split("\n")[0]}; ${sh("uptime", [])}; fremde Instanzen ${fremde.length}`);
+  if (!korpusPruefung.ok) throw new Error(`Korpusdateien tragen nicht die Prüfsummen aus SHA256SUMS: ${korpusPruefung.abweichend.join(", ")}`);
+  if (!netzteil) throw new Error("Kein Netzteil angeschlossen (pmset): Lauf wäre ungültig; Johannes fragen (Memory strom-vor-modell-last).");
+
+  const server = await starteServer();
+  const cdp0 = await attachTo("workspace", port, REPO_NAME);
+  if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
+  const cdp: Cdp = cdp0;
+  const kopierte: string[] = [];
+  const bilanz = createBilanz({ punkte: ["plugin-geladen", "laeufe-gueltig"] as const });
+  const ergebnisse: Record<string, unknown>[] = [];
+  try {
+    await requireVisible(cdp, { vordergrund: "nie" });
+    const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
+    const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
+    requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
+    bilanz.record("plugin-geladen", await cdp.evaluate<boolean>(`return Boolean(${P}) && Boolean(${P}.audioInput);`), klar.hinweis);
+    const commit = sh("git", ["rev-parse", "--short", "HEAD"]);
+    const vaultDir = join(vaultInfo.basePath, "Messung");
+    mkdirSync(vaultDir, { recursive: true });
+    for (const id of korpus) { copyFileSync(join(CORPUS, `${id}.wav`), join(vaultDir, `${id}.wav`)); kopierte.push(join(vaultDir, `${id}.wav`)); }
+    await cdp.evaluate(`${P}.settings.assetBaseUrl = ${q(`${server.base}/assets`)}; await caches.delete("protocol-droid-engines"); return true;`);
+
+    for (const k of konfigs) {
+      const sets = voll ? ["runtime", "diarization", k.model.id] : ["runtime", k.model.id];
+      await cdp.evaluate(`const eng = ${P}.rebuildEngine(); await eng.download(${q(sets)}, () => {}, new AbortController().signal); return true;`);
+      for (const id of korpus) {
+        const truth = JSON.parse(readFileSync(join(CORPUS, `${id}.truth.json`), "utf8")) as Truth & { language?: string; lang?: string };
+        const sprache = (truth.lang ?? truth.language ?? "de") === "en" ? "en" : "de";
+        const lauf = `${voll ? "s1voll" : "asr"}-${id}-${k.model.id}-${k.device}`;
+        const bis = Date.now() + 30 * 60_000;
+        let fremdeStart = fremdeInstanzen(port);
+        while (fremdeStart.length > 0 && Date.now() < bis) { console.log(`  warte auf ${fremdeStart.length} fremde Zweitinstanz(en) …`); await sleep(30_000); fremdeStart = fremdeInstanzen(port); }
+        await cdp.evaluate(`try { ${P}.engine?.dispose(); } catch {} window.__pdLauf = undefined; return true;`);
+        await sleep(3000);
+        const ruhe = [rssSummeMb(), rssSummeMb(), rssSummeMb()].sort((a, b) => a - b)[1] ?? 0;
+        const uptimeStart = sh("uptime", []);
+        console.log(`▶ ${lauf}: ${truth.durationSec} s (${voll ? "volle Stufe 1" : "nur Spracherkennung"})`);
+        const start = Date.now();
+        const asrOpts = { language: sprache, device: k.device, modelId: k.model.modelId, dtype: k.model.dtype };
+        await cdp.evaluate(`
+          const p = ${P};
+          const eng = p.rebuildEngine();
+          window.__pdLauf = { fertig: false, fortschritt: {} };
+          (async () => {
+            const L = window.__pdLauf;
+            let t = performance.now();
+            await eng.ensure(${q(sets)});
+            L.ensureMs = performance.now() - t; t = performance.now();
+            const audio = await p.audioInput.readMeetingAudio([${q(`Messung/${id}.wav`)}]);
+            L.decodeMs = performance.now() - t; L.audioSec = audio.pcm.length / 16000;
+            ${voll ? `t = performance.now();
+            const d = await eng.diarize(audio.pcm, ${q(DEFAULT_DIARIZE)}, (pr) => { L.fortschritt = { stage: pr.stage, done: pr.done, total: pr.total }; });
+            L.diarizeMs = performance.now() - t; L.turns = d.turns.length;` : ""}
+            t = performance.now();
+            const r = await eng.transcribe(audio.pcm, ${q(asrOpts)}, (pr) => { L.fortschritt = { stage: pr.stage, done: pr.done, total: pr.total }; });
+            L.asrMs = performance.now() - t; L.segments = r.segments; L.timingsMs = r.timingsMs;
+          })().then(() => { window.__pdLauf.fertig = true; }, (e) => { window.__pdLauf.fehler = String(e && e.message || e); window.__pdLauf.fertig = true; });
+          return true;
+        `);
+        let spitze = ruhe;
+        type Status = { fertig: boolean; fehler?: string; fortschritt?: unknown; ensureMs?: number; decodeMs?: number; diarizeMs?: number; asrMs?: number; audioSec?: number; turns?: number; segments?: { start: number; end: number; text: string }[]; timingsMs?: Record<string, number> };
+        let status: Status = { fertig: false };
+        let letzteAusgabe = 0; let absturz: string | null = null;
+        const frist = Date.now() + 6 * 3600_000;
+        while (Date.now() < frist) {
+          const rss = rssSummeMb(); if (rss > spitze) spitze = rss;
+          try { status = await cdp.evaluate<Status>(`return window.__pdLauf;`); } catch (e) { absturz = `Renderer nicht erreichbar: ${String(e).slice(0, 160)}`; break; }
+          if (status.fertig) break;
+          if (Date.now() - letzteAusgabe > 60_000) { letzteAusgabe = Date.now(); console.log(`   ${Math.round((Date.now() - start) / 1000)} s · ${q(status.fortschritt)} · RSS ${Math.round(rss)} MB`); }
+          await sleep(1000);
+        }
+        const wallMs = Date.now() - start;
+        const fremdeEnde = fremdeInstanzen(port);
+        const gueltig = absturz === null && status.fertig && status.fehler === undefined && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeEnde.length === 0;
+        const referenz = truth.segments.map((x) => (x as { text?: string }).text ?? "").join(" ");
+        const hypothese = (status.segments ?? []).map((x) => x.text).join(" ");
+        const w = status.segments ? wer(referenz, hypothese) : null;
+        const ergebnis = {
+          lauf, korpus: id, asr: k.model.id, geraet: k.device, voll, gueltig, absturz, fehler: status.fehler ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
+          obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version, audioSec: status.audioSec ?? null, wallMs, ensureMs: status.ensureMs ?? null, decodeMs: status.decodeMs ?? null,
+          diarizeMs: status.diarizeMs ?? null, asrMs: status.asrMs ?? null, echtzeitfaktorAsr: status.asrMs !== undefined && status.audioSec ? status.asrMs / 1000 / status.audioSec : null,
+          gesamtMs: status.decodeMs !== undefined ? Math.round(status.decodeMs + (status.diarizeMs ?? 0) + (status.asrMs ?? 0)) : null, workerTimingsMs: status.timingsMs ?? null,
+          wer: w?.wer ?? null, werDetail: w, segmente: status.segments?.length ?? null, segmenteListe: status.segments ?? null,
+          spitzeRssMb: Math.round(spitze), ruheRssMb: Math.round(ruhe), spitzeNettoMb: Math.round(spitze - ruhe),
+          validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), batterieProzent: prozent, uptimeStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, fremdeInstanzenEnde: fremdeEnde },
+        };
+        writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
+        ergebnisse.push(ergebnis);
+        console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · WER ${w ? w.wer.toFixed(4) : "–"} · ASR ${status.asrMs !== undefined ? (status.asrMs / 1000).toFixed(0) : "–"} s (RTF ${ergebnis.echtzeitfaktorAsr?.toFixed(2) ?? "–"}) · Spitze netto ${Math.round(spitze - ruhe)} MB${status.fehler ? ` · FEHLER ${status.fehler}` : ""}`);
+        if (absturz) throw new Error(`Lauf ${lauf} abgestürzt: ${absturz}`);
+      }
+    }
+    const ungueltig = ergebnisse.filter((e) => e["gueltig"] !== true).map((e) => String(e["lauf"]));
+    bilanz.record("laeufe-gueltig", ungueltig.length === 0, ungueltig.length === 0 ? `${ergebnisse.length} Läufe gültig, JSON unter ${MESS_DIR}` : `ungültig: ${ungueltig.join(", ")}`);
+  } finally {
+    try { await cdp.evaluate(`try { ${P}?.engine?.dispose(); } catch {} return true;`); } catch { /* Fenster weg */ }
+    cdp.close();
+    server.schliesse();
+    for (const f of kopierte) { try { rmSync(f); } catch { /* weg */ } }
+  }
+  bilanz.abschluss();
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const portArg = args.value("port");
@@ -548,7 +679,8 @@ async function main(): Promise<void> {
   const modus = args.value("modus") ?? "";
   if (modus === "ladeprobe") { await ladeprobe(port); return; }
   if (modus === "sprechertrennung") { await sprechertrennung(port, args); return; }
-  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung).`);
+  if (modus === "stufe1") { await stufe1(port, args); return; }
+  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1).`);
 }
 
 runDriver(main);
