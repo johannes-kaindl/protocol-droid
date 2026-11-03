@@ -1,6 +1,7 @@
 import { setIcon } from "obsidian";
 import { t } from "../i18n/strings";
-import { formatElapsed, statusLook } from "./recording-panel";
+import { formatElapsed } from "../vendor/code-kit/elapsed";
+import { statusLook } from "./recording-panel";
 import type { RecordingSession } from "./recording-session";
 
 /** Statusleiste während der Aufnahme: Icon plus Text („Aufnahme 12:34“, „Pausiert 12:34“, „Unterbrochen 12:34“); Klick öffnet die Ansicht.

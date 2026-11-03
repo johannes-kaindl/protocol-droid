@@ -1,5 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
-import type { JournalEventKind } from "../../src/vendor/code-kit/chunk-journal";
+import { describe, expect, it } from "vitest";
 import {
   initialSession,
   reduceSession,
@@ -224,8 +223,53 @@ describe("session-machine: Übergangstabelle", () => {
     expect(r.effects).toEqual([]);
   });
 
-  it("jede journal-event-art ist eine JournalEventKind", () => {
-    expectTypeOf<Extract<SessionEffect, { type: "journal-event" }>["kind"]>().toExtend<JournalEventKind>();
+  it("zustandsautomat: jedes paar zustand × eingabe ist definiert", () => {
+    const STATES: SessionState[] = ["idle", "starting", "recording", "paused", "interrupted", "finalizing", "done", "failed"];
+    const INPUTS: SessionInput[] = [
+      { type: "start" }, { type: "started", mimeType: "audio/webm" }, { type: "start-failed", reason: "x" }, { type: "pause" }, { type: "resume" },
+      { type: "track-ended" }, { type: "write-failed", reason: "x" }, { type: "stop" }, { type: "finalized" }, { type: "finalize-failed", reason: "x" }, { type: "unload" },
+    ];
+    type Row = [SessionState, string[]];
+    // Nur die Paare, die etwas bewirken; jedes andere Paar lässt das Modell (dieselbe Referenz) und die Effekte leer.
+    const table: Partial<Record<SessionState, Partial<Record<SessionInput["type"], Row>>>> = {
+      idle: { start: ["starting", ["open-recorder"]] },
+      starting: {
+        started: ["recording", ["journal-event", "journal-event"]], "start-failed": ["failed", ["show-error"]], stop: ["idle", []], unload: ["idle", []],
+      },
+      recording: {
+        pause: ["paused", ["pause-recorder", "journal-event"]], "track-ended": ["interrupted", ["journal-event"]],
+        "write-failed": ["failed", ["close-recorder", "show-error", "finalize"]], stop: ["finalizing", ["close-recorder", "journal-event", "finalize"]],
+        unload: ["idle", ["close-recorder", "journal-event"]],
+      },
+      paused: {
+        resume: ["recording", ["resume-recorder", "journal-event"]], "track-ended": ["interrupted", ["journal-event"]],
+        "write-failed": ["failed", ["close-recorder", "show-error", "finalize"]], stop: ["finalizing", ["close-recorder", "journal-event", "finalize"]],
+        unload: ["idle", ["close-recorder", "journal-event"]],
+      },
+      interrupted: {
+        resume: ["starting", ["open-recorder"]], "write-failed": ["failed", ["show-error", "finalize"]],
+        stop: ["finalizing", ["journal-event", "finalize"]], unload: ["idle", ["journal-event"]],
+      },
+      finalizing: { finalized: ["done", []], "finalize-failed": ["failed", ["show-error"]] },
+      done: { start: ["starting", ["open-recorder"]] },
+      failed: { start: ["starting", ["open-recorder"]] },
+    };
+    for (const state of STATES) {
+      for (const input of INPUTS) {
+        const model = m(state);
+        const r = reduceSession(model, input);
+        const label = `${state} × ${input.type}`;
+        // Ein verirrtes `started` (kein Start läuft) schließt das übrig gebliebene Handle, ändert sonst nichts.
+        const expected: Row | undefined = table[state]?.[input.type] ?? (input.type === "started" && state !== "starting" ? [state, ["close-recorder"]] : undefined);
+        if (expected === undefined) {
+          expect(r.model, label).toBe(model);
+          expect(r.effects, label).toEqual([]);
+        } else {
+          expect(r.model.state, label).toBe(expected[0]);
+          expect(r.effects.map((e) => e.type), label).toEqual(expected[1]);
+        }
+      }
+    }
   });
 });
 

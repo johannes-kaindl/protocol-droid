@@ -1,26 +1,20 @@
 import { setIcon } from "obsidian";
 import type { HubPanel } from "../vendor/kit-obsidian/hub";
 import type { QualityKind } from "../vendor/code-kit/audio-quality";
+import { formatElapsed } from "../vendor/code-kit/elapsed";
 import type { SessionModel, SessionState } from "../core/session-machine";
 import { t, type StringKey } from "../i18n/strings";
 import type { RecordingSession, SessionView } from "./recording-session";
-
-/** `mm:ss`, ab einer Stunde `h:mm:ss`. Anzeige-Formatierer der Oberfläche (Kit-Kandidat, siehe Cockpit-Task). */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const two = (n: number): string => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
-}
 
 /** Text des Befundes `kind` (Schlüssel `hint.<kind>`). */
 export function hintKey(kind: QualityKind): StringKey {
   return `hint.${kind}`;
 }
 
-const ERROR_CODES = ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed"] as const;
+const ERROR_CODES = [
+  "permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed",
+  "announce-failed", "log-write-failed", "busy",
+] as const;
 
 /** Übersetzt `model.error` (`"<code>"` oder `"<code>: <Detail>"`, siehe SessionErrorCode) in Nutzertext; das Detail hängt in Klammern an. */
 export function errorText(error: string | null): string | null {
@@ -55,6 +49,17 @@ export function statusLook(state: SessionState, hasFindings: boolean): StatusLoo
   }
 }
 
+/** Der Link „Notiz öffnen“ erscheint, sobald die Aufnahme gespeichert ist (M8). */
+export function savedNotePath(v: SessionView): string | null {
+  return v.model.state === "done" ? v.notePath : null;
+}
+
+/** Starten aus dem Panel: die Felder werden zum Entwurf, und der Entwurf startet, genau wie der Befehl „starten oder stoppen“ (Plan 1b, B3). Zuletzt Getipptes gilt. */
+export function startFromInputs(session: Pick<RecordingSession, "setDraft" | "startFromDraft">, title: string, announced: boolean): Promise<void> {
+  session.setDraft({ title, announced });
+  return session.startFromDraft();
+}
+
 export const isActive = (m: SessionModel): boolean =>
   m.state === "starting" || m.state === "recording" || m.state === "paused" || m.state === "interrupted" || m.state === "finalizing";
 
@@ -76,13 +81,16 @@ export class RecordingPanel implements HubPanel<"recording"> {
   private levelText!: HTMLElement;
   private hintsEl!: HTMLElement;
   private errorEl!: HTMLElement;
+  private noteLink!: HTMLAnchorElement;
+  private shownNote: string | null = null;
   private primary!: HTMLButtonElement;
   private secondary!: HTMLButtonElement;
   private shownIcon = "";
   private shownHints = "";
   private last: SessionView | null = null;
 
-  constructor(private readonly session: RecordingSession) {}
+  /** `openNote` öffnet die Notiz zum Pfad (die Ansicht liefert es; das Panel kennt `obsidian` nur für Icons). */
+  constructor(private readonly session: RecordingSession, private readonly openNote: (path: string) => void = () => undefined) {}
 
   mount(container: HTMLElement): void {
     const root = container.createDiv({ cls: "pd-panel" });
@@ -121,6 +129,12 @@ export class RecordingPanel implements HubPanel<"recording"> {
     this.secondary = actions.createEl("button", { cls: "pd-secondary" });
     this.secondary.addEventListener("click", () => { this.onSecondary(); });
 
+    this.noteLink = root.createEl("a", { cls: "pd-note-link pd-hidden", text: t("recording.openNote"), attr: { href: "#", role: "button" } });
+    this.noteLink.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      if (this.shownNote !== null) this.openNote(this.shownNote);
+    });
+
     this.errorEl = root.createDiv({ cls: "pd-error", attr: { role: "alert" } });
     root.createEl("h4", { cls: "pd-hints-heading", text: t("recording.hintsHeading") });
     this.hintsEl = root.createEl("ul", { cls: "pd-hints" });
@@ -137,7 +151,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
     const m = this.last?.model;
     if (m === undefined) return;
     if (m.state === "idle" || m.state === "done" || m.state === "failed") {
-      void this.session.start(this.titleInput.value.trim(), this.announcedInput.checked);
+      void startFromInputs(this.session, this.titleInput.value, this.announcedInput.checked);
     } else if (m.state === "recording" || m.state === "paused" || m.state === "interrupted") {
       void this.session.stop();
     }
@@ -157,6 +171,12 @@ export class RecordingPanel implements HubPanel<"recording"> {
     const findings = v.quality?.active ?? [];
 
     this.titleInput.disabled = active;
+    if (!active) {
+      // Nach dem Speichern setzt die Sitzung den Entwurf zurück: die Felder zeigen, was als Nächstes gilt.
+      const draft = this.session.getDraft();
+      if (this.titleInput.value !== draft.title) this.titleInput.value = draft.title;
+      if (this.announcedInput.checked !== draft.announced) this.announcedInput.checked = draft.announced;
+    }
     const look = statusLook(m.state, findings.length > 0);
     this.statusEl.className = `pd-status ${look.cls}`.trim();
     if (this.shownIcon !== look.icon) {
@@ -183,7 +203,13 @@ export class RecordingPanel implements HubPanel<"recording"> {
     this.secondary.toggleClass("pd-hidden", !secondaryShown);
     this.secondary.setText(m.state === "recording" ? t("recording.pause") : m.state === "interrupted" ? t("recording.continue") : t("recording.resume"));
 
-    const err = errorText(m.error);
+    const note = savedNotePath(v);
+    if (note !== this.shownNote) {
+      this.shownNote = note;
+      this.noteLink.toggleClass("pd-hidden", note === null);
+    }
+
+    const err = errorText(m.error ?? v.warning);
     this.errorEl.setText(err ?? "");
     this.errorEl.toggleClass("pd-hidden", err === null);
 

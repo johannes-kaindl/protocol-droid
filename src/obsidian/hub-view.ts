@@ -19,7 +19,7 @@ export class ProtocolDroidView extends ItemView {
   getIcon(): string { return "mic"; }
 
   onOpen(): Promise<void> {
-    this.hub = buildHubInto(this.contentEl, [new RecordingPanel(this.session)], "recording", { rootClasses: ["pd-hub"] });
+    this.hub = buildHubInto(this.contentEl, [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); })], "recording", { rootClasses: ["pd-hub"] });
     return Promise.resolve();
   }
 

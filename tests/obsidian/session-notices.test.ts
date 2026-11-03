@@ -6,8 +6,8 @@ import type { SessionView } from "../../src/obsidian/recording-session";
 function fakeSession(): { subscribe(fn: (v: SessionView) => void): () => void; push(m: Partial<SessionModel>): void } {
   let fn: ((v: SessionView) => void) | null = null;
   return {
-    subscribe(f) { fn = f; f({ model: initialSession(), quality: null, folder: null }); return () => { fn = null; }; },
-    push(m) { fn?.({ model: { ...initialSession(), ...m }, quality: null, folder: null }); },
+    subscribe(f) { fn = f; f({ model: initialSession(), quality: null, folder: null, notePath: null, warning: null }); return () => { fn = null; }; },
+    push(m) { fn?.({ model: { ...initialSession(), ...m }, quality: null, folder: null, notePath: null, warning: null }); },
   };
 }
 

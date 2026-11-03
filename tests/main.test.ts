@@ -43,27 +43,6 @@ describe("ProtocolDroidPlugin", () => {
     expect(getLang()).toBe("en");
   });
 
-  describe("Aufnahmeformat (Plan 1b, B1)", () => {
-    const negotiated = async (supported: string[]): Promise<string | null> => {
-      class Rec { static isTypeSupported(t: string): boolean { return supported.includes(t); } }
-      vi.stubGlobal("window", { MediaRecorder: Rec, setInterval, clearInterval, addEventListener: () => undefined });
-      const plugin = await loaded();
-      const ctor = (plugin as unknown as { deps: { recorderDeps: { MediaRecorderCtor: typeof MediaRecorder } } }).deps.recorderDeps.MediaRecorderCtor;
-      const { negotiateMime } = await import("../src/vendor/code-kit/recorder");
-      return negotiateMime((t) => ctor.isTypeSupported(t));
-    };
-
-    it("nimmt audio/mp4, wenn es und WebM gehen (iPhone 18.4+, Chromium neu)", async () => {
-      expect(await negotiated(["audio/webm;codecs=opus", "audio/webm", "audio/mp4"])).toBe("audio/mp4");
-    });
-    it("fällt auf WebM zurück, wenn audio/mp4 fehlt", async () => {
-      expect(await negotiated(["audio/webm;codecs=opus", "audio/webm"])).toBe("audio/webm;codecs=opus");
-    });
-    it("ohne jedes Format bleibt es bei null", async () => {
-      expect(await negotiated([])).toBeNull();
-    });
-  });
-
   it("onunload wirft nicht", async () => {
     expect((await loaded()).onunload()).toBeUndefined();
   });
@@ -84,6 +63,17 @@ describe("ProtocolDroidPlugin", () => {
     adapter.list = vi.fn(async () => ({ files: [], folders: ["Protocol Droid/Alt"] }));
     const plugin = await loaded(app);
     await vi.waitFor(() => expect(plugin.unfinished).toEqual(["Protocol Droid/Alt"]));
+  });
+
+  it("onload findet unfertige Aufnahmen auch in einem früheren Ordner (M9: Ordnerwechsel)", async () => {
+    const app = appWithAdapter();
+    const adapter = app.vault.adapter;
+    adapter.exists.mockImplementation(async (p: string) => p === "Alt" || p === "Alt/Sitzung/.recording-parts" || p === "Neu");
+    adapter.list = vi.fn(async (dir: string) => (dir === "Alt" ? { files: [], folders: ["Alt/Sitzung"] } : { files: [], folders: [] }));
+    const plugin = new ProtocolDroidPlugin(app as never, { id: "protocol-droid" } as never);
+    await plugin.saveData({ rootFolder: "Neu", knownRoots: ["Alt"] });
+    await plugin.onload();
+    await vi.waitFor(() => expect(plugin.unfinished).toEqual(["Alt/Sitzung"]));
   });
 
   it("registriert die Befehle, genau eine Ansicht, und `recover` nur bei unfertiger Aufnahme", async () => {

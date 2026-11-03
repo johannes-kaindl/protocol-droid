@@ -1,11 +1,15 @@
 import { TFile, normalizePath, type App } from "obsidian";
 import { patchFrontmatter, type FmLiteral } from "../vendor/kit/frontmatter-patch";
 import type { FmValue } from "../vendor/kit/frontmatter";
+import type { NoteRef } from "./recording-session";
 
 /** Ein Wert für `patchFrontmatter`: `null` und Wahrheitswerte als fertige Skalare, Text, Zahl und Textliste unverändert. */
 function toPatchValue(key: string, v: unknown): FmValue | FmLiteral {
   if (v === null) return { literal: "null" };
   if (typeof v === "boolean") return { literal: String(v) };
+  // Eine Uhrzeit („14:30“) ist Text. Der Kit-Serializer schreibt sie unquotet, und ein YAML-1.1-Leser läse daraus eine Sexagesimalzahl (870);
+  // das Anlegen über `processFrontMatter` quotet, was der Leser sonst falsch läse. Beide Schreibwege sollen denselben Text liefern.
+  if (typeof v === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) return { literal: `"${v}"` };
   if (typeof v === "string" || typeof v === "number") return v;
   if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v;
   throw new Error(`frontmatter: unsupported value for "${key}"`);
@@ -21,7 +25,8 @@ export function toPatchSet(patch: Record<string, unknown>): Record<string, FmVal
  *  (`processFrontMatter` kennt auch leere Tabellen wie `speakers: {}`, die der Kit-Serializer nicht schreibt). Ändern: `Vault.process`
  *  mit dem Kit-`patchFrontmatter` (Listen als YAML-Blocklisten, der Rest der Notiz bleibt byte-gleich). */
 export function vaultNotes(app: App): {
-  createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<void>;
+  createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
+  removeNote(note: NoteRef): Promise<void>;
   updateFrontmatter(path: string, patch: Record<string, unknown>): Promise<void>;
 } {
   return {
@@ -31,6 +36,12 @@ export function vaultNotes(app: App): {
       await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
         Object.assign(fm, frontmatter);
       });
+      // Der Verweis hängt an der Datei: `file.path` folgt einer Umbenennung durch den Nutzer.
+      return { path: () => file.path };
+    },
+    async removeNote(note) {
+      const file = app.vault.getAbstractFileByPath(normalizePath(note.path()));
+      if (file instanceof TFile) await app.fileManager.trashFile(file);
     },
     async updateFrontmatter(path, patch) {
       const file = app.vault.getAbstractFileByPath(normalizePath(path));

@@ -6,7 +6,7 @@ const start = new Date(2026, 10, 2, 14, 30);
 
 describe("meetingBaseName", () => {
   it("meetingBaseName formatiert datum, uhrzeit und bereinigt den titel", () => {
-    expect(meetingBaseName(start, "Sitzung: OV/Vorstand")).toBe("2026-11-02 1430 Sitzung_ OV_Vorstand");
+    expect(meetingBaseName(start, "Sitzung: OV/Vorstand")).toBe("2026-11-02 1430 Sitzung OV Vorstand");
   });
 
   it("leerer titel ergibt Besprechung", () => {
@@ -15,9 +15,15 @@ describe("meetingBaseName", () => {
   });
 
   it("ersetzt störende zeichen wie das kit und zieht leerraum zusammen", () => {
-    expect(meetingBaseName(start, ' a\\b/c:d*e?f"g<h>i|j#k^l[m]n ')).toBe("2026-11-02 1430 a_b_c_d_e_f_g_h_i_j_k_l_m_n");
+    expect(meetingBaseName(start, ' a\\b/c:d*e?f"g<h>i|j#k^l[m]n ')).toBe("2026-11-02 1430 a b c d e f g h i j k l m n");
     expect(meetingBaseName(start, "Zeile\neins\tzwei")).toBe("2026-11-02 1430 Zeile eins zwei");
     expect(meetingBaseName(start, "a     b")).toBe("2026-11-02 1430 a b");
+  });
+
+  it("titel nur aus sonderzeichen ergibt Besprechung", () => {
+    expect(meetingBaseName(start, "///")).toBe("2026-11-02 1430 Besprechung");
+    expect(meetingBaseName(start, ' : * ? "" ')).toBe("2026-11-02 1430 Besprechung");
+    expect(meetingBaseName(start, "\t\n")).toBe("2026-11-02 1430 Besprechung");
   });
 
   it("füllt einstellige datumsteile mit nullen", () => {

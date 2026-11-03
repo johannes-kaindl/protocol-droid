@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { QualityKind } from "../../src/vendor/code-kit/audio-quality";
 import { setLang } from "../../src/vendor/code-kit/i18n";
 import { STRINGS, t } from "../../src/i18n/strings";
-import { errorText, formatElapsed, hintKey, levelFraction, statusLook } from "../../src/obsidian/recording-panel";
+import { formatElapsed } from "../../src/vendor/code-kit/elapsed";
+import { errorText, hintKey, levelFraction, statusLook } from "../../src/obsidian/recording-panel";
 import type { SessionState } from "../../src/core/session-machine";
 
 const KINDS: QualityKind[] = ["silent", "too-quiet", "noisy", "clipping", "no-speech"];
@@ -32,7 +33,7 @@ describe("recording-panel Formatierer", () => {
   });
 
   it("errorText übersetzt jeden Fehlercode, hängt das Detail an und fällt bei Unbekanntem zurück", () => {
-    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed"]) {
+    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed", "announce-failed", "log-write-failed", "busy"]) {
       expect(errorText(code), code).toBe(t(`error.${code}` as never));
     }
     expect(errorText("write-failed: disk full")).toBe(`${t("error.write-failed")} (disk full)`);

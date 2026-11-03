@@ -1,12 +1,9 @@
 import {
-  findUnfinished,
   JOURNAL_DIR,
   openJournal,
-  recoverJournal,
   type BinaryStore,
   type FinalizedSegment,
   type Journal,
-  type JournalManifest,
 } from "../vendor/code-kit/chunk-journal";
 import {
   createQualityState,
@@ -17,18 +14,20 @@ import {
   type QualityState,
 } from "../vendor/code-kit/audio-quality";
 import {
-  extensionForMime,
-  sniffMime,
+  DEFAULT_MIME_PREFERENCE,
   startRecorder,
   type RecorderDeps,
   type RecorderEndReason,
   type RecorderHandle,
   type RecorderStartError,
 } from "../vendor/code-kit/recorder";
-import { localTime } from "../vendor/code-kit/local-stamp";
 import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 import { meetingBaseName, meetingBody, meetingFrontmatter } from "../core/meeting";
 import { initialSession, reduceSession, tick, type SessionEffect, type SessionInput, type SessionModel } from "../core/session-machine";
+import { buildRecordingLog } from "../core/recording-log";
+import { audioFileName, canon, extFor, logEvents, message, mimeForFile, writeRecordingLog } from "./recovery";
+
+export { recoverAll } from "./recovery";
 
 /** Aufnahme-Sitzung: verdrahtet den reinen Automaten (`core/session-machine`) mit Rekorder, Journal, Notiz und Wake Lock.
  *  Importiert `obsidian` nicht; alles Äußere kommt über `RecordingSessionDeps` (testbar mit Fakes).
@@ -43,22 +42,41 @@ export type SessionErrorCode =
   | "write-failed"
   | "no-audio"
   | "finalize-failed"
-  | "note-update-failed";
+  | "note-update-failed"
+  | "announce-failed"
+  | "log-write-failed"
+  | "busy";
 
 export const TIMESLICE_MS = 5000;
 export const FRAME_MS = 100;
+/** `audio/mp4` (→ `.m4a`) vor WebM: Obsidian ordnet `.webm` den Videos zu, und Obsidian Sync überträgt Videos nur, wenn sie eingeschaltet sind. Die Aufnahme vom iPhone
+ *  kam deshalb ohne Audiodatei am Mac an (Plan 1b, B1). Geht `audio/mp4` nicht, gilt der Rest der Vorgabe des Rekorder-Bausteins. */
+export const RECORDER_MIME_PREFERENCE: readonly string[] = ["audio/mp4", ...DEFAULT_MIME_PREFERENCE];
+/** 48 kbit/s: Sprache, rund 22 MB je Stunde (Spec §3). */
+export const RECORDER_BITS_PER_SECOND = 48000;
 
 export interface SessionView {
   model: SessionModel;
   quality: QualitySnapshot | null;
   folder: string | null;
+  /** Pfad der Notiz zur Aufnahme, solange sie bekannt ist (folgt einer Umbenennung); das Panel verlinkt sie nach dem Speichern. */
+  notePath: string | null;
+  /** Meldung, die nicht den Aufnahmezustand ändert (Ankündigung nicht gespeichert, Start gesperrt, Protokoll nicht geschrieben): Code wie `SessionErrorCode`. */
+  warning: string | null;
 }
+
+/** Verweis auf die Notiz: `path()` liefert immer den aktuellen Pfad, auch nach einer Umbenennung (hinter der Datei, nicht hinter dem Pfad). */
+export interface NoteRef { path(): string }
 
 export interface RecordingSessionDeps {
   store: BinaryStore;
   recorderDeps: RecorderDeps;
   now(): Date;
-  createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<void>;
+  createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
+  /** Räumt eine leere, nie benutzte Notiz weg (Entladen während des Anlegens). Fehlt es, bleibt sie liegen. */
+  removeNote?(note: NoteRef): Promise<void>;
+  /** Merkt den Wurzelordner einer Aufnahme (M9): eine offene Aufnahme bleibt nach einem Ordnerwechsel in den Einstellungen auffindbar. */
+  rememberRoot?(root: string): void | Promise<void>;
   /** Kit `frontmatter-patch`: setzt die genannten Schlüssel, der Rest der Notiz bleibt byte-gleich. */
   updateFrontmatter(path: string, patch: Record<string, unknown>): Promise<void>;
   /** `null`, wenn nicht verfügbar. */
@@ -71,22 +89,8 @@ export interface SessionSettings {
   keepScreenOn: boolean;
 }
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-/** Ordnerpfad in der Form, die Obsidians Adapter zurückgibt (ohne Rand-Schrägstriche, NFC); für Vergleiche, nie für Namen auf der Platte. */
-const canon = (path: string): string => normalizeVaultDir(path).normalize("NFC");
-
 function startErrorText(r: RecorderStartError): string {
   return r.kind === "failed" ? `start-failed: ${r.message}` : `${r.kind}: ${r.message}`;
-}
-
-/** Segment 1 `aufnahme.<ext>`, ab 2 `aufnahme-<n>.<ext>` (Spec §3: Dateinamen nie überschreiben). */
-function audioFileName(segment: number, ext: string): string {
-  return segment <= 1 ? `aufnahme.${ext}` : `aufnahme-${segment}.${ext}`;
-}
-
-function extFor(mime: string): string | null {
-  return mime === "application/octet-stream" ? null : extensionForMime(mime);
 }
 
 async function ensureDir(store: BinaryStore, dir: string): Promise<void> {
@@ -121,7 +125,8 @@ export class RecordingSession {
   private journal: Journal | null = null;
   private cycle: Cycle | null = null;
   private folder: string | null = null;
-  private notePath: string | null = null;
+  private note: NoteRef | null = null;
+  private warning: string | null = null;
   private title = "";
   private announced = false;
   private startedAt: Date = new Date(0);
@@ -145,15 +150,20 @@ export class RecordingSession {
   /** Meldet sofort den aktuellen Stand und danach jede Änderung. */
   subscribe(fn: (v: SessionView) => void): () => void {
     this.listeners.add(fn);
-    fn(this.view());
+    try { fn(this.view()); } catch (e) { console.error("protocol-droid: a session subscriber failed", e); }
     return () => { this.listeners.delete(fn); };
   }
 
   async start(title: string, announced: boolean): Promise<void> {
     const step = reduceSession(this.model, { type: "start" });
-    if (step.model === this.model) return; // Doppelstart (Review Focus 5)
+    if (step.model === this.model) {
+      // Doppelstart (Review Focus 5); nur während des Zusammensetzens sagt die Sitzung, warum nichts passiert.
+      if (this.model.state === "finalizing") this.setWarning("busy");
+      return;
+    }
     // Nach einem Fehler oder Ende läuft u. U. noch das Zusammensetzen der vorigen Aufnahme; ein neuer Start würde dessen Felder überschreiben.
-    if (this.pending > 0 && (this.model.state === "failed" || this.model.state === "done")) return;
+    if (this.pending > 0 && (this.model.state === "failed" || this.model.state === "done")) { this.setWarning("busy"); return; }
+    this.warning = null;
     this.epoch++;
     this.chunkError = null;
     this.title = title;
@@ -163,7 +173,7 @@ export class RecordingSession {
     this.qualityState = createQualityState();
     this.snapshot = null;
     this.folder = null;
-    this.notePath = null;
+    this.note = null;
     this.journal = null;
     this.model = step.model;
     this.publish();
@@ -215,9 +225,20 @@ export class RecordingSession {
     this.journal = null;
   }
 
+  /** Ändert die Ankündigung der laufenden Aufnahme in der Notiz. Scheitert das Schreiben, erscheint es als Meldung (`warning`), nicht als verlorenes Versprechen (M11). */
   async setAnnounced(v: boolean): Promise<void> {
     this.announced = v;
-    if (this.notePath !== null) await this.deps.updateFrontmatter(this.notePath, { recording_announced: v });
+    if (this.note === null) return;
+    try {
+      await this.deps.updateFrontmatter(this.note.path(), { recording_announced: v });
+    } catch (e) {
+      this.setWarning(`announce-failed: ${message(e)}`);
+    }
+  }
+
+  private setWarning(w: string | null): void {
+    this.warning = w;
+    this.publish();
   }
 
   /** Rückkehr in den Vordergrund: nur den Wake Lock neu anfordern. Das Mikrofon öffnet erst ein Klick auf Fortsetzen (Nutzergeste für iOS). */
@@ -274,12 +295,15 @@ export class RecordingSession {
   // — Eingaben und Effekte —
 
   private view(): SessionView {
-    return { model: this.model, quality: this.snapshot, folder: this.folder };
+    return { model: this.model, quality: this.snapshot, folder: this.folder, notePath: this.note?.path() ?? null, warning: this.warning };
   }
 
+  /** Ein Abonnent, der wirft, darf weder die anderen noch den Ablauf der Sitzung (finalizing!) anhalten; der Fehler bleibt in der Konsole sichtbar (M10). */
   private publish(): void {
     const v = this.view();
-    for (const fn of [...this.listeners]) fn(v);
+    for (const fn of [...this.listeners]) {
+      try { fn(v); } catch (e) { console.error("protocol-droid: a session subscriber failed", e); }
+    }
   }
 
   private dispatch(input: SessionInput): Promise<void> {
@@ -355,6 +379,8 @@ export class RecordingSession {
         deviceId: s.deviceId,
         timesliceMs: TIMESLICE_MS,
         frameMs: FRAME_MS,
+        mimePreference: RECORDER_MIME_PREFERENCE,
+        audioBitsPerSecond: RECORDER_BITS_PER_SECOND,
         onChunk: (data) => this.onChunk(cycle, data),
         onFrame: (samples, dtMs) => this.onFrame(samples, dtMs),
         onEnded: (reason, detail) => this.onEnded(cycle, reason, detail),
@@ -372,10 +398,15 @@ export class RecordingSession {
         await this.createMeeting();
       } catch (e) {
         await this.discard(cycle, r);
+        await this.abandonMeeting();
         if (this.model.state === "starting") await this.dispatchInline({ type: "start-failed", reason: `start-failed: ${message(e)}` });
         return;
       }
-      if (!current()) return this.discard(cycle, r);
+      if (!current()) {
+        // Entladen oder Stopp, während Ordner, Notiz und Journal entstanden: nichts davon wurde je benutzt.
+        await this.discard(cycle, r);
+        return this.abandonMeeting();
+      }
     }
     this.handle = r;
     this.watchTracks(opened.stream);
@@ -395,7 +426,8 @@ export class RecordingSession {
     try { await h.stop(); } catch { /* best effort */ }
   }
 
-  /** Ordner, Notiz und Journal erst anlegen, wenn das Mikrofon wirklich läuft (Review Focus 1). Nie in einen bestehenden Ordner schreiben. */
+  /** Ordner, Notiz und Journal erst anlegen, wenn das Mikrofon wirklich läuft (Review Focus 1). Nie in einen bestehenden Ordner schreiben.
+   *  Jeder Schritt trägt sein Ergebnis sofort ein, damit `abandonMeeting` auch einen halb fertigen Anfang aufräumt. */
   private async createMeeting(): Promise<void> {
     const { store } = this.deps;
     const root = normalizeVaultDir(this.settings().rootFolder);
@@ -406,15 +438,37 @@ export class RecordingSession {
     while (await store.exists(joinVaultPath(root, name))) name = `${base}-${++n}`;
     const folder = joinVaultPath(root, name);
     await store.mkdir(folder);
-    const notePath = joinVaultPath(folder, `${name}.md`);
-    await this.deps.createNote(
-      notePath,
+    this.folder = folder;
+    this.note = await this.deps.createNote(
+      joinVaultPath(folder, `${name}.md`),
       meetingFrontmatter({ start: this.startedAt, title: this.title, announced: this.announced, audio: [] }),
       meetingBody(),
     );
+    try { await this.deps.rememberRoot?.(root); } catch (e) { console.error("protocol-droid: remembering the recording folder failed", e); }
     this.journal = await openJournal(store, folder, () => this.deps.now());
-    this.folder = folder;
-    this.notePath = notePath;
+  }
+
+  /** Räumt Ordner, Notiz und Journal einer Aufnahme weg, die nie Audio bekommen hat (Entladen oder Fehler während des Anlegens).
+   *  Alles Best-Effort und nur, was leer ist: ein Journal mit Teilen, ein Ordner mit fremden Dateien bleibt unberührt. */
+  private async abandonMeeting(): Promise<void> {
+    const { store } = this.deps;
+    const folder = this.folder;
+    const note = this.note;
+    const journal = this.journal;
+    this.journal = null;
+    this.folder = null;
+    this.note = null;
+    if (folder === null) return;
+    try {
+      if (journal !== null && journal.manifest.segments.some((seg) => seg.parts.length > 0)) { this.journal = journal; this.folder = folder; this.note = note; return; }
+      const jdir = joinVaultPath(folder, JOURNAL_DIR);
+      if (await store.exists(jdir)) await store.rmdir(jdir, true);
+      if (note !== null && this.deps.removeNote !== undefined) await this.deps.removeNote(note);
+      const left = await store.list(folder);
+      if (left.files.length === 0 && left.folders.length === 0) await store.rmdir(folder, false);
+    } catch (e) {
+      console.error("protocol-droid: cleaning up an unused recording folder failed", e);
+    }
   }
 
   private async onChunk(cycle: Cycle, data: ArrayBuffer): Promise<void> {
@@ -467,12 +521,39 @@ export class RecordingSession {
     }
   }
 
+  /** `aufnahme.json` aus dem Journal schreiben, solange es noch da ist (danach liefert nur noch die Wiederherstellung Ereignisse). Ein vorhandenes bleibt unverändert.
+   *  Das Protokoll ist Zugabe: scheitert das Schreiben, wird trotzdem zusammengesetzt, und die Meldung sagt es. */
+  private async writeLog(j: Journal): Promise<void> {
+    const segments = j.manifest.segments
+      .filter((seg) => seg.parts.length > 0)
+      .map((seg) => {
+        const file = audioFileName(seg.index, extFor(seg.mimeType) ?? "webm");
+        return {
+          file,
+          mime: seg.mimeType !== "application/octet-stream" ? seg.mimeType : mimeForFile(file),
+          bytes: seg.parts.reduce((sum, part) => sum + part.bytes, 0),
+        };
+      });
+    if (segments.length === 0 || this.folder === null) return;
+    try {
+      await writeRecordingLog(this.deps.store, this.folder, buildRecordingLog({
+        startedAt: this.startedAt.toISOString(),
+        source: "recording",
+        segments,
+        events: logEvents(j.manifest),
+      }));
+    } catch (e) {
+      this.warning = `log-write-failed: ${message(e)}`;
+    }
+  }
+
   private async finalize(): Promise<void> {
     const j = this.journal;
     try {
       if (j === null) return await this.finalFail("no-audio");
       let segments: FinalizedSegment[];
       try {
+        await this.writeLog(j);
         segments = await j.finalize((segment, mime) => audioFileName(segment, extFor(mime) ?? "webm"));
       } catch (e) {
         this.journal = null; // die Sitzung hält den Ordner nicht mehr; die Teile bleiben und `recover` darf ihn anfassen
@@ -480,23 +561,29 @@ export class RecordingSession {
       }
       this.journal = null;
       if (segments.length === 0) return await this.finalFail("no-audio");
-      if (this.notePath !== null) {
+      const note = this.note;
+      if (note !== null) {
         const end = this.stoppedAt ?? this.deps.now();
         const fm = meetingFrontmatter({ start: this.startedAt, title: this.title, announced: this.announced, audio: segments.map((s) => s.path), end });
         try {
-          await this.deps.updateFrontmatter(this.notePath, { audio: fm["audio"], end: fm["end"], duration_min: fm["duration_min"] });
+          // Der Pfad der Notiz wird jetzt gelesen, nicht beim Anlegen: eine Umbenennung während der Aufnahme bricht das Ergänzen nicht.
+          await this.deps.updateFrontmatter(note.path(), { audio: fm["audio"], end: fm["end"], duration_min: fm["duration_min"] });
         } catch (e) {
-          // Das Audio ist gespeichert; nur die Notiz ließ sich nicht ergänzen (z. B. umbenannt). Die Meldung nennt, wo die Datei liegt.
+          // Das Audio ist gespeichert; nur die Notiz ließ sich nicht ergänzen (z. B. gelöscht). Die Meldung nennt, wo die Datei liegt.
           return await this.finalFail(`note-update-failed: ${segments.map((x) => x.path).join(", ")} (${message(e)})`);
         }
       }
       // Ein Chunk des Nachlaufs konnte nicht geschrieben werden: die Datei existiert, aber das Ende fehlt. Nie „gespeichert“ melden.
       if (this.chunkError !== null) return await this.finalFail(this.chunkError);
       await this.dispatchInline({ type: "finalized" });
+      // Die Aufnahme ist gespeichert: Titel und Ankündigung gehören zu ihr, nicht zur nächsten (Plan 1b).
+      this.draft = { title: "", announced: false };
     } finally {
       this.unwatchTracks();
       await this.releaseLock();
-      if (this.model.state === "done") { this.snapshot = null; this.publish(); }
+      if (this.warning === "busy") this.warning = null;
+      if (this.model.state === "done") this.snapshot = null;
+      this.publish();
     }
   }
 
@@ -525,87 +612,4 @@ export class RecordingSession {
     this.lock = null;
     if (l !== null) { try { await l.release(); } catch { /* best effort */ } }
   }
-}
-
-/** Das Manifest lesen, bevor die Wiederherstellung das Journal löscht. Der Dateiname gehört dem Kit-Journal (`manifest.json`); fehlt oder bricht es, ist das Ergebnis `null`. */
-async function readManifest(store: BinaryStore, folder: string): Promise<JournalManifest | null> {
-  try {
-    return JSON.parse(new TextDecoder().decode(await store.readBinary(`${folder}/${JOURNAL_DIR}/manifest.json`))) as JournalManifest;
-  } catch {
-    return null;
-  }
-}
-
-/** Container je Segment aus dem ersten Teil erkennen. Koppelt an das Teilnamensschema des Kits (`<segment>-<seq>.part`), das `recoverAll`-Test festhält. */
-async function sniffExtensions(store: BinaryStore, folder: string): Promise<Map<number, string>> {
-  const firstPart = new Map<number, { seq: number; path: string }>();
-  try {
-    for (const path of (await store.list(`${folder}/${JOURNAL_DIR}`)).files) {
-      const m = /^(\d+)-(\d+)\.part$/.exec(baseName(path));
-      if (m === null) continue;
-      const segment = Number(m[1]);
-      const seq = Number(m[2]);
-      const cur = firstPart.get(segment);
-      if (cur === undefined || seq < cur.seq) firstPart.set(segment, { seq, path });
-    }
-  } catch {
-    return new Map();
-  }
-  const out = new Map<number, string>();
-  for (const [segment, { path }] of firstPart) {
-    try {
-      const head = new Uint8Array((await store.readBinary(path)).slice(0, 16));
-      const mime = sniffMime(head);
-      const ext = mime === null ? null : extensionForMime(mime);
-      if (ext !== null) out.set(segment, ext);
-    } catch { /* unlesbar: Rückfall webm */ }
-  }
-  return out;
-}
-
-/** Stellt jede unfertige Aufnahme unter `rootFolder` wieder her und trägt `audio` (und `end`, wenn das Journal ein stop-Ereignis hat) in die Notiz ein.
- *  Ein kaputter Ordner blockiert die anderen nicht: sein Eintrag trägt `error` (Fehlercode, siehe `SessionErrorCode`). */
-export async function recoverAll(
-  deps: RecordingSessionDeps,
-  rootFolder: string,
-  /** Ordner, die nicht angefasst werden (die laufende Aufnahme: `RecordingSession.activeFolder()`). */
-  skip: readonly (string | null)[] = [],
-): Promise<{ folder: string; files: string[]; error?: string }[]> {
-  const out: { folder: string; files: string[]; error?: string }[] = [];
-  for (const folder of (await findUnfinished(deps.store, rootFolder)).filter((f) => !skip.some((x) => x !== null && canon(x) === canon(f)))) {
-    const manifest = await readManifest(deps.store, folder);
-    const sniffed = await sniffExtensions(deps.store, folder);
-    let segments: FinalizedSegment[];
-    try {
-      segments = await recoverJournal(
-        deps.store,
-        folder,
-        (segment, mime) => audioFileName(segment, extFor(mime) ?? sniffed.get(segment) ?? "webm"),
-        () => deps.now(),
-      );
-    } catch (e) {
-      out.push({ folder, files: [], error: `finalize-failed: ${message(e)}` });
-      continue;
-    }
-    const files = segments.map((s) => s.path);
-    if (files.length === 0) {
-      out.push({ folder, files, error: "no-audio" });
-      continue;
-    }
-    const entry: { folder: string; files: string[]; error?: string } = { folder, files };
-    const notePath = joinVaultPath(folder, `${baseName(folder)}.md`);
-    try {
-      if (await deps.store.exists(notePath)) {
-        const stop = [...(manifest?.events ?? [])].reverse().find((ev) => ev.kind === "stop");
-        const start = manifest?.startedAt !== undefined ? new Date(manifest.startedAt) : deps.now();
-        const end = stop !== undefined ? new Date(stop.at) : undefined;
-        const fm = meetingFrontmatter({ start, title: "", announced: false, audio: files, end });
-        await deps.updateFrontmatter(notePath, end === undefined ? { audio: fm["audio"] } : { audio: fm["audio"], end: localTime(end), duration_min: fm["duration_min"] });
-      }
-    } catch (e) {
-      entry.error = `finalize-failed: ${message(e)}`;
-    }
-    out.push(entry);
-  }
-  return out;
 }

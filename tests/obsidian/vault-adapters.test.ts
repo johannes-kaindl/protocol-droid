@@ -30,10 +30,17 @@ describe("VaultBinaryStore", () => {
 
 describe("vaultNotes", () => {
   it("toPatchSet: null und boolean als Literal, Listen und Zahlen unverändert, Objekte verweigert", () => {
-    expect(toPatchSet({ a: null, b: true, c: 25, d: "14:55", e: ["x"] })).toEqual({
-      a: { literal: "null" }, b: { literal: "true" }, c: 25, d: "14:55", e: ["x"],
+    expect(toPatchSet({ a: null, b: true, c: 25, d: "14:55", e: ["x"], f: "Besprechung 14:55" })).toEqual({
+      a: { literal: "null" }, b: { literal: "true" }, c: 25, d: { literal: '"14:55"' }, e: ["x"], f: "Besprechung 14:55",
     });
     expect(() => toPatchSet({ s: {} })).toThrow(/unsupported/);
+  });
+
+  it("end wird bei beiden Schreibwegen als Text gelesen: Obsidians Leser (YAML 1.1) läse unquotet 14:55 als Zahl 895", () => {
+    // Gemessen 2026-11-03 an Obsidian 1.15.0 (app.js, js-yaml-Int-Typ mit Sexagesimal-Regex `[1-9][0-9_]*(?::[0-5]?[0-9])+`):
+    // das Anlegen über processFrontMatter quotet selbst, der Kit-Serializer des Änderns nicht; deshalb setzt toPatchSet die Anführungszeichen.
+    expect(toPatchSet({ end: "09:05" })).toEqual({ end: { literal: '"09:05"' } });
+    expect(toPatchSet({ end: "1:02:03" })).toEqual({ end: { literal: '"1:02:03"' } });
   });
 
   it("createNote legt den Körper an und setzt das Frontmatter über processFrontMatter", async () => {
@@ -44,9 +51,10 @@ describe("vaultNotes", () => {
       fileManager: { processFrontMatter: vi.fn(async (_f: unknown, cb: (x: Record<string, unknown>) => void) => cb(fm)) },
     };
     const data = meetingFrontmatter({ start: new Date(2026, 10, 2, 14, 30), title: "M", announced: true, audio: [] });
-    await vaultNotes(app as never).createNote("R/M/M.md", data, "body");
+    const ref = await vaultNotes(app as never).createNote("R/M/M.md", data, "body");
     expect(app.vault.create).toHaveBeenCalledWith("R/M/M.md", "body");
     expect(fm).toEqual(data);
+    expect(ref.path()).toBe(file.path);
   });
 
   it("updateFrontmatter schreibt audio als Blockliste mit Anführungszeichen und end als Uhrzeit, der Rest bleibt", async () => {
@@ -59,7 +67,7 @@ describe("vaultNotes", () => {
       },
     };
     await vaultNotes(app as never).updateFrontmatter("R/M/M.md", { audio: ["[[R/M/aufnahme.webm]]"], end: "14:55", duration_min: 25 });
-    expect(text).toBe('---\ntype: meeting\nend: 14:55\nduration_min: 25\naudio:\n  - "[[R/M/aufnahme.webm]]"\nspeakers: {}\n---\nbody\n');
+    expect(text).toBe('---\ntype: meeting\nend: "14:55"\nduration_min: 25\naudio:\n  - "[[R/M/aufnahme.webm]]"\nspeakers: {}\n---\nbody\n');
   });
 
   it("updateFrontmatter meldet eine fehlende Notiz", async () => {

@@ -1,8 +1,8 @@
 import { Notice, Platform, Plugin, getLanguage, normalizePath } from "obsidian";
 import { pickLang, setLang } from "./vendor/code-kit/i18n";
-import { findUnfinished } from "./vendor/code-kit/chunk-journal";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
-import { RecordingSession, recoverAll, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
+import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
+import { findUnfinishedIn, recoverAllIn, recoveryRoots, canon, type RecoverEntry } from "./obsidian/recovery";
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
@@ -16,7 +16,11 @@ import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
-export type ProtocolDroidSettings = SessionSettings & { assetBaseUrl?: string };
+export type ProtocolDroidSettings = SessionSettings & {
+  assetBaseUrl?: string;
+  /** Wurzelordner, in denen Aufnahmen begonnen wurden (M9): eine offene Aufnahme bleibt nach einem Ordnerwechsel auffindbar. Fehlt bei neuen Installationen. */
+  knownRoots?: string[];
+};
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = { rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true };
 
@@ -24,24 +28,11 @@ function rawLanguage(): string | null {
   try { return getLanguage(); } catch { return null; }
 }
 
-/** `audio/mp4` (→ `.m4a`) vor WebM: Obsidian ordnet `.webm` den Videos zu, und Obsidian Sync überträgt Videos nur, wenn sie eingeschaltet sind. Die Aufnahme vom iPhone
- *  kam deshalb ohne Audiodatei am Mac an (Plan 1b, B1). `startRecorder` handelt den Typ über `isTypeSupported` aus; der Rekorder-Baustein hat keine Vorzugsliste,
- *  also meldet dieser Zweig WebM und Ogg als nicht unterstützt, solange `audio/mp4` geht. Geht es nicht, bleibt die Vorgabe des Bausteins. */
-function preferMp4(Base: typeof MediaRecorder): typeof MediaRecorder {
-  const supported = (t: string): boolean => { try { return Base.isTypeSupported(t); } catch { return false; } };
-  if (!supported("audio/mp4")) return Base;
-  return class PreferMp4 extends Base {
-    static override isTypeSupported(t: string): boolean {
-      return t.split(";")[0]?.trim().toLowerCase() === "audio/mp4" && supported(t);
-    }
-  };
-}
-
 /** Die Browser-Globale, die der Rekorder braucht (im Test durch Fakes ersetzbar). */
 function browserRecorderDeps(): RecorderDeps {
   return {
     getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
-    MediaRecorderCtor: preferMp4(window.MediaRecorder),
+    MediaRecorderCtor: window.MediaRecorder,
     createAudioContext: () => new AudioContext(),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (id) => window.clearInterval(id),
@@ -81,6 +72,8 @@ export default class ProtocolDroidPlugin extends Plugin {
       recorderDeps: browserRecorderDeps(),
       now: () => new Date(),
       createNote: (path, fm, body) => notes.createNote(path, fm, body),
+      removeNote: (note) => notes.removeNote(note),
+      rememberRoot: (root) => this.rememberRoot(root),
       updateFrontmatter: (path, patch) => notes.updateFrontmatter(path, patch),
       wakeLock: async () => {
         const wl = (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
@@ -187,7 +180,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     if (this.deps === null) return [];
     try {
       const session = this.session;
-      this.unfinished = (await findUnfinished(this.deps.store, this.settings.rootFolder)).filter((f) => !(session?.isActive(f) ?? false));
+      this.unfinished = (await findUnfinishedIn(this.deps.store, this.searchRoots())).filter((f) => !(session?.isActive(f) ?? false));
     } catch (e) {
       console.error("protocol-droid: search for unfinished recordings failed", e);
       this.unfinished = [];
@@ -195,11 +188,36 @@ export default class ProtocolDroidPlugin extends Plugin {
     return this.unfinished;
   }
 
-  /** Stellt alle unfertigen Aufnahmen wieder her (Task 10: Befehl `recover`). */
-  async recover(): ReturnType<typeof recoverAll> {
+  /** Stellt alle unfertigen Aufnahmen wieder her (Befehl `recover`), auch die in gemerkten früheren Ordnern. */
+  async recover(): Promise<RecoverEntry[]> {
     if (this.deps === null) return [];
-    const res = await recoverAll(this.deps, this.settings.rootFolder, [this.session?.activeFolder() ?? null]);
+    const res = await recoverAllIn(this.deps, this.searchRoots(), [this.session?.activeFolder() ?? null]);
+    await this.pruneKnownRoots();
     await this.refreshUnfinished();
     return res;
+  }
+
+  /** Wurzeln, in denen nach unfertigen Aufnahmen gesucht wird: der eingestellte Ordner und die gemerkten. */
+  private searchRoots(): string[] {
+    return recoveryRoots(this.settings.rootFolder, this.settings.knownRoots);
+  }
+
+  /** Merkt den Wurzelordner einer begonnenen Aufnahme (nur wenn er vom eingestellten abweicht, sonst braucht es keinen Eintrag). */
+  private async rememberRoot(root: string): Promise<void> {
+    if (canon(root) === canon(this.settings.rootFolder)) return;
+    if ((this.settings.knownRoots ?? []).some((r) => canon(r) === canon(root))) return;
+    this.settings.knownRoots = [...(this.settings.knownRoots ?? []), root];
+    await this.saveSettings();
+  }
+
+  /** Nach der Wiederherstellung vergisst das Plugin gemerkte Ordner, in denen nichts Offenes mehr liegt. */
+  private async pruneKnownRoots(): Promise<void> {
+    const known = this.settings.knownRoots;
+    if (known === undefined || known.length === 0 || this.deps === null) return;
+    const keep: string[] = [];
+    for (const root of known) if ((await findUnfinishedIn(this.deps.store, [root])).length > 0) keep.push(root);
+    if (keep.length === known.length) return;
+    this.settings.knownRoots = keep;
+    await this.saveSettings();
   }
 }

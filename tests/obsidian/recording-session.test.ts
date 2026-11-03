@@ -6,6 +6,10 @@ import {
   type SessionView,
 } from "../../src/obsidian/recording-session";
 import { findUnfinished, JOURNAL_DIR, type BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
+import { parseRecordingLog, RECORDING_LOG_FILE } from "../../src/core/recording-log";
+import { findUnfinishedIn, recoverAllIn, recoveryRoots } from "../../src/obsidian/recovery";
+import { RECORDER_BITS_PER_SECOND, RECORDER_MIME_PREFERENCE } from "../../src/obsidian/recording-session";
+import { savedNotePath, startFromInputs } from "../../src/obsidian/recording-panel";
 import type { RecorderDeps } from "../../src/vendor/code-kit/recorder";
 
 // Fakes statt Browser und Vault: Speicher im RAM (Form wie Obsidians DataAdapter), Rekorder-Umgebung nach code-kit tests/recorder.test.ts.
@@ -93,7 +97,7 @@ class FakeRecorder {
   ondataavailable: ((ev: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
-  constructor(readonly stream: FakeStream, o: { mimeType: string }) { this.mimeType = o.mimeType; }
+  constructor(readonly stream: FakeStream, readonly options: { mimeType: string; audioBitsPerSecond?: number }) { this.mimeType = options.mimeType; }
   start(): void { this.state = "recording"; }
   pause(): void { this.state = "paused"; }
   resume(): void { this.state = "recording"; }
@@ -114,7 +118,7 @@ class FakeCtx {
 }
 
 function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean; root?: string; norm?: boolean; wakeDelay?: Promise<void>; noteFails?: boolean } = {}) {
-  supported = over.mp4 === true ? ["audio/mp4"] : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  supported = over.mp4 === true ? ["audio/mp4"] : ["audio/webm;codecs=opus", "audio/webm"];
   const mem = new MemStore();
   const store: BinaryStore & Partial<MemStore> = over.norm === true ? Object.assign(new NormStore(mem), { files: mem.files, dirs: mem.dirs }) as never : mem;
   const streams: FakeStream[] = [];
@@ -126,7 +130,7 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
   const audioContexts = { n: 0 };
   const getUserMedia = vi.fn(over.getUserMedia ?? (async () => { const s = new FakeStream(); streams.push(s); return s; }));
   class Rec extends FakeRecorder {
-    constructor(s: FakeStream, o: { mimeType: string }) { super(s, o); recorders.push(this); }
+    constructor(s: FakeStream, o: { mimeType: string; audioBitsPerSecond?: number }) { super(s, o); recorders.push(this); }
   }
   const recorderDeps = {
     getUserMedia,
@@ -139,6 +143,9 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
 
   const notes = new Map<string, { frontmatter: Record<string, unknown>; body: string }>();
   const createGate = { wait: null as Promise<void> | null };
+  const noteRefs: { p: string }[] = [];
+  const removedNotes: string[] = [];
+  const remembered: string[] = [];
   const wake = { requested: 0, released: 0 };
   const deps: RecordingSessionDeps = {
     store,
@@ -148,7 +155,16 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
       if (createGate.wait) await createGate.wait;
       notes.set(obsNormalize(path), { frontmatter, body });
       mem.files.set(obsNormalize(path), new ArrayBuffer(0));
+      const ref = { p: obsNormalize(path) };
+      noteRefs.push(ref);
+      return { path: () => ref.p };
     },
+    async removeNote(note) {
+      removedNotes.push(note.path());
+      notes.delete(obsNormalize(note.path()));
+      mem.files.delete(obsNormalize(note.path()));
+    },
+    rememberRoot: (root) => { remembered.push(root); },
     async updateFrontmatter(path, patch) {
       if (over.noteFails === true) throw new Error("note not found");
       const n = notes.get(obsNormalize(path));
@@ -167,6 +183,16 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
   session.subscribe((v) => views.push(v));
   const last = (): SessionView => views[views.length - 1] as SessionView;
   return {
+    removedNotes, remembered,
+    /** Der Nutzer benennt die Notiz um: die Datei bleibt dieselbe, ihr Pfad ändert sich. */
+    renameNote(from: string, to: string) {
+      const ref = noteRefs.find((r) => r.p === obsNormalize(from));
+      const n = notes.get(obsNormalize(from));
+      if (ref === undefined || n === undefined) throw new Error(`no note ${from}`);
+      notes.delete(obsNormalize(from)); notes.set(obsNormalize(to), n);
+      mem.files.delete(obsNormalize(from)); mem.files.set(obsNormalize(to), new ArrayBuffer(0));
+      ref.p = obsNormalize(to);
+    },
     store: store as MemStore, mem, deps, session, notes, recorders, streams, getUserMedia, audioContexts, wake, createGate, ctx, views, last,
     advance(ms: number) { clock.t += ms; clock.date = new Date(clock.date.getTime() + ms); },
     frame(dtMs: number) { clock.t += dtMs; clock.date = new Date(clock.date.getTime() + dtMs); for (const fn of [...intervals.values()]) fn(); },
@@ -693,5 +719,298 @@ describe("RecordingSession", () => {
     await e.session.handleVisibility(true);
     await settle();
     expect(e.last().model.state).toBe("interrupted");
+  });
+});
+
+describe("RecordingSession — Plan 2, Aufgabe 7", () => {
+  const logOf = (e: ReturnType<typeof setup>): ReturnType<typeof parseRecordingLog> => {
+    const raw = e.store.files.get(`${e.folder}/${RECORDING_LOG_FILE}`);
+    return raw === undefined ? null : parseRecordingLog(new TextDecoder().decode(raw));
+  };
+
+  describe("aufnahme.json", () => {
+    it("zusammensetzen schreibt aufnahme.json mit segmenten und ereignissen vor dem löschen des journals", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2, 3);
+      await settle();
+      let logBeforeDelete: boolean | null = null;
+      const check = (p: string): void => {
+        if (logBeforeDelete === null && (p.endsWith(".part") || p.endsWith(JOURNAL_DIR))) logBeforeDelete = e.store.files.has(`${e.folder}/${RECORDING_LOG_FILE}`);
+      };
+      const remove = e.store.remove.bind(e.store);
+      const rmdir = e.store.rmdir.bind(e.store);
+      e.store.remove = async (p: string) => { check(p); return remove(p); };
+      e.store.rmdir = async (p: string, r: boolean) => { check(p); return rmdir(p, r); };
+      await e.session.stop();
+      expect(logBeforeDelete).toBe(true);
+      const log = logOf(e);
+      expect(log?.source).toBe("recording");
+      expect(log?.startedAt).toBe(new Date(2026, 10, 2, 14, 30).toISOString());
+      expect(log?.segments).toEqual([{ file: "aufnahme.webm", mime: "audio/webm;codecs=opus", bytes: 3 }]);
+      expect(log?.events.map((x) => x.kind)).toEqual(["start", "segment", "stop"]);
+      expect(await e.store.exists(`${e.folder}/${JOURNAL_DIR}`)).toBe(false);
+    });
+
+    it("zwei segmente stehen in reihenfolge, mit ihren dateinamen und bytes", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      (e.streams[0] as FakeStream).track.end();
+      await settle();
+      await e.session.resume();
+      await settle();
+      (e.recorders[1] as FakeRecorder).emit(9);
+      await settle();
+      await e.session.stop();
+      expect(logOf(e)?.segments.map((s) => [s.file, s.bytes])).toEqual([["aufnahme.webm", 2], ["aufnahme-2.webm", 1]]);
+      expect(logOf(e)?.events.map((x) => x.kind)).toContain("interrupted");
+    });
+
+    it("wiederherstellung schreibt aufnahme.json aus dem manifest", async () => {
+      const e = setup({ mp4: true });
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      await e.session.pause();
+      await e.session.unload();
+      await recoverAll(e.deps, "Protocol Droid");
+      const log = logOf(e);
+      expect(log?.segments).toEqual([{ file: "aufnahme.m4a", mime: "audio/mp4", bytes: 2 }]);
+      expect(log?.events.map((x) => x.kind)).toEqual(["start", "segment", "pause", "stop", "recovered"]);
+      expect(log?.startedAt).toBe(new Date(2026, 10, 2, 14, 30).toISOString());
+    });
+
+    it("vorhandene aufnahme.json wird nicht überschrieben (Zusammensetzen und Wiederherstellung)", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      const mine = new TextEncoder().encode("{\"meins\":true}").buffer as ArrayBuffer;
+      await e.store.writeBinary(`${e.folder}/${RECORDING_LOG_FILE}`, mine);
+      await e.session.stop();
+      expect(new TextDecoder().decode(e.store.files.get(`${e.folder}/${RECORDING_LOG_FILE}`))).toBe("{\"meins\":true}");
+
+      const f = setup();
+      await START(f);
+      (f.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await f.store.writeBinary(`${f.folder}/${RECORDING_LOG_FILE}`, mine);
+      await recoverAll(f.deps, "Protocol Droid");
+      expect(new TextDecoder().decode(f.store.files.get(`${f.folder}/${RECORDING_LOG_FILE}`))).toBe("{\"meins\":true}");
+    });
+
+    it("scheitert nur das Schreiben von aufnahme.json, ist das Audio trotzdem gespeichert und die Meldung sagt es", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      e.store.failWrite = /aufnahme\.json$/;
+      await e.session.stop();
+      expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+      expect(e.last().model.state).toBe("done");
+      expect(e.last().warning).toMatch(/^log-write-failed: /);
+    });
+  });
+
+  describe("Reste aus Plan 1", () => {
+    it("entladen während createMeeting räumt leeres journal und leere notiz auf", async () => {
+      const e = setup();
+      let release!: () => void;
+      e.createGate.wait = new Promise<void>((r) => { release = r; });
+      void START(e);
+      await settle(); // die Notiz wird gerade angelegt
+      await e.session.unload();
+      release();
+      await settle();
+      expect(e.last().model.state).toBe("idle");
+      expect(e.removedNotes).toEqual([`${e.folder}/2026-11-02 1430 Sitzung.md`]);
+      expect(await e.store.exists(`${e.folder}/${JOURNAL_DIR}`)).toBe(false);
+      expect(await e.store.exists(e.folder)).toBe(false);
+      expect(await findUnfinished(e.store, "Protocol Droid")).toEqual([]);
+      expect(e.session.activeFolder()).toBeNull();
+      expect((e.streams[0] as FakeStream).track.readyState).toBe("ended"); // das Mikrofon ist zu
+    });
+
+    it("scheitert das Anlegen der Notiz, bleibt kein Ordner zurück", async () => {
+      const e = setup();
+      e.deps.createNote = async () => { throw new Error("vault closed"); };
+      await START(e);
+      expect(e.last().model.state).toBe("failed");
+      expect(await e.store.exists(e.folder)).toBe(false);
+    });
+
+    it("activeFolder ist nach finalize-fehler wieder frei", async () => {
+      const e = setup({ noteFails: true });
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      expect(e.session.activeFolder()).toBe(e.folder);
+      await e.session.stop();
+      expect(e.last().model.state).toBe("failed");
+      expect(e.session.activeFolder()).toBeNull();
+
+      const g = setup();
+      await START(g);
+      g.store.failWrite = /\.webm$/;
+      (g.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await g.session.stop();
+      expect(g.last().model.error).toMatch(/^finalize-failed: /);
+      expect(g.session.activeFolder()).toBeNull();
+    });
+
+    it("recoverAll nutzt readManifest und übersteht ungültiges startedAt", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      const mpath = `${e.folder}/${JOURNAL_DIR}/manifest.json`;
+      const manifest = JSON.parse(new TextDecoder().decode(e.store.files.get(mpath))) as { startedAt: string; events: { at: string; kind: string }[] };
+      manifest.startedAt = "kaputt";
+      manifest.events.push({ at: "auch kaputt", kind: "stop" });
+      e.store.files.set(mpath, new TextEncoder().encode(JSON.stringify(manifest)).buffer as ArrayBuffer);
+      const res = await recoverAll(e.deps, "Protocol Droid");
+      expect(res).toEqual([{ folder: e.folder, files: [`${e.folder}/aufnahme.webm`] }]);
+      expect(e.notes.get(`${e.folder}/2026-11-02 1430 Sitzung.md`)?.frontmatter["audio"]).toEqual([`[[${e.folder}/aufnahme.webm]]`]);
+      expect(logOf(e)?.startedAt).toBe(new Date(2026, 10, 2, 14, 30).toISOString()); // Rückfall: jetzt
+    });
+
+    it("start bleibt während des zusammensetzens gesperrt und sagt warum", async () => {
+      const e = setup();
+      await START(e);
+      const rec = e.recorders[0] as FakeRecorder;
+      rec.emit(1);
+      await settle();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const read = e.store.readBinary.bind(e.store);
+      e.store.readBinary = async (p: string) => { await gate; return read(p); };
+      const stopping = e.session.stop();
+      await settle();
+      expect(e.last().model.state).toBe("finalizing");
+      const before = e.getUserMedia.mock.calls.length;
+      await e.session.start("Zweite", false);
+      expect(e.getUserMedia.mock.calls.length).toBe(before);
+      expect(e.last().warning).toBe("busy");
+      release();
+      await stopping;
+      await settle();
+      expect(e.last().model.state).toBe("done");
+      expect(e.last().warning).toBeNull(); // nach dem Speichern ist der Hinweis erledigt
+    });
+
+    it("fehler eines abonnenten bleibt sichtbar und lässt finalizing nicht hängen (M10)", async () => {
+      const e = setup();
+      const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      e.session.subscribe(() => { throw new Error("panel kaputt"); });
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await e.session.stop();
+      expect(e.last().model.state).toBe("done");
+      expect(spy).toHaveBeenCalled();
+      expect(String(spy.mock.calls[0]?.[0])).toContain("subscriber");
+      spy.mockRestore();
+    });
+
+    it("fehler bei setAnnounced erscheint als meldung (M11)", async () => {
+      const e = setup({ noteFails: true });
+      await START(e);
+      await e.session.setAnnounced(false);
+      expect(e.last().warning).toMatch(/^announce-failed: /);
+    });
+
+    it("ordner mit offenem journal bleibt nach ordnerwechsel wiederherstellbar (M9)", async () => {
+      const e = setup();
+      await START(e);
+      expect(e.remembered).toEqual(["Protocol Droid"]);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await e.session.unload();
+      // Einstellung wechselt auf einen anderen Ordner: der alte bleibt in den gemerkten
+      const roots = recoveryRoots("Neuer Ordner", e.remembered);
+      expect(roots).toEqual(["Neuer Ordner", "Protocol Droid"]);
+      expect(await findUnfinishedIn(e.store, roots)).toEqual([e.folder]);
+      const res = await recoverAllIn(e.deps, roots);
+      expect(res.map((r) => r.folder)).toEqual([e.folder]);
+      expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1]);
+    });
+
+    it("recoveryRoots: normalisiert, ohne Doppelte, eingestellter Ordner zuerst", () => {
+      expect(recoveryRoots("A/", ["A", "/B/", "B"])).toEqual(["A", "B"]);
+      expect(recoveryRoots("A", undefined)).toEqual(["A"]);
+    });
+
+    it("nach gespeichert zeigt das panel einen link auf die notiz (M8)", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      expect(savedNotePath(e.last())).toBeNull(); // während der Aufnahme kein Link
+      await e.session.stop();
+      expect(savedNotePath(e.last())).toBe(`${e.folder}/2026-11-02 1430 Sitzung.md`);
+    });
+
+    it("notiz wird über die datei verfolgt, umbenennen während der aufnahme bricht audio nicht", async () => {
+      const e = setup();
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1, 2);
+      await settle();
+      e.renameNote(`${e.folder}/2026-11-02 1430 Sitzung.md`, `${e.folder}/Umbenannt.md`);
+      await e.session.stop();
+      expect(e.last().model.state).toBe("done");
+      expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+      expect(e.notes.get(`${e.folder}/Umbenannt.md`)?.frontmatter["audio"]).toEqual([`[[${e.folder}/aufnahme.webm]]`]);
+      expect(savedNotePath(e.last())).toBe(`${e.folder}/Umbenannt.md`);
+    });
+
+    it("entwurf: titel und ankündigung werden nach ende der aufnahme zurückgesetzt", async () => {
+      const e = setup();
+      e.session.setDraft({ title: "Sitzung", announced: true });
+      await e.session.startFromDraft();
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      expect(e.session.getDraft()).toEqual({ title: "Sitzung", announced: true }); // während der Aufnahme bleibt er
+      await e.session.stop();
+      expect(e.session.getDraft()).toEqual({ title: "", announced: false });
+    });
+
+    it("onPrimary startet aus dem entwurf, zuletzt getippter titel zählt", async () => {
+      const calls: string[] = [];
+      const draft = { title: "alt", announced: false };
+      const fake = {
+        setDraft: (p: Partial<typeof draft>) => { Object.assign(draft, p); calls.push(`draft:${draft.title}:${draft.announced}`); },
+        startFromDraft: async () => { calls.push(`start:${draft.title}:${draft.announced}`); },
+      };
+      await startFromInputs(fake, "zuletzt getippt", true);
+      expect(calls).toEqual(["draft:zuletzt getippt:true", "start:zuletzt getippt:true"]);
+    });
+  });
+
+  describe("Aufnahmeformat und Bitrate", () => {
+    it("rekorder bekommt mimePreference mit audio/mp4 zuerst und 48 kbit/s", async () => {
+      supported = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+      const e = setup();
+      supported = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]; // setup() setzt die Liste neu
+      await START(e);
+      const rec = e.recorders[0] as FakeRecorder;
+      expect(rec.mimeType).toBe("audio/mp4");
+      expect(rec.options.audioBitsPerSecond).toBe(48000);
+      expect(RECORDER_MIME_PREFERENCE[0]).toBe("audio/mp4");
+      expect(RECORDER_MIME_PREFERENCE).toContain("audio/webm;codecs=opus");
+      expect(RECORDER_BITS_PER_SECOND).toBe(48000);
+    });
+
+    it("fällt auf WebM zurück, wenn audio/mp4 fehlt; ohne jedes Format meldet start unsupported", async () => {
+      const e = setup();
+      await START(e);
+      expect((e.recorders[0] as FakeRecorder).mimeType).toBe("audio/webm;codecs=opus");
+      const f = setup();
+      supported = [];
+      await f.session.start("x", false);
+      expect(f.last().model.error).toMatch(/^unsupported/);
+    });
   });
 });

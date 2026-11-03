@@ -1,4 +1,4 @@
-import { buildFilename } from "../vendor/code-kit/filename-template";
+import { buildFilename, sanitizeFilename } from "../vendor/code-kit/filename-template";
 import { localDate, localParts, localTime } from "../vendor/code-kit/local-stamp";
 import { wrapZone, type ZoneMarkers } from "../vendor/code-kit/marker-zone";
 
@@ -18,14 +18,15 @@ export const MEETING_ZONE: ZoneMarkers = { begin: "%% protocol-droid:begin %%", 
 
 const FALLBACK_TITLE = "Besprechung";
 
-/** `2026-11-02 1430 Besprechung`: Adapter auf das Kit (`buildFilename`, Zeichenklasse und Ersatz `_` dort). Ortszeit; ein leerer Titel
- *  wird zu `Besprechung`. */
+/** `2026-11-02 1430 Besprechung`: Adapter auf das Kit (`buildFilename`, Zeichenklasse dort). Ortszeit. Ungültige Zeichen des Titels werden zu Leerzeichen
+ *  („Sitzung: OV/Vorstand“ → „Sitzung OV Vorstand“, `onInvalid: "space"`); bleibt vom Titel nichts übrig (leer, nur Sonderzeichen), heißt er `Besprechung`. */
 export function meetingBaseName(start: Date, title: string): string {
   const p = localParts(start);
+  const clean = sanitizeFilename(title, { onInvalid: "space" });
   return buildFilename(
     "{date} {time} {title}",
-    { date: localDate(start), time: `${p.hour}${p.minute}`, title: title.trim() === "" ? FALLBACK_TITLE : title },
-    { onInvalid: "replace" },
+    { date: localDate(start), time: `${p.hour}${p.minute}`, title: clean === "" ? FALLBACK_TITLE : clean },
+    { onInvalid: "space" },
   );
 }
 
