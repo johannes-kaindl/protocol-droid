@@ -2,8 +2,9 @@
 // Silero-Wahrscheinlichkeit mit je einer Spracherkennung pro Phrase (Antwort `live-text`). Alle Zeiten kommen aus der Audio-Uhr des Workers (gefütterte Samples / 16000),
 // nie aus einer Wanduhr. Die Spracherkennung läuft neben dem Füttern, nicht darin: sonst stünde der Sprachstrom (und mit ihm die Qualitätsanzeige) während jeder Phrase still.
 // Modell und Erkennung sind eingesetzt (`VadLike`, `AsrLike`), damit die Ablaufsteuerung ohne Modelle testbar bleibt.
-import { DEFAULT_CUTTER, LIVE_SAMPLE_RATE, LIVE_STEP, PhraseCutter, SampleBuffer, frameToSec, type Phrase, type PhraseCutterOptions } from "../core/live-phrases";
+import { DEFAULT_CUTTER, LIVE_SAMPLE_RATE, LIVE_STEP, LIVE_FRAME_SEC, PhraseCutter, SampleBuffer, type Phrase, type PhraseCutterOptions } from "../core/live-phrases";
 import type { WorkerResponse } from "../core/worker-protocol";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 export interface VadLike {
   push(pcm: Float32Array): Promise<number[]>;
@@ -87,7 +88,7 @@ export class LiveStream {
   private fail(e: unknown): void {
     this.failed = true;
     this.queue.length = 0;
-    this.post({ type: "live-error", message: e instanceof Error ? e.message : String(e) });
+    this.post({ type: "live-error", message: errorMessage(e) });
   }
 
   private async drain(): Promise<void> {
@@ -115,7 +116,7 @@ export class LiveStream {
         this.running = false;
         if (this.stopped) break;
         this.post({
-          type: "live-text", text, phraseStartSec: frameToSec(job.phrase.startFrame), phraseEndSec: frameToSec(job.phrase.endFrame),
+          type: "live-text", text, phraseStartSec: job.phrase.startFrame * LIVE_FRAME_SEC, phraseEndSec: job.phrase.endFrame * LIVE_FRAME_SEC,
           readyAudioSec: this.clockSec, pending: this.pending, skipped: this.skipped,
         });
       }

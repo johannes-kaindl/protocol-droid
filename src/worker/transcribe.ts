@@ -3,6 +3,7 @@
 // gelesen (`chunk_length_s`, `stride_length_s`); die Zeiten liegen danach auf der Achse des ganzen Audios.
 import { pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/transformers";
 import type { TranscribeOptions } from "../core/worker-protocol";
+import { asrChunkCount, asrChunksToSegments, type AsrChunk } from "../vendor/code-kit/asr-chunks";
 import type { TimedText } from "../vendor/code-kit/diarization";
 
 const SAMPLE_RATE = 16000;
@@ -11,27 +12,7 @@ export const STRIDE_SEC = 5;
 /** Neues Audio je Stück: 30 s minus der Überlappung auf beiden Seiten. */
 export const CHUNK_STEP_SEC = CHUNK_SEC - 2 * STRIDE_SEC;
 
-/** Zahl der Stücke, die `chunk_callback` meldet (für die Fortschrittsanzeige). */
-export function chunkCount(durationSec: number): number {
-  return Math.max(1, Math.ceil(durationSec / CHUNK_STEP_SEC));
-}
-
 const LANGUAGE_NAME = { de: "german", en: "english" } as const;
-
-interface AsrChunk { text: string; timestamp: [number | null, number | null] }
-
-/** Whisper meldet Zeitstempel je Stück; das letzte hat oft kein Ende (`null`). Leere und reine Leerzeichen-Texte entfallen. */
-export function chunksToSegments(chunks: readonly AsrChunk[], durationSec: number): TimedText[] {
-  const out: TimedText[] = [];
-  for (const c of chunks) {
-    const text = c.text.trim();
-    if (text === "") continue;
-    const start = Math.min(durationSec, Math.max(0, c.timestamp[0] ?? 0));
-    const end = Math.min(durationSec, Math.max(start, c.timestamp[1] ?? durationSec));
-    out.push({ start, end, text });
-  }
-  return out;
-}
 
 export class Transcriber {
   private pipe: AutomaticSpeechRecognitionPipeline | null = null;
@@ -63,7 +44,7 @@ export class Transcriber {
     const pipe = await this.load(o);
     const t1 = performance.now();
     const durationSec = pcm.length / SAMPLE_RATE;
-    const total = chunkCount(durationSec);
+    const total = asrChunkCount(durationSec, CHUNK_SEC, STRIDE_SEC);
     let done = 0;
     const options: Record<string, unknown> = {
       chunk_length_s: CHUNK_SEC,
@@ -81,7 +62,7 @@ export class Transcriber {
     const r = (Array.isArray(result) ? result[0] : result) as { chunks?: AsrChunk[] } | undefined;
     const t2 = performance.now();
     return {
-      segments: chunksToSegments(r?.chunks ?? [], durationSec),
+      segments: asrChunksToSegments(r?.chunks ?? [], durationSec),
       timingsMs: { loadMs: t1 - t0, asrMs: t2 - t1, totalMs: t2 - t0 },
     };
   }

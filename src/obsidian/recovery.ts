@@ -7,7 +7,9 @@ import {
   type FinalizedSegment,
   type JournalManifest,
 } from "../vendor/code-kit/chunk-journal";
-import { extensionForMime, sniffMime } from "../vendor/code-kit/audio-mime";
+import { extensionForMime, mimeForFileName, sniffMime } from "../vendor/code-kit/audio-mime";
+import { errorMessage } from "../vendor/code-kit/error-message";
+import { baseName } from "../vendor/code-kit/rel-path";
 import { localTime } from "../vendor/code-kit/local-stamp";
 import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 import { meetingFrontmatter } from "../core/meeting";
@@ -23,26 +25,12 @@ export interface RecoveryDeps {
   updateFrontmatter(path: string, patch: Record<string, unknown>): Promise<void>;
 }
 
-export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-export const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 /** Ordnerpfad in der Form, die Obsidians Adapter zurückgibt (ohne Rand-Schrägstriche, NFC); für Vergleiche, nie für Namen auf der Platte. */
 export const canon = (path: string): string => normalizeVaultDir(path).normalize("NFC");
 
 /** Segment 1 `aufnahme.<ext>`, ab 2 `aufnahme-<n>.<ext>` (Spec §3: Dateinamen nie überschreiben). */
 export function audioFileName(segment: number, ext: string): string {
   return segment <= 1 ? `aufnahme.${ext}` : `aufnahme-${segment}.${ext}`;
-}
-
-export function extFor(mime: string): string | null {
-  return mime === "application/octet-stream" ? null : extensionForMime(mime);
-}
-
-const MIME_BY_EXT: Record<string, string> = { m4a: "audio/mp4", webm: "audio/webm", ogg: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav" };
-
-/** Mime-Typ zu einer Audiodatei nach der Endung; unbekannt heißt `application/octet-stream`. */
-export function mimeForFile(file: string): string {
-  const dot = file.lastIndexOf(".");
-  return (dot === -1 ? undefined : MIME_BY_EXT[file.slice(dot + 1).toLowerCase()]) ?? "application/octet-stream";
 }
 
 const validDate = (s: string | undefined): Date | null => {
@@ -119,11 +107,11 @@ export async function recoverAll(
       segments = await recoverJournal(
         deps.store,
         folder,
-        (segment, mime) => audioFileName(segment, extFor(mime) ?? sniffed.get(segment) ?? "webm"),
+        (segment, mime) => audioFileName(segment, extensionForMime(mime) ?? sniffed.get(segment) ?? "webm"),
         () => deps.now(),
       );
     } catch (e) {
-      out.push({ folder, files: [], error: `finalize-failed: ${message(e)}` });
+      out.push({ folder, files: [], error: `finalize-failed: ${errorMessage(e)}` });
       continue;
     }
     const files = segments.map((s) => s.path);
@@ -142,12 +130,12 @@ export async function recoverAll(
         segments: segments.map((s) => {
           const file = baseName(s.path);
           const mime = mimeOf.get(s.segment);
-          return { file, mime: mime !== undefined && mime !== "application/octet-stream" ? mime : mimeForFile(file), bytes: s.bytes };
+          return { file, mime: mime !== undefined && mime !== "application/octet-stream" ? mime : (mimeForFileName(file) ?? "application/octet-stream"), bytes: s.bytes };
         }),
         events: [...logEvents(manifest), { at: deps.now().toISOString(), kind: "recovered" as const }],
       }));
     } catch (e) {
-      entry.error = `finalize-failed: ${message(e)}`;
+      entry.error = `finalize-failed: ${errorMessage(e)}`;
     }
     const notePath = joinVaultPath(folder, `${baseName(folder)}.md`);
     try {
@@ -161,7 +149,7 @@ export async function recoverAll(
         entry.error ??= `note-update-failed: ${files.join(", ")} (${notePath} not found)`;
       }
     } catch (e) {
-      entry.error ??= `finalize-failed: ${message(e)}`;
+      entry.error ??= `finalize-failed: ${errorMessage(e)}`;
     }
     out.push(entry);
   }
@@ -182,22 +170,6 @@ export function recoveryRoots(current: string, known: readonly string[] | undefi
   return out;
 }
 
-/** Unfertige Aufnahmen in allen Wurzeln; eine Wurzel, die es nicht mehr gibt, bricht die Suche der anderen nicht ab. */
-export async function findUnfinishedIn(store: BinaryStore, roots: readonly string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const root of roots) {
-    try {
-      out.push(...(await findUnfinished(store, root)));
-    } catch { /* Wurzel fehlt */ }
-  }
-  return out;
-}
-
-/** Unfertige Aufnahmen in einer Wurzel; `null`, wenn die Suche scheitert (anders als `[]`: „nichts gefunden“). */
-export async function listUnfinished(store: BinaryStore, root: string): Promise<string[] | null> {
-  try { return await findUnfinished(store, root); } catch { return null; }
-}
-
 /** Wie {@link recoverAll} über alle Wurzeln. */
 export async function recoverAllIn(deps: RecoveryDeps, roots: readonly string[], skip: readonly (string | null)[] | (() => readonly (string | null)[]) = []): Promise<RecoverEntry[]> {
   const out: RecoverEntry[] = [];
@@ -207,7 +179,7 @@ export async function recoverAllIn(deps: RecoveryDeps, roots: readonly string[],
       if (root !== "" && !(await deps.store.exists(root))) continue;
       out.push(...(await recoverAll(deps, root, skip)));
     } catch (e) {
-      out.push({ folder: root, files: [], error: `finalize-failed: ${message(e)}` });
+      out.push({ folder: root, files: [], error: `finalize-failed: ${errorMessage(e)}` });
     }
   }
   return out;

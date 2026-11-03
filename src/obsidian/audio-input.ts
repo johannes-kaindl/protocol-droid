@@ -2,6 +2,7 @@
 // gemeinsamen Zeitachse aneinanderhängen. Die Achse trägt je Datei den Versatz; Unterbrechungen der Aufnahme liegen zwischen den Dateien
 // (Segment 2 beginnt bei der Dauer von Segment 1), die Wanduhr-Lücken kennt `aufnahme.json`.
 import { decodeToMono, type OfflineContextLike } from "../vendor/code-kit/decode-audio";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 export interface AxisSegment { file: string; offsetSec: number; durationSec: number }
 export interface MeetingAudio { pcm: Float32Array; sampleRate: 16000; segments: AxisSegment[] }
@@ -19,8 +20,6 @@ export class AudioDecodeError extends Error {
   }
 }
 
-const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 export async function readMeetingAudio(files: readonly string[], deps: AudioInputDeps): Promise<MeetingAudio> {
   const pieces: Float32Array[] = [];
   const segments: AxisSegment[] = [];
@@ -30,13 +29,13 @@ export async function readMeetingAudio(files: readonly string[], deps: AudioInpu
     try {
       bytes = await deps.readBinary(file);
     } catch (e) {
-      throw new AudioDecodeError(file, `cannot read (${reasonOf(e)})`);
+      throw new AudioDecodeError(file, `cannot read (${errorMessage(e)})`);
     }
     let decoded;
     try {
       decoded = await decodeToMono(bytes, 16000, (c, n, r) => deps.createContext(c, n, r));
     } catch (e) {
-      throw new AudioDecodeError(file, `cannot decode (${reasonOf(e)})`);
+      throw new AudioDecodeError(file, `cannot decode (${errorMessage(e)})`);
     }
     const durationSec = decoded.samples.length / 16000;
     segments.push({ file, offsetSec: offset / 16000, durationSec });

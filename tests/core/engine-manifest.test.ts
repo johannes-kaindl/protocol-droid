@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, defaultAsrModel, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
+import { totalBytes } from "../../src/vendor/code-kit/asset-store";
+import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, defaultAsrModel, RELEASE_BASE_URL, assetSet, assetUrl, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
 import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
 import { PYANNOTE_31_CLUSTERING } from "../../src/vendor/code-kit/diarization";
 

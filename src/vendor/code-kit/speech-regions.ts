@@ -47,3 +47,17 @@ export function speechRegions(probs: Float32Array, frameSec: number, o: SpeechRe
   }
   return merged.filter((r) => r.end - r.start >= minSpeech);
 }
+
+function speechShare(start: number, end: number, regions: readonly SpeechRegion[]): number {
+  const dur = end - start;
+  if (!(dur > 0)) return regions.some((r) => start >= r.start && start <= r.end) ? 1 : 0;
+  let inside = 0;
+  for (const r of regions) inside += Math.max(0, Math.min(end, r.end) - Math.max(start, r.start));
+  return Math.min(1, inside / dur);
+}
+
+/** Drops timed segments (ASR output) that lie in speech for less than `minShare` (default 0.3) of their length: Whisper invents sentences for
+ *  silence and noise. A segment without length counts as inside when its point lies in a region. `start`/`end` and the regions share one time axis. */
+export function filterBySpeech<T extends { start: number; end: number }>(segments: readonly T[], regions: readonly SpeechRegion[], minShare = 0.3): T[] {
+  return segments.filter((s) => speechShare(s.start, s.end, regions) >= minShare);
+}

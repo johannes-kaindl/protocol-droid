@@ -1,4 +1,5 @@
 import type { Stage1Progress, Stage1Result } from "./stage1";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 /** Der eine Lauf von Stufe 1 (Plan 2, Aufgabe 12): Panel, Befehl und „automatisch transkribieren“ teilen ihn, damit nie zwei Läufe zugleich den Worker beanspruchen.
  *  Importiert `obsidian` nicht; der Lauf selbst kommt injiziert. */
@@ -43,7 +44,7 @@ export class TranscribeJobs {
       if (this.job?.path === path) { this.job = { path, progress }; this.emit(); }
     }, controller.signal).then(
       (result) => result,
-      (e: unknown): Stage1Result => ({ error: "worker-failed", detail: e instanceof Error ? e.message : String(e) }),
+      (e: unknown): Stage1Result => ({ error: "worker-failed", detail: errorMessage(e) }),
     ).then((result) => {
       this.job = null;
       this.controller = null;

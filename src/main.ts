@@ -2,7 +2,8 @@ import { Notice, Platform, Plugin, getLanguage, normalizePath } from "obsidian";
 import { pickLang, setLang } from "./vendor/code-kit/i18n";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
 import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
-import { findUnfinishedIn, listUnfinished, recoverAllIn, recoveryRoots, canon, type RecoverEntry } from "./obsidian/recovery";
+import { findUnfinishedIn, findUnfinishedOrNull } from "./vendor/code-kit/chunk-journal";
+import { recoverAllIn, recoveryRoots, canon, type RecoverEntry } from "./obsidian/recovery";
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
@@ -387,7 +388,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     const keep: string[] = [];
     // Nur eine erfolgreiche, leere Suche lässt eine Wurzel fallen; scheitert sie (Adapterfehler), bleibt sie gemerkt (P4 B2).
     for (const root of known) {
-      const found = await listUnfinished(this.deps.store, root);
+      const found = await findUnfinishedOrNull(this.deps.store, root);
       if (found === null || found.length > 0) keep.push(root);
     }
     if (keep.length === known.length) return;

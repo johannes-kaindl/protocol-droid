@@ -1,6 +1,7 @@
 import type { AssetProgress, AssetStatus } from "../vendor/code-kit/asset-store";
 import { MODEL_SET_IDS } from "../core/model-sets";
 import type { AssetSetId } from "../core/engine-manifest";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 /** Laden, Abbrechen und Entfernen der Modellmengen (Plan 2, Aufgabe 12). Importiert `obsidian` nicht. Ein Laden zugleich; der Abbruch lässt die fertigen
  *  Dateien liegen (der Speicher lädt beim nächsten Mal nur den Rest), die Menge steht dann auf „teilweise“. */
@@ -25,7 +26,6 @@ export interface ModelsControllerDeps {
   onStatusChanged?(): void;
 }
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class ModelsController {
   private readonly statuses = new Map<AssetSetId, AssetStatus>();
@@ -102,7 +102,7 @@ export class ModelsController {
       const setId = this.current.status === "running" ? this.current.setId : ids[0];
       this.current = controller.signal.aborted || (e instanceof DOMException && e.name === "AbortError") || setId === undefined
         ? { status: "idle" }
-        : { status: "failed", setId, message: message(e) };
+        : { status: "failed", setId, message: errorMessage(e) };
     } finally {
       this.abortController = null;
     }

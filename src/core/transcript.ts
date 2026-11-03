@@ -12,19 +12,6 @@ export const MAX_STAGE1_MIN = 90;
 export const PAUSE_MIN_SEC = 2;
 
 /** Anteil der Dauer von [start, end], der in Sprachbereichen liegt (0 bis 1). Ein Segment ohne Dauer zählt als 1, wenn sein Punkt in einem Bereich liegt, sonst 0. */
-function speechShare(start: number, end: number, regions: readonly SpeechRegion[]): number {
-  const dur = end - start;
-  if (!(dur > 0)) return regions.some((r) => start >= r.start && start <= r.end) ? 1 : 0;
-  let inside = 0;
-  for (const r of regions) inside += Math.max(0, Math.min(end, r.end) - Math.max(start, r.start));
-  return Math.min(1, inside / dur);
-}
-
-/** Whisper erfindet bei Stille und Rauschen Sätze (Review Focus 2). ASR-Segmente, die zu weniger als `minShare` in VAD-Sprache liegen, werden verworfen. */
-export function filterBySpeech<T extends { start: number; end: number }>(segments: readonly T[], regions: readonly SpeechRegion[], minShare = 0.3): T[] {
-  return segments.filter((s) => speechShare(s.start, s.end, regions) >= minShare);
-}
-
 export interface AxisSegmentLike { file: string; offsetSec: number; durationSec: number }
 
 export type TranscriptEventKind = "meeting-start" | "meeting-end" | "turn-start" | "turn-end" | "pause" | "interrupted" | "resumed";

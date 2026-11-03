@@ -2,7 +2,8 @@ import type { PcmBuffer } from "../vendor/code-kit/pcm";
 import { meetingBaseName, meetingFrontmatter } from "../core/meeting";
 import { planImport } from "../core/import-plan";
 import { buildRecordingLog, RECORDING_LOG_FILE } from "../core/recording-log";
-import { mimeForFile, message } from "./recovery";
+import { errorMessage } from "../vendor/code-kit/error-message";
+import { mimeForFileName } from "../vendor/code-kit/audio-mime";
 
 /** Import fertiger Audiodateien (Plan 2, Aufgabe 8): aus dem Vault oder vom Gerät. Importiert `obsidian` nicht; alles Äußere kommt über `ImportDeps`.
  *  Die Quelle wird nur gelesen, nie verschoben oder gelöscht. Vor dem Anlegen wird die Datei probedekodiert: was sich nicht dekodieren lässt, legt nichts an
@@ -41,7 +42,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
       modified = new Date(st.mtime);
       bytes = await deps.readBinary(src.path);
     } catch (e) {
-      return { error: "undecodable", detail: `${src.path}: ${message(e)}` };
+      return { error: "undecodable", detail: `${src.path}: ${errorMessage(e)}` };
     }
   }
 
@@ -53,7 +54,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
   try {
     pcm = await deps.decode(bytes.slice(0));
   } catch (e) {
-    return { error: "undecodable", detail: `${name}: ${message(e)}` };
+    return { error: "undecodable", detail: `${name}: ${errorMessage(e)}` };
   }
   if (!(pcm.samples.length > 0) || !(pcm.sampleRate > 0)) return { error: "undecodable", detail: `${name}: no audio` };
   const durationMs = Math.round((pcm.samples.length / pcm.sampleRate) * 1000);
@@ -65,20 +66,20 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
       meetingFrontmatter({ start: plan.start, title: plan.title, announced: false, audio: [`${folder}/${plan.audioName}`], end, source: "import" }),
     );
   } catch (e) {
-    return { error: "write-failed", detail: message(e) };
+    return { error: "write-failed", detail: errorMessage(e) };
   }
   try {
     await deps.writeBinary(`${created.folder}/${plan.audioName}`, bytes);
     const log = buildRecordingLog({
       startedAt: plan.start.toISOString(),
       source: "import",
-      segments: [{ file: plan.audioName, mime: mimeForFile(plan.audioName), bytes: bytes.byteLength }],
+      segments: [{ file: plan.audioName, mime: mimeForFileName(plan.audioName) ?? "application/octet-stream", bytes: bytes.byteLength }],
       events: [],
     });
     await deps.writeText(`${created.folder}/${RECORDING_LOG_FILE}`, `${JSON.stringify(log, null, 2)}\n`);
   } catch (e) {
     await deps.discardMeeting(created).catch(() => undefined);
-    return { error: "write-failed", detail: message(e) };
+    return { error: "write-failed", detail: errorMessage(e) };
   }
   return { notePath: created.notePath };
 }

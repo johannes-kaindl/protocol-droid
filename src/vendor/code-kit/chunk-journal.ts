@@ -300,6 +300,23 @@ export async function findUnfinished(store: BinaryStore, root: string): Promise<
   return found.sort();
 }
 
+/** {@link findUnfinished} over several roots (e.g. the current recordings folder and the ones used before). A root that cannot be listed (gone, no
+ *  access) is skipped and does not stop the search in the others. Roots are searched in the given order; a folder found twice is listed twice. */
+export async function findUnfinishedIn(store: BinaryStore, roots: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const root of roots) {
+    try {
+      out.push(...(await findUnfinished(store, root)));
+    } catch { /* root is gone */ }
+  }
+  return out;
+}
+
+/** {@link findUnfinished}, but `null` when the search itself fails — unlike `[]`, which means "nothing found". */
+export async function findUnfinishedOrNull(store: BinaryStore, root: string): Promise<string[] | null> {
+  try { return await findUnfinished(store, root); } catch { return null; }
+}
+
 /** Assembles an unfinished recording after a crash. The parts come from the folder LISTING (a part written before the crash but
  *  not yet in the manifest still counts); the manifest supplies mime types and events. A manifest that is missing, unreadable or
  *  unparseable means: segments are rebuilt from the part file names, the mime type is sniffed from the first bytes of the first part

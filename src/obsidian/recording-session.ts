@@ -26,7 +26,9 @@ import { meetingBaseName, meetingBody, meetingFrontmatter } from "../core/meetin
 import { initialSession, reduceSession, tick, type SessionEffect, type SessionInput, type SessionModel } from "../core/session-machine";
 import { buildRecordingLog } from "../core/recording-log";
 import { createMeetingFolder, type NoteRef } from "./meeting-folder";
-import { audioFileName, canon, extFor, logEvents, message, mimeForFile, writeRecordingLog } from "./recovery";
+import { extensionForMime, mimeForFileName } from "../vendor/code-kit/audio-mime";
+import { errorMessage } from "../vendor/code-kit/error-message";
+import { audioFileName, canon, logEvents, writeRecordingLog } from "./recovery";
 
 export { recoverAll } from "./recovery";
 
@@ -245,7 +247,7 @@ export class RecordingSession {
     try {
       await this.deps.updateFrontmatter(this.note.path(), { recording_announced: v });
     } catch (e) {
-      this.setWarning(`announce-failed: ${message(e)}`);
+      this.setWarning(`announce-failed: ${errorMessage(e)}`);
     }
   }
 
@@ -428,7 +430,7 @@ export class RecordingSession {
       } catch (e) {
         await this.discard(cycle, r);
         await this.abandonMeeting();
-        if (this.model.state === "starting") await this.dispatchInline({ type: "start-failed", reason: `start-failed: ${message(e)}` });
+        if (this.model.state === "starting") await this.dispatchInline({ type: "start-failed", reason: `start-failed: ${errorMessage(e)}` });
         return;
       }
       if (!current()) {
@@ -510,8 +512,8 @@ export class RecordingSession {
       await j.appendPart(cycle.segment, data);
     } catch (e) {
       // Kein Wiederholen (das Teil wäre doppelt). Nicht abwarten: der Fehler stoppt den Rekorder, und close-recorder wartet auf dessen Ende.
-      this.chunkError ??= `write-failed: ${message(e)}`;
-      void this.dispatch({ type: "write-failed", reason: `write-failed: ${message(e)}` });
+      this.chunkError ??= `write-failed: ${errorMessage(e)}`;
+      void this.dispatch({ type: "write-failed", reason: `write-failed: ${errorMessage(e)}` });
       throw e;
     }
   }
@@ -553,7 +555,7 @@ export class RecordingSession {
       }
     } catch (e) {
       cycle?.reject(e);
-      await this.dispatchInline({ type: "write-failed", reason: `write-failed: ${message(e)}` });
+      await this.dispatchInline({ type: "write-failed", reason: `write-failed: ${errorMessage(e)}` });
     }
   }
 
@@ -563,10 +565,10 @@ export class RecordingSession {
     const segments = j.manifest.segments
       .filter((seg) => seg.parts.length > 0)
       .map((seg) => {
-        const file = audioFileName(seg.index, extFor(seg.mimeType) ?? "webm");
+        const file = audioFileName(seg.index, extensionForMime(seg.mimeType) ?? "webm");
         return {
           file,
-          mime: seg.mimeType !== "application/octet-stream" ? seg.mimeType : mimeForFile(file),
+          mime: seg.mimeType !== "application/octet-stream" ? seg.mimeType : (mimeForFileName(file) ?? "application/octet-stream"),
           bytes: seg.parts.reduce((sum, part) => sum + part.bytes, 0),
         };
       });
@@ -579,7 +581,7 @@ export class RecordingSession {
         events: logEvents(j.manifest),
       }));
     } catch (e) {
-      this.warning = `log-write-failed: ${message(e)}`;
+      this.warning = `log-write-failed: ${errorMessage(e)}`;
     }
   }
 
@@ -590,10 +592,10 @@ export class RecordingSession {
       let segments: FinalizedSegment[];
       try {
         await this.writeLog(j);
-        segments = await j.finalize((segment, mime) => audioFileName(segment, extFor(mime) ?? "webm"));
+        segments = await j.finalize((segment, mime) => audioFileName(segment, extensionForMime(mime) ?? "webm"));
       } catch (e) {
         this.journal = null; // die Sitzung hält den Ordner nicht mehr; die Teile bleiben und `recover` darf ihn anfassen
-        return await this.finalFail(`finalize-failed: ${message(e)}`);
+        return await this.finalFail(`finalize-failed: ${errorMessage(e)}`);
       }
       this.journal = null;
       if (segments.length === 0) return await this.finalFail("no-audio");
@@ -606,7 +608,7 @@ export class RecordingSession {
           await this.deps.updateFrontmatter(note.path(), { audio: fm["audio"], end: fm["end"], duration_min: fm["duration_min"] });
         } catch (e) {
           // Das Audio ist gespeichert; nur die Notiz ließ sich nicht ergänzen (z. B. gelöscht). Die Meldung nennt, wo die Datei liegt.
-          return await this.finalFail(`note-update-failed: ${segments.map((x) => x.path).join(", ")} (${message(e)})`);
+          return await this.finalFail(`note-update-failed: ${segments.map((x) => x.path).join(", ")} (${errorMessage(e)})`);
         }
       }
       // Ein Chunk des Nachlaufs konnte nicht geschrieben werden: die Datei existiert, aber das Ende fehlt. Nie „gespeichert“ melden.

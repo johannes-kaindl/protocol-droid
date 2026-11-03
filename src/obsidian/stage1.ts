@@ -1,13 +1,15 @@
 import type { OfflineContextLike } from "../vendor/code-kit/decode-audio";
 import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../vendor/code-kit/diarization";
-import { speechRegions, type SpeechRegion } from "../vendor/code-kit/speech-regions";
+import { filterBySpeech, speechRegions, type SpeechRegion } from "../vendor/code-kit/speech-regions";
 import { asrModel, DEFAULT_DIARIZE, type AssetSetId } from "../core/engine-manifest";
 import { parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
 import { qualityTimeline } from "../core/quality-timeline";
-import { buildTranscript, filterBySpeech, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
+import { buildTranscript, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
+import { errorMessage } from "../vendor/code-kit/error-message";
 import type { WorkerProgress } from "../core/worker-protocol";
 import { AudioDecodeError, readMeetingAudio, type MeetingAudio } from "./audio-input";
 import type { EngineHost } from "./engine-host";
+import { joinVaultPath, vaultDirname } from "../vendor/kit/vault-path";
 
 /** Stufe 1 (Plan 2, Aufgabe 9): aus den Audiodateien einer Besprechung ein `transkript.json` mit Sprechern, Zeiten, Pausen, Unterbrechungen und Qualitätsbefunden.
  *  Importiert `obsidian` nicht; Vault, Engine und Uhr kommen über `Stage1Deps`. Überschreibt nie (`nextTranscriptName`). */
@@ -39,9 +41,6 @@ export interface Stage1Deps {
 
 export type Stage1Result = { transcriptPath: string } | { error: Stage1Error; detail: string };
 
-const dirOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-const joinPath = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** `[[Pfad|Anzeige]]` oder `[[Pfad#Anker]]` → Pfad. */
 function linkTarget(raw: unknown): string | null {
@@ -57,11 +56,11 @@ async function findAudio(note: NoteHandle, deps: Stage1Deps, log: RecordingLogV1
   const links = (Array.isArray(audio) ? audio : audio === undefined || audio === null ? [] : [audio]).map(linkTarget);
   const resolve = (link: string | null): string | null => (link === null ? null : deps.resolveLink(link, note));
   if (log !== null && log.segments.length > 0) {
-    const folder = dirOf(note.path);
+    const folder = vaultDirname(note.path);
     const present = new Set(await deps.list(folder).catch(() => null) ?? log.segments.map((s) => s.file));
     const files: string[] = [];
     for (const [i, seg] of log.segments.entries()) {
-      const own = joinPath(folder, seg.file);
+      const own = joinVaultPath(folder, seg.file);
       if (present.has(seg.file)) { files.push(own); continue; }
       // Gleich viele Links wie Segmente: der Link gleichen Platzes; sonst der Link mit demselben Dateinamen.
       const link = links.length === log.segments.length ? links[i] ?? null : links.find((l) => l !== null && l.split("/").pop() === seg.file) ?? null;
@@ -126,8 +125,8 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
     if ((await deps.engine.status(id)) !== "complete") return fail("engine-missing", id);
   }
 
-  const folder = dirOf(note.path);
-  const logText = await deps.readText(joinPath(folder, RECORDING_LOG_FILE)).catch(() => null);
+  const folder = vaultDirname(note.path);
+  const logText = await deps.readText(joinVaultPath(folder, RECORDING_LOG_FILE)).catch(() => null);
   const log = logText === null ? null : parseRecordingLog(logText);
   const found = await findAudio(note, deps, log);
   if ("missing" in found) return fail("audio-missing", found.missing);
@@ -145,7 +144,7 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
     audio = await readMeetingAudio(found.files, { readBinary: (p) => deps.readBinary(p), createContext: deps.createContext });
   } catch (e) {
     if (e instanceof AudioDecodeError) return fail(e.message.includes("cannot read") ? "audio-missing" : "undecodable", e.message.includes("cannot read") ? e.file : e.message);
-    return fail("undecodable", message(e));
+    return fail("undecodable", errorMessage(e));
   }
   onProgress({ stage: "decode", done: 1, total: 1 });
   const totalSec = audio.pcm.length / audio.sampleRate;
@@ -191,7 +190,7 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
     }
   } catch (e) {
     if (cancelled()) return fail("cancelled", "");
-    return fail("worker-failed", message(e));
+    return fail("worker-failed", errorMessage(e));
   }
   if (cancelled()) return fail("cancelled", "");
 
@@ -223,17 +222,17 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
   onProgress({ stage: "write", done: 0, total: 1 });
   try {
     const name = nextTranscriptName(await deps.list(folder));
-    const path = joinPath(folder, name);
+    const path = joinVaultPath(folder, name);
     await deps.writeText(path, `${JSON.stringify(transcript, null, 2)}\n`);
     try {
       await deps.patchFrontmatter(note, { transcript: `[[${path}]]`, language: settings.meetingLanguage, pd_stage: "transcribed" });
     } catch (e) {
       // Das Transkript liegt im Ordner; nur die Notiz ließ sich nicht ergänzen.
-      return fail("write-failed", `${path}: note not updated (${message(e)})`);
+      return fail("write-failed", `${path}: note not updated (${errorMessage(e)})`);
     }
     onProgress({ stage: "write", done: 1, total: 1 });
     return { transcriptPath: path };
   } catch (e) {
-    return fail("write-failed", message(e));
+    return fail("write-failed", errorMessage(e));
   }
 }

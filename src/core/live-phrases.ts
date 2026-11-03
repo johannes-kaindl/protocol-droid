@@ -32,8 +32,6 @@ export const DEFAULT_CUTTER: PhraseCutterOptions = {
 /** Eine Phrase als Bereich von Schritten, Ende ausgenommen. */
 export interface Phrase { startFrame: number; endFrame: number }
 
-export const frameToSec = (frame: number): number => (frame * LIVE_STEP) / LIVE_SAMPLE_RATE;
-
 export class PhraseCutter {
   private readonly o: PhraseCutterOptions;
   private readonly silenceFrames: number;

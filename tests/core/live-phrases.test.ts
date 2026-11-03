@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIVE_FRAME_SEC, LIVE_STEP, PhraseCutter, SampleBuffer, frameToSec, type Phrase } from "../../src/core/live-phrases";
+import { LIVE_FRAME_SEC, LIVE_STEP, PhraseCutter, SampleBuffer, type Phrase } from "../../src/core/live-phrases";
 
 /** Läufe gleicher Wahrscheinlichkeit durch den Schneider schicken; sammelt die fertigen Phrasen. */
 function run(c: PhraseCutter, ...runs: [number, number][]): Phrase[] {
@@ -103,7 +103,7 @@ describe("PhraseCutter: längste Phrase", () => {
     let prev = 0;
     for (const p of out) {
       expect(p.startFrame).toBe(prev);
-      expect(frameToSec(p.endFrame - p.startFrame)).toBeLessThanOrEqual(25 + LIVE_FRAME_SEC);
+      expect((p.endFrame - p.startFrame) * LIVE_FRAME_SEC).toBeLessThanOrEqual(25 + LIVE_FRAME_SEC);
       prev = p.endFrame;
     }
   });

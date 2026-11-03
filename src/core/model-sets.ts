@@ -1,6 +1,7 @@
 import type { AssetStatus } from "../vendor/code-kit/asset-store";
 import { t, type StringKey } from "../i18n/strings";
-import { ASR_MODELS, assetSet, totalBytes, type AssetSetId } from "./engine-manifest";
+import { totalBytes } from "../vendor/code-kit/asset-store";
+import { ASR_MODELS, assetSet, type AssetSetId } from "./engine-manifest";
 
 /** Die Modellmengen, die die Einstellungen zeigen: Laufzeit, Sprechertrennung, Sprachfindung und je ein Erkennungsmodell. */
 export const MODEL_SET_IDS: readonly AssetSetId[] = ["runtime", "diarization", "vad", ...ASR_MODELS.map((m) => m.id)];

@@ -7,7 +7,8 @@ import {
 } from "../../src/obsidian/recording-session";
 import { findUnfinished, JOURNAL_DIR, type BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
 import { parseRecordingLog, RECORDING_LOG_FILE } from "../../src/core/recording-log";
-import { findUnfinishedIn, recoverAllIn, recoveryRoots } from "../../src/obsidian/recovery";
+import { findUnfinishedIn } from "../../src/vendor/code-kit/chunk-journal";
+import { recoverAllIn, recoveryRoots } from "../../src/obsidian/recovery";
 import { RECORDER_BITS_PER_SECOND, RECORDER_MIME_PREFERENCE } from "../../src/obsidian/recording-session";
 import { savedNotePath, startFromInputs } from "../../src/obsidian/recording-panel";
 import type { RecorderDeps } from "../../src/vendor/code-kit/recorder";

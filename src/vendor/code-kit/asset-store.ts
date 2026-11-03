@@ -27,6 +27,11 @@ export interface AssetSet {
   assets: readonly AssetFile[];
 }
 
+/** The summed `bytes` of a set (for the download size shown before the download). */
+export function totalBytes(set: AssetSet): number {
+  return set.assets.reduce((n, f) => n + f.bytes, 0);
+}
+
 export type AssetStatus = "missing" | "partial" | "complete";
 
 export interface AssetProgress {

@@ -79,6 +79,3 @@ export function assetUrl(file: AssetFile, base: string = `${RELEASE_BASE_URL}/${
   return `${base}/${file.fileName}`;
 }
 
-export function totalBytes(set: AssetSet): number {
-  return set.assets.reduce((n, f) => n + f.bytes, 0);
-}

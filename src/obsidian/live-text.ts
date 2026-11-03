@@ -1,5 +1,6 @@
 import { asrModel, type AssetSetId } from "../core/engine-manifest";
 import type { LiveOptions, WorkerResponse } from "../core/worker-protocol";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 /** Live-Text während der Aufnahme (Plan 2, Aufgabe 11): hält den flüchtigen Text für das Panel. Der Strom selbst gehört `createLiveVad` (ein Strom je Aufnahme, nicht zwei);
  *  dieses Stück bekommt dessen Antworten und die Entscheidung, ob es überhaupt läuft. Der Text wird nie gespeichert und beginnt mit jeder Aufnahme neu. Importiert `obsidian` nicht. */
@@ -109,7 +110,7 @@ export function createLiveText(env: LiveTextEnv): LiveText {
     fail(e) {
       console.error("protocol-droid: live text stopped, the recording goes on", e);
       paused = true;
-      reason = (e instanceof Error ? e.message : String(e)).slice(0, 120);
+      reason = errorMessage(e).slice(0, 120);
       pending = false;
       emit();
     },

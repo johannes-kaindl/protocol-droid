@@ -20,6 +20,15 @@ export function extensionForMime(mime: string): string | null {
   }
 }
 
+const MIME_BY_EXTENSION: Readonly<Record<string, string>> = { m4a: "audio/mp4", webm: "audio/webm", ogg: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav" };
+
+/** Mime type of an audio file by its extension (case-insensitive); `null` for an unknown or missing one. The inverse of {@link extensionForMime}
+ *  for audio containers (`.webm` is `audio/webm`, never `video/webm`; `.mp4` is not listed because it is mostly video). */
+export function mimeForFileName(fileName: string): string | null {
+  const dot = fileName.lastIndexOf(".");
+  return dot === -1 ? null : (MIME_BY_EXTENSION[fileName.slice(dot + 1).toLowerCase()] ?? null);
+}
+
 /** Container aus den ersten Bytes erkennen (für Dateien, deren Mime verloren ging). */
 export function sniffMime(head: Uint8Array): string | null {
   const at = (i: number, s: string): boolean => {
