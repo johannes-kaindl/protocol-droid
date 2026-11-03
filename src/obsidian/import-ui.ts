@@ -1,0 +1,101 @@
+import { FuzzySuggestModal, Notice, TFile, type App } from "obsidian";
+import { decodeToMono } from "../vendor/code-kit/decode-audio";
+import { meetingBody } from "../core/meeting";
+import { IMPORT_EXTENSIONS, isImportExtension } from "../core/import-plan";
+import { t } from "../i18n/strings";
+import { importAudio, type ImportDeps, type ImportResult, type ImportSource } from "./import";
+import { createMeetingFolder } from "./meeting-folder";
+import type { VaultBinaryStore } from "./vault-binary-store";
+import type { vaultNotes } from "./vault-notes";
+
+/** Die Audiodateien des Vaults, die sich importieren lassen (Endung aus `IMPORT_EXTENSIONS`), nach Pfad sortiert. */
+export function importableFiles<F extends { extension: string; path: string }>(files: readonly F[]): F[] {
+  return files.filter((f) => isImportExtension(f.extension.toLowerCase())).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Nutzertext zu einem Importfehler. */
+export function importErrorText(r: Extract<ImportResult, { error: string }>): string {
+  const key = `import.error.${r.error}` as const;
+  return t(key, r.detail);
+}
+
+class AudioFileModal extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private readonly onPick: (file: TFile) => void) {
+    super(app);
+    this.setPlaceholder(t("import.placeholder"));
+  }
+  getItems(): TFile[] { return importableFiles(this.app.vault.getFiles()); }
+  getItemText(file: TFile): string { return file.path; }
+  onChooseItem(file: TFile): void { this.onPick(file); }
+}
+
+/** Öffnet den Dateidialog des Geräts (auch am iPhone). `null`, wenn der Nutzer abbricht. */
+export function pickDeviceFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = activeDocument.createEl("input", { attr: { type: "file", accept: IMPORT_EXTENSIONS.map((e) => `.${e}`).join(",") } });
+    input.addEventListener("change", () => { resolve(input.files?.[0] ?? null); input.remove(); });
+    input.addEventListener("cancel", () => { resolve(null); input.remove(); });
+    input.click();
+  });
+}
+
+/** Die Fäden, die der Import braucht; `main.ts` reicht sie durch. */
+export interface ImportEnv {
+  app: App;
+  store: VaultBinaryStore;
+  notes: ReturnType<typeof vaultNotes>;
+  rootFolder(): string;
+}
+
+function importDeps(env: ImportEnv): ImportDeps {
+  const { app, store, notes } = env;
+  return {
+    readBinary: (path) => app.vault.adapter.readBinary(path),
+    stat: async (path) => {
+      const st = await app.vault.adapter.stat(path);
+      return st === null ? null : { mtime: st.mtime };
+    },
+    decode: (bytes) => decodeToMono(bytes, 16000, (c, n, r) => new OfflineAudioContext(c, n, r)),
+    async createMeeting(base, frontmatter) {
+      const made = await createMeetingFolder({ store, createNote: (p, fm, body) => notes.createNote(p, fm, body) }, env.rootFolder(), base, frontmatter, meetingBody());
+      return { folder: made.folder, notePath: made.notePath };
+    },
+    async discardMeeting(created) {
+      await notes.removeNote({ path: () => created.notePath });
+      await store.rmdir(created.folder, true);
+    },
+    writeBinary: (path, data) => store.writeBinary(path, data),
+    writeText: (path, text) => {
+      const bytes = new TextEncoder().encode(text);
+      return store.writeBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    },
+  };
+}
+
+/** Importiert und meldet das Ergebnis; bei Erfolg wird die Notiz geöffnet. */
+export async function runImport(env: ImportEnv, src: ImportSource, label: string, open: (notePath: string) => void): Promise<void> {
+  const working = new Notice(t("import.working", label), 0);
+  let result: ImportResult;
+  try {
+    result = await importAudio(src, importDeps(env));
+  } finally {
+    working.hide();
+  }
+  if ("error" in result) {
+    new Notice(importErrorText(result), 10000);
+    return;
+  }
+  new Notice(t("import.done", result.notePath));
+  open(result.notePath);
+}
+
+export function importFromVault(env: ImportEnv, open: (notePath: string) => void): void {
+  new AudioFileModal(env.app, (file) => { void runImport(env, { kind: "vault", path: file.path }, file.name, open); }).open();
+}
+
+export async function importFromDevice(env: ImportEnv, open: (notePath: string) => void): Promise<void> {
+  const file = await pickDeviceFile();
+  if (file === null) return;
+  const bytes = await file.arrayBuffer();
+  await runImport(env, { kind: "file", name: file.name, modified: new Date(file.lastModified), bytes }, file.name, open);
+}

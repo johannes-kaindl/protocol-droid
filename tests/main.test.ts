@@ -81,7 +81,7 @@ describe("ProtocolDroidPlugin", () => {
     // Der Obsidian-Mock sammelt Befehle und Ansichten in öffentlichen Feldern, die die echten Typen nicht kennen.
     const mock = plugin as unknown as { commands: { id: string; checkCallback(checking: boolean): boolean }[]; views: Record<string, unknown> };
     const ids = mock.commands.map((c) => c.id).sort();
-    expect(ids).toEqual(["open", "pause-recording", "recover", "toggle-recording"]);
+    expect(ids).toEqual(["import-file", "import-vault", "open", "pause-recording", "recover", "toggle-recording"]);
     expect(Object.keys(mock.views)).toEqual(["protocol-droid-view"]);
     const recover = mock.commands.find((c) => c.id === "recover");
     plugin.unfinished = [];

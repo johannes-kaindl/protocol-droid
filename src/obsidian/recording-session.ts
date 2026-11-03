@@ -21,10 +21,11 @@ import {
   type RecorderHandle,
   type RecorderStartError,
 } from "../vendor/code-kit/recorder";
-import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
+import { joinVaultPath } from "../vendor/kit/vault-path";
 import { meetingBaseName, meetingBody, meetingFrontmatter } from "../core/meeting";
 import { initialSession, reduceSession, tick, type SessionEffect, type SessionInput, type SessionModel } from "../core/session-machine";
 import { buildRecordingLog } from "../core/recording-log";
+import { createMeetingFolder, type NoteRef } from "./meeting-folder";
 import { audioFileName, canon, extFor, logEvents, message, mimeForFile, writeRecordingLog } from "./recovery";
 
 export { recoverAll } from "./recovery";
@@ -65,8 +66,7 @@ export interface SessionView {
   warning: string | null;
 }
 
-/** Verweis auf die Notiz: `path()` liefert immer den aktuellen Pfad, auch nach einer Umbenennung (hinter der Datei, nicht hinter dem Pfad). */
-export interface NoteRef { path(): string }
+export type { NoteRef };
 
 export interface RecordingSessionDeps {
   store: BinaryStore;
@@ -91,14 +91,6 @@ export interface SessionSettings {
 
 function startErrorText(r: RecorderStartError): string {
   return r.kind === "failed" ? `start-failed: ${r.message}` : `${r.kind}: ${r.message}`;
-}
-
-async function ensureDir(store: BinaryStore, dir: string): Promise<void> {
-  let acc = "";
-  for (const part of normalizeVaultDir(dir).split("/").filter((p) => p !== "")) {
-    acc = acc === "" ? part : `${acc}/${part}`;
-    if (!(await store.exists(acc))) await store.mkdir(acc);
-  }
 }
 
 interface Cycle {
@@ -430,22 +422,17 @@ export class RecordingSession {
    *  Jeder Schritt trägt sein Ergebnis sofort ein, damit `abandonMeeting` auch einen halb fertigen Anfang aufräumt. */
   private async createMeeting(): Promise<void> {
     const { store } = this.deps;
-    const root = normalizeVaultDir(this.settings().rootFolder);
-    await ensureDir(store, root);
-    const base = meetingBaseName(this.startedAt, this.title);
-    let name = base;
-    let n = 1;
-    while (await store.exists(joinVaultPath(root, name))) name = `${base}-${++n}`;
-    const folder = joinVaultPath(root, name);
-    await store.mkdir(folder);
-    this.folder = folder;
-    this.note = await this.deps.createNote(
-      joinVaultPath(folder, `${name}.md`),
-      meetingFrontmatter({ start: this.startedAt, title: this.title, announced: this.announced, audio: [] }),
+    const made = await createMeetingFolder(
+      this.deps,
+      this.settings().rootFolder,
+      meetingBaseName(this.startedAt, this.title),
+      () => meetingFrontmatter({ start: this.startedAt, title: this.title, announced: this.announced, audio: [] }),
       meetingBody(),
+      (folder) => { this.folder = folder; },
     );
-    try { await this.deps.rememberRoot?.(root); } catch (e) { console.error("protocol-droid: remembering the recording folder failed", e); }
-    this.journal = await openJournal(store, folder, () => this.deps.now());
+    this.note = made.note;
+    try { await this.deps.rememberRoot?.(made.root); } catch (e) { console.error("protocol-droid: remembering the recording folder failed", e); }
+    this.journal = await openJournal(store, made.folder, () => this.deps.now());
   }
 
   /** Räumt Ordner, Notiz und Journal einer Aufnahme weg, die nie Audio bekommen hat (Entladen oder Fehler während des Anlegens).

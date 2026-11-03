@@ -14,6 +14,7 @@ import { t } from "./i18n/strings";
 import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
+import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
 export type ProtocolDroidSettings = SessionSettings & {
@@ -57,6 +58,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   };
 
   private deps: RecordingSessionDeps | null = null;
+  private importEnv: ImportEnv | null = null;
   private unbindStatusBar: (() => void) | null = null;
   private unbindNotices: (() => void) | null = null;
 
@@ -67,8 +69,10 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.settings.rootFolder = normalizePath(this.settings.rootFolder); // der Vergleich mit Adapter-Pfaden (activeFolder) braucht die normalisierte Form
 
     const notes = vaultNotes(this.app);
+    const store = new VaultBinaryStore(this.app.vault.adapter);
+    this.importEnv = { app: this.app, store, notes, rootFolder: () => this.settings.rootFolder };
     this.deps = {
-      store: new VaultBinaryStore(this.app.vault.adapter),
+      store,
       recorderDeps: browserRecorderDeps(),
       now: () => new Date(),
       createNote: (path, fm, body) => notes.createNote(path, fm, body),
@@ -133,6 +137,17 @@ export default class ProtocolDroidPlugin extends Plugin {
       },
     });
     this.addCommand({ id: "open", name: t("cmd.open"), callback: () => { void this.openView(); } });
+    const openNote = (path: string): void => { void this.app.workspace.openLinkText(path, "", false); };
+    this.addCommand({
+      id: "import-vault",
+      name: t("cmd.importVault"),
+      callback: () => { if (this.importEnv !== null) importFromVault(this.importEnv, openNote); },
+    });
+    this.addCommand({
+      id: "import-file",
+      name: t("cmd.importFile"),
+      callback: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, openNote); },
+    });
     this.addCommand({
       id: "recover",
       name: t("cmd.recover"),

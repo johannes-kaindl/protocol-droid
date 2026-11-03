@@ -10,7 +10,11 @@ export interface MeetingMeta {
   announced: boolean;
   audio: string[];
   end?: Date;
+  /** Woher das Audio stammt; Notizen aus Plan 1 haben das Feld nicht und gelten als `recording`. */
+  source?: MeetingSource;
 }
+
+export type MeetingSource = "recording" | "import";
 
 /** Marken der Zone, unter die spätere Pläne schreiben, ohne Text außerhalb zu berühren (Spec §3, Fehlschlag 6).
  *  Obsidian-Kommentare: im Lesemodus unsichtbar. */
@@ -45,6 +49,7 @@ export function meetingFrontmatter(m: MeetingMeta): Record<string, unknown> {
     speakers: {},
     recording_announced: m.announced,
     audio: m.audio.map((p) => `[[${p}]]`),
+    source: m.source ?? "recording",
     pd_stage: "recorded",
     pd_version: 1,
   };

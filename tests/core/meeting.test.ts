@@ -36,7 +36,7 @@ describe("meetingFrontmatter", () => {
     const fm = meetingFrontmatter({ start, title: "x", announced: true, audio: ["Besprechungen/2026-11-02 1430 x/aufnahme.webm"] });
     expect(Object.keys(fm)).toEqual([
       "type", "date", "start", "end", "duration_min", "location", "participants", "agenda", "speakers",
-      "recording_announced", "audio", "pd_stage", "pd_version",
+      "recording_announced", "audio", "source", "pd_stage", "pd_version",
     ]);
     expect(fm).toEqual({
       type: "meeting",
@@ -50,9 +50,15 @@ describe("meetingFrontmatter", () => {
       speakers: {},
       recording_announced: true,
       audio: ["[[Besprechungen/2026-11-02 1430 x/aufnahme.webm]]"],
+      source: "recording",
       pd_stage: "recorded",
       pd_version: 1,
     });
+  });
+
+  it("source ist recording, wenn nichts gesetzt ist, und import für importiertes Audio", () => {
+    expect(meetingFrontmatter({ start, title: "x", announced: false, audio: [] })["source"]).toBe("recording");
+    expect(meetingFrontmatter({ start, title: "x", announced: false, audio: [], source: "import" })["source"]).toBe("import");
   });
 
   it("end und duration_min kommen aus der wanduhr inklusive pausen", () => {
