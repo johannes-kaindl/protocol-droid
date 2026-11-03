@@ -40,6 +40,8 @@ class FakeStore {
     return new TextEncoder().encode(key === "worker" ? "worker-source" : `buf:${key}`).buffer as ArrayBuffer;
   }
   async discard(set: ModelAssetSet, key: string): Promise<void> { this.discarded.push(`${set.id}/${key}`); }
+  removed: { set: string; keepAlive: string[] }[] = [];
+  async remove(set: ModelAssetSet, keepAlive: ModelAssetSet[] = []): Promise<void> { this.removed.push({ set: set.id, keepAlive: keepAlive.map((s) => s.id) }); }
 }
 
 class FakeWorker implements WorkerLike {
@@ -112,6 +114,16 @@ describe("EngineHost", () => {
     expect(workers).toHaveLength(1);
     expect(sent.filter((m) => m.type === "load")).toHaveLength(1);
     expect(store.verifiedReads).toHaveLength(4); // nichts zweimal gelesen, solange der Worker läuft
+  });
+
+  it("remove beendet den worker (er hält die Modelle) und lässt Dateien anderer vollständiger Mengen im Speicher", async () => {
+    const { host, store, workers } = make();
+    await host.ensure(["runtime", "diarization"]);
+    await host.remove("diarization", ["runtime"]);
+    expect(workers[0]?.terminated).toBe(true);
+    expect(store.removed).toEqual([{ set: "diarization", keepAlive: ["runtime"] }]);
+    await host.ensure(["runtime", "diarization"]); // der nächste Lauf lädt neu
+    expect(workers).toHaveLength(2);
   });
 
   it("init-zeitlimit beendet den worker mit meldung", async () => {

@@ -1,16 +1,19 @@
 import { ItemView, type App, type WorkspaceLeaf } from "obsidian";
-import { buildHubInto, type HubController } from "../vendor/kit-obsidian/hub";
+import { buildHubInto, type HubController, type HubPanel } from "../vendor/kit-obsidian/hub";
 import { t } from "../i18n/strings";
 import { RecordingPanel, type LivePanelDeps } from "./recording-panel";
 import type { RecordingSession } from "./recording-session";
+import { MeetingsPanel, type MeetingsHost } from "./meetings-panel";
+
+export type HubTabId = "recording" | "meetings";
 
 /** Der EINE Ansichtstyp des Plugins (UI-STANDARD §1, Hub §4). */
 export const VIEW_TYPE_PROTOCOL_DROID = "protocol-droid-view";
 
 export class ProtocolDroidView extends ItemView {
-  private hub: HubController<"recording"> | null = null;
+  private hub: HubController<HubTabId> | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession, private readonly live?: LivePanelDeps) {
+  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession, private readonly live?: LivePanelDeps, private readonly meetings?: MeetingsHost) {
     super(leaf);
   }
 
@@ -19,7 +22,9 @@ export class ProtocolDroidView extends ItemView {
   getIcon(): string { return "mic"; }
 
   onOpen(): Promise<void> {
-    this.hub = buildHubInto(this.contentEl, [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live)], "recording", { rootClasses: ["pd-hub"] });
+    const panels: HubPanel<HubTabId>[] = [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live)];
+    if (this.meetings !== undefined) panels.push(new MeetingsPanel(this.meetings));
+    this.hub = buildHubInto<HubTabId>(this.contentEl, panels, "recording", { rootClasses: ["pd-hub"] });
     return Promise.resolve();
   }
 

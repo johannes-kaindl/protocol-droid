@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { Platform, makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { RecordingSession } from "../src/obsidian/recording-session";
 import { getLang, setLang } from "../src/vendor/code-kit/i18n";
 import ProtocolDroidPlugin from "../src/main";
 
@@ -55,11 +56,11 @@ describe("ProtocolDroidPlugin", () => {
 
   it("Einstellungen haben die Vorgaben und übernehmen Gespeichertes", async () => {
     const plugin = await loaded();
-    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: false, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
+    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
     const other = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
     await other.saveData({ rootFolder: "Sitzungen", keepScreenOn: false });
     await other.onload();
-    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: false, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
+    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: "off" });
   });
 
   it("onload findet unfertige Aufnahmen nach onLayoutReady", async () => {
@@ -148,5 +149,69 @@ describe("ProtocolDroidPlugin", () => {
     vi.spyOn(session, "state").mockReturnValue("idle");
     toggle?.callback();
     expect(start).toHaveBeenCalledWith("Test Mac", true);
+  });
+
+  describe("automatisch transkribieren", () => {
+    type Auto = { maybeAutoTranscribe(path: string): void };
+    async function ready(over: { auto?: boolean } = {}): Promise<{ plugin: ProtocolDroidPlugin; start: ReturnType<typeof vi.fn>; auto: Auto }> {
+      const plugin = await loaded();
+      plugin.settings.autoTranscribe = over.auto ?? true;
+      // Modelle gelten als geladen: die Attrappe meldet jede Menge als vollständig.
+      plugin.engine = { status: async () => "complete", dispose: () => undefined } as never;
+      await plugin.models.refresh();
+      const start = vi.fn(() => true);
+      plugin.jobs.start = start;
+      return { plugin, start, auto: plugin as unknown as Auto };
+    }
+
+    it("startet mit der Einstellung, geladenen Modellen und ohne laufende Aufnahme", async () => {
+      const { auto, start } = await ready();
+      auto.maybeAutoTranscribe("PD/a/a.md");
+      expect(start).toHaveBeenCalledWith("PD/a/a.md");
+    });
+
+    it("tut nichts ohne Einstellung, ohne Modelle, am iPhone und während einer Aufnahme", async () => {
+      const off = await ready({ auto: false });
+      off.auto.maybeAutoTranscribe("x.md");
+      expect(off.start).not.toHaveBeenCalled();
+
+      const noModels = await ready();
+      noModels.plugin.engine = { status: async () => "missing", dispose: () => undefined } as never;
+      await noModels.plugin.models.refresh();
+      noModels.auto.maybeAutoTranscribe("x.md");
+      expect(noModels.start).not.toHaveBeenCalled();
+
+      const rec = await ready();
+      vi.spyOn(rec.plugin.session!, "state").mockReturnValue("recording");
+      rec.auto.maybeAutoTranscribe("x.md");
+      expect(rec.start).not.toHaveBeenCalled();
+
+      const phone = await ready();
+      (Platform as { isMobile: boolean }).isMobile = true;
+      try { phone.auto.maybeAutoTranscribe("x.md"); } finally { (Platform as { isMobile: boolean }).isMobile = false; }
+      expect(phone.start).not.toHaveBeenCalled();
+    });
+
+    it("nach dem Speichern einer Aufnahme (Zustand done) startet die Automatik, nicht bei anderen Zustandswechseln", async () => {
+      const callbacks: ((v: unknown) => void)[] = [];
+      const spy = vi.spyOn(RecordingSession.prototype, "subscribe").mockImplementation((fn) => { callbacks.push(fn as never); return () => undefined; });
+      try {
+        const { start } = await (async () => {
+          const plugin = await loaded();
+          plugin.engine = { status: async () => "complete", dispose: () => undefined } as never;
+          await plugin.models.refresh();
+          const start = vi.fn(() => true);
+          plugin.jobs.start = start;
+          return { start };
+        })();
+        const feed = (state: string, notePath: string | null): void => { for (const cb of callbacks) cb({ model: { state }, notePath, quality: null, folder: null, warning: null }); };
+        feed("recording", "PD/a/a.md");
+        expect(start).not.toHaveBeenCalled();
+        feed("done", "PD/a/a.md");
+        expect(start).toHaveBeenCalledWith("PD/a/a.md");
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

@@ -1,7 +1,8 @@
-import { Notice, type App, type TFile } from "obsidian";
+import { Notice, type App } from "obsidian";
 import { t, type StringKey } from "../i18n/strings";
 import type { EngineHost } from "./engine-host";
 import { runStage1, type Stage1Deps, type Stage1Progress, type Stage1Result } from "./stage1";
+import type { JobState } from "./transcribe-jobs";
 import type { ProtocolDroidSettings } from "../main";
 import type { SessionModel } from "../core/session-machine";
 import type { vaultNotes } from "./vault-notes";
@@ -43,7 +44,10 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
   };
 }
 
-export function stage1ProgressText(p: Stage1Progress): string {
+/** Fortschrittstext der Stufe. Die Stufe `asr` meldet keinen belastbaren Fortschritt (offene Task im Cockpit): nur das Wort der Stufe, keine Zahl. */
+export function stage1ProgressText(p: Stage1Progress | null): string {
+  if (p === null) return t("stage1.working.decode");
+  if (p.stage === "asr") return t("stage1.working.asrOpen");
   return t(`stage1.working.${p.stage}` as StringKey, p.done, p.total);
 }
 
@@ -53,17 +57,31 @@ export function stage1ResultText(r: Stage1Result): string {
   return t("stage1.done", r.transcriptPath);
 }
 
-/** Läuft Stufe 1 für `file` und meldet Fortschritt und Ergebnis als Notice. */
-export async function transcribeNote(env: Stage1Env, file: TFile, signal: AbortSignal = new AbortController().signal): Promise<Stage1Result> {
+/** Hinweis an den Nutzer, wenn ein Lauf endet (Panel, Befehl und Automatik teilen ihn). */
+export function noticeForResult(r: Stage1Result): void {
+  new Notice(stage1ResultText(r), "error" in r ? 10000 : 6000);
+}
+
+/** Läuft Stufe 1 für die Notiz `path` (die Fäden der Obsidian-Schicht verdrahtet `depsFor`). */
+export function runTranscription(env: Stage1Env, path: string, onProgress: (p: Stage1Progress) => void, signal: AbortSignal): Promise<Stage1Result> {
   const engine = env.engine();
-  if (engine === null) return { error: "engine-missing", detail: "desktop only" };
-  const working = new Notice(t("stage1.working.decode"), 0);
-  let result: Stage1Result;
-  try {
-    result = await runStage1(file, depsFor(env, engine), (p) => working.setMessage(stage1ProgressText(p)), signal);
-  } finally {
-    working.hide();
-  }
-  new Notice(stage1ResultText(result), "error" in result ? 10000 : 6000);
-  return result;
+  if (engine === null) return Promise.resolve({ error: "engine-missing", detail: "desktop only" });
+  return runStage1({ path }, depsFor(env, engine), onProgress, signal);
+}
+
+/** Solange ein Lauf läuft, steht ein Hinweis mit dem Stand da: auch wer den Befehl benutzt oder die Automatik, sieht ihn, ohne das Panel zu öffnen. Gibt die Abmeldung zurück. */
+export function bindJobNotice(jobs: { subscribe(fn: () => void): () => void; current(): JobState | null }): () => void {
+  let shown: Notice | null = null;
+  const off = jobs.subscribe(() => {
+    const job = jobs.current();
+    if (job === null) {
+      shown?.hide();
+      shown = null;
+      return;
+    }
+    const text = stage1ProgressText(job.progress);
+    if (shown === null) shown = new Notice(text, 0);
+    else shown.setMessage(text);
+  });
+  return () => { off(); shown?.hide(); shown = null; };
 }

@@ -26,7 +26,7 @@ export interface Clock {
 }
 
 export interface EngineHostDeps {
-  store: Pick<AssetStore, "status" | "download" | "getVerified" | "discard">;
+  store: Pick<AssetStore, "status" | "download" | "getVerified" | "discard" | "remove">;
   makeWorker(source: string): WorkerLike;
   clock: Clock;
   /** Worker nach Untätigkeit freigeben (Modelle im Speicher). Vorgabe 5 min. */
@@ -72,6 +72,14 @@ export class EngineHost {
 
   async download(sets: AssetSetId[], onProgress: (p: AssetProgress) => void, signal: AbortSignal): Promise<void> {
     for (const id of sets) await this.deps.store.download(this.setOf(id), onProgress, signal);
+  }
+
+  /** Entfernt die Dateien der Menge aus dem Speicher; Dateien, die eine andere vollständige Menge aus `keepAlive` braucht, bleiben.
+   *  Der Worker wird beendet (er hält die Modelle im Speicher; der nächste Lauf lädt neu), laufende Aufträge scheitern mit „models removed“. */
+  async remove(set: AssetSetId, keepAlive: readonly AssetSetId[] = []): Promise<void> {
+    this.assertLive();
+    if (this.worker !== null) this.onFatal("models removed");
+    await this.deps.store.remove(this.setOf(set), keepAlive.map((id) => this.setOf(id)));
   }
 
   /** Prüft, was gebraucht wird (die geprüften Bytes sind zugleich die verwendeten), startet den Blob-Worker, schickt `init` und je Menge `load`.

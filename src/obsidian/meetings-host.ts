@@ -1,0 +1,77 @@
+import { Notice, Platform, type App } from "obsidian";
+import { meetingRows, requiredSets, type TranscribeContext } from "../core/meetings-list";
+import { parseTranscript } from "../core/transcript";
+import { t } from "../i18n/strings";
+import { isRecordingState, stage1ResultText } from "./stage1-ui";
+import type { MeetingsHost } from "./meetings-panel";
+import type { ModelsController } from "./models-controller";
+import type { TranscribeJobs } from "./transcribe-jobs";
+import type { ProtocolDroidSettings } from "../main";
+import type { SessionModel } from "../core/session-machine";
+
+/** Die Fäden des Panels „Besprechungen“, die `main.ts` besitzt. */
+export interface MeetingsHostEnv {
+  app: App;
+  settings(): ProtocolDroidSettings;
+  models: ModelsController;
+  jobs: TranscribeJobs;
+  sessionState(): SessionModel["state"];
+  openNote(path: string): void;
+  importVault(): void;
+  importFile(): void;
+  /** Meldet jede Änderung, die die Liste betrifft; der Wirt hängt sich dort ein. */
+  subscribe(fn: () => void): () => void;
+}
+
+/** Was „Transkribieren“ jetzt im Weg steht; auch die Automatik fragt hier. */
+export function transcribeContext(env: Pick<MeetingsHostEnv, "settings" | "models" | "jobs" | "sessionState">): TranscribeContext {
+  return {
+    mobile: Platform.isMobile,
+    recording: isRecordingState(env.sessionState()),
+    missing: env.models.missing(requiredSets(env.settings().asrModel)),
+    busy: env.jobs.current() !== null,
+  };
+}
+
+/** Pfad des Transkripts einer Besprechung: der Link `transcript` der Notiz (Stufe 1 setzt ihn auf die neueste Fassung), sonst `transkript.json` im Ordner der Notiz. */
+async function readTranscriptOf(app: App, notePath: string) {
+  const fm = app.metadataCache.getCache(notePath)?.frontmatter;
+  const raw: unknown = fm?.["transcript"];
+  const link = typeof raw === "string" ? /^\s*\[\[([^\]|#]+)/.exec(raw)?.[1]?.trim() : undefined;
+  const folder = notePath.slice(0, Math.max(0, notePath.lastIndexOf("/")));
+  const candidates = [
+    ...(link === undefined ? [] : [app.metadataCache.getFirstLinkpathDest(link, notePath)?.path ?? link]),
+    folder === "" ? "transkript.json" : `${folder}/transkript.json`,
+  ];
+  for (const path of candidates) {
+    if (!(await app.vault.adapter.exists(path))) continue;
+    return parseTranscript(await app.vault.adapter.read(path));
+  }
+  return null;
+}
+
+export function createMeetingsHost(env: MeetingsHostEnv): MeetingsHost {
+  const { app } = env;
+  return {
+    rows: () => {
+      // Die Frontmatter-Spalte liest erst, wer im Zielordner liegt (`meetingRows` prüft den Ordner zuerst): kein Cache-Zugriff für den Rest des Vaults.
+      const entries = app.vault.getMarkdownFiles().map((f) => ({ path: f.path, get frontmatter() { return app.metadataCache.getFileCache(f)?.frontmatter; } }));
+      return meetingRows(entries, env.settings().rootFolder);
+    },
+    context: () => transcribeContext(env),
+    job: () => env.jobs.current(),
+    lastError: (path) => {
+      const r = env.jobs.lastResult(path);
+      return r !== null && "error" in r && r.error !== "cancelled" ? stage1ResultText(r) : null;
+    },
+    transcribe: (path) => {
+      if (!env.jobs.start(path)) new Notice(t("meetings.blocked.busy"));
+    },
+    abort: () => { env.jobs.abort(); },
+    readTranscript: (notePath) => readTranscriptOf(app, notePath),
+    openNote: (path) => { env.openNote(path); },
+    importVault: () => { env.importVault(); },
+    importFile: () => { env.importFile(); },
+    subscribe: (fn) => env.subscribe(fn),
+  };
+}

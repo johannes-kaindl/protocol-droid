@@ -18,7 +18,11 @@ import { defaultAsrModel, type AssetSetId } from "./core/engine-manifest";
 import { buildStreamArea } from "./vendor/kit-obsidian/stream-area";
 import { createLiveVad } from "./obsidian/live-vad";
 import { createLiveText, type LiveText } from "./obsidian/live-text";
-import { transcribeNote, type Stage1Env } from "./obsidian/stage1-ui";
+import { bindJobNotice, noticeForResult, runTranscription, type Stage1Env } from "./obsidian/stage1-ui";
+import { ModelsController } from "./obsidian/models-controller";
+import { TranscribeJobs } from "./obsidian/transcribe-jobs";
+import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host";
+import { transcribeBlock } from "./core/meetings-list";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
@@ -30,7 +34,7 @@ export type ProtocolDroidSettings = SessionSettings & {
   meetingLanguage: "de" | "en" | "auto";
   /** Modell der Spracherkennung (Menge aus `ASR_MODELS`); Vorgabe nach der Messung (decisions.md). */
   asrModel: AssetSetId;
-  /** Stufe 1 startet von selbst, wenn eine Aufnahme gespeichert ist. */
+  /** Stufe 1 startet von selbst nach dem Speichern einer Aufnahme und nach einem Import, am Desktop, sobald die Modelle geladen sind und keine Aufnahme läuft. Vorgabe: an; ohne Modelle tut es nichts. */
   autoTranscribe: boolean;
   /** Während der Aufnahme entscheidet das Modell (Silero), was Sprache ist; Desktop mit geladenem Modell. */
   modelVad: boolean;
@@ -44,7 +48,7 @@ export type ProtocolDroidSettings = SessionSettings & {
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "off";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: true, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {
@@ -91,6 +95,15 @@ export default class ProtocolDroidPlugin extends Plugin {
   /** Live-Text der laufenden Aufnahme (Plan 2, Aufgabe 11); der Strom gehört `liveVad`. */
   liveText!: LiveText;
   private stage1Env: Stage1Env | null = null;
+  /** Laden, Abbrechen und Entfernen der Modelle (Einstellungen) und der gemerkte Stand (Panel, Automatik). */
+  models!: ModelsController;
+  /** Der eine Lauf von Stufe 1; Panel, Befehl und Automatik teilen ihn. */
+  jobs!: TranscribeJobs;
+  private readonly meetingListeners = new Set<() => void>();
+  private unbindJobNotice: (() => void) | null = null;
+  private unbindAuto: (() => void) | null = null;
+  /** Abmeldungen, die `onunload` ruft (Modelle, Lauf, Einstellungen). */
+  private readonly unbinders: (() => void)[] = [];
   private unbindStatusBar: (() => void) | null = null;
   private unbindNotices: (() => void) | null = null;
 
@@ -111,6 +124,12 @@ export default class ProtocolDroidPlugin extends Plugin {
       model: () => this.settings.liveModel,
       language: () => this.settings.meetingLanguage,
     });
+    this.models = new ModelsController({ engine: () => this.engine, onStatusChanged: () => { void this.refreshVadReady(); } });
+    this.jobs = new TranscribeJobs(
+      (path, onProgress, signal) => runTranscription(this.stage1Env as Stage1Env, path, onProgress, signal),
+      (_path, result) => { noticeForResult(result); },
+    );
+    this.unbindJobNotice = bindJobNotice(this.jobs);
     this.deps = {
       store,
       recorderDeps: browserRecorderDeps(),
@@ -134,21 +153,37 @@ export default class ProtocolDroidPlugin extends Plugin {
     };
     this.session = new RecordingSession(this.deps, () => this.settings);
     this.rebuildEngine();
+    void this.models.refresh();
     void this.refreshVadReady();
 
     const session = this.session;
     // Live-Bereich: Streaming-Antwortbereich des Kits (UI-STANDARD §8), nur Tail; der Gedankenblock entsteht nie (lazy), Statuszeile bestückt das Panel.
     const live = { text: this.liveText, buildArea: (parent: HTMLElement) => buildStreamArea(parent, { strings: { reasoning: "" } }) };
-    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live));
+    const meetings = createMeetingsHost({
+      app: this.app,
+      settings: () => this.settings,
+      models: this.models,
+      jobs: this.jobs,
+      sessionState: () => this.session?.state() ?? "idle",
+      openNote: (path) => { void this.app.workspace.openLinkText(path, "", false); },
+      importVault: () => { if (this.importEnv !== null) importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
+      importFile: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
+      subscribe: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
+    });
+    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings));
+    this.bindMeetingChanges(session);
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
     this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
     this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
-    this.addSettingTab(new ProtocolDroidSettingTab(this.app, this, {
+    const tab = new ProtocolDroidSettingTab(this.app, this, {
       settings: this.settings,
       saveSettings: () => this.saveSettings(),
       listDevices: browserDevices,
-    }));
+      ...(Platform.isMobile ? {} : { models: this.models }),
+    });
+    this.addSettingTab(tab);
+    this.unbinders.push(tab.watchModels());
 
     this.registerDomEvent(document, "visibilitychange", () => {
       void this.session?.handleVisibility(document.visibilityState === "visible");
@@ -188,16 +223,15 @@ export default class ProtocolDroidPlugin extends Plugin {
       },
     });
     this.addCommand({ id: "open", name: t("cmd.open"), callback: () => { void this.openView(); } });
-    const openNote = (path: string): void => { void this.app.workspace.openLinkText(path, "", false); };
     this.addCommand({
       id: "import-vault",
       name: t("cmd.importVault"),
-      callback: () => { if (this.importEnv !== null) importFromVault(this.importEnv, openNote); },
+      callback: () => { if (this.importEnv !== null) importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
     });
     this.addCommand({
       id: "import-file",
       name: t("cmd.importFile"),
-      callback: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, openNote); },
+      callback: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
     });
     this.addCommand({
       id: "transcribe",
@@ -208,7 +242,7 @@ export default class ProtocolDroidPlugin extends Plugin {
         if (file === null || file.extension !== "md") return false;
         if (!checking) {
           if (this.app.metadataCache.getFileCache(file)?.frontmatter?.["type"] !== "meeting") new Notice(t("stage1.notAMeeting"));
-          else void transcribeNote(this.stage1Env, file);
+          else if (!this.jobs.start(file.path)) new Notice(t("meetings.blocked.busy"));
         }
         return true;
       },
@@ -221,6 +255,44 @@ export default class ProtocolDroidPlugin extends Plugin {
         if (!checking) void this.recoverWithNotice();
         return true;
       },
+    });
+  }
+
+  /** Nach einem Import: Notiz öffnen und, wenn eingestellt, Stufe 1 starten. */
+  private onImported(notePath: string): void {
+    void this.app.workspace.openLinkText(notePath, "", false);
+    this.maybeAutoTranscribe(notePath);
+  }
+
+  /** „Automatisch transkribieren“: nur am Desktop, nur mit Einstellung, nur wenn nichts im Weg steht (Modelle geladen, keine Aufnahme, kein anderer Lauf). Still, sonst. */
+  private maybeAutoTranscribe(notePath: string): void {
+    if (Platform.isMobile || !this.settings.autoTranscribe || this.engine === null) return;
+    if (transcribeBlock(transcribeContext({ settings: () => this.settings, models: this.models, jobs: this.jobs, sessionState: () => this.session?.state() ?? "idle" })) !== null) return;
+    this.jobs.start(notePath);
+  }
+
+  private notifyMeetings(): void {
+    for (const fn of this.meetingListeners) {
+      try { fn(); } catch (e) { console.error("protocol-droid: a meetings subscriber failed", e); }
+    }
+  }
+
+  /** Das Panel „Besprechungen“ zeichnet neu, wenn sich Notizen, Aufnahmezustand, Modelle oder der Lauf ändern; ein gespeicherte Aufnahme startet die Automatik. */
+  private bindMeetingChanges(session: RecordingSession): void {
+    const inRoot = (path: string): boolean => path.startsWith(`${this.settings.rootFolder}/`);
+    this.registerEvent(this.app.metadataCache.on("changed", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
+    this.registerEvent(this.app.vault.on("create", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
+    this.registerEvent(this.app.vault.on("delete", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
+    this.registerEvent(this.app.vault.on("rename", () => { this.notifyMeetings(); }));
+    this.unbinders.push(this.models.subscribe((e) => { if (e === "state") this.notifyMeetings(); }));
+    this.unbinders.push(this.jobs.subscribe(() => { this.notifyMeetings(); }));
+    let prev = "idle";
+    this.unbindAuto = session.subscribe((v) => {
+      const state = v.model.state;
+      if (state === prev) return; // die Sitzung meldet auch Pegel und Zeit: nur Zustandswechsel betreffen die Liste
+      prev = state;
+      this.notifyMeetings();
+      if (state === "done" && v.notePath !== null) this.maybeAutoTranscribe(v.notePath);
     });
   }
 
@@ -259,6 +331,10 @@ export default class ProtocolDroidPlugin extends Plugin {
     // Obsidian wartet nicht auf Versprechen; die bereits geschriebenen Teile sind die Sicherung.
     this.unbindStatusBar?.();
     this.unbindNotices?.();
+    this.unbindJobNotice?.();
+    this.unbindAuto?.();
+    for (const off of this.unbinders.splice(0)) off();
+    this.jobs.abort();
     void this.session?.unload();
   }
 
