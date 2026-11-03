@@ -56,3 +56,7 @@ Gemessen auf dem M5 (Matrix K1, danach volle Stufe 1 auf K5 und K6); Bericht im 
 `MAX_STAGE1_MIN` = 90: die längste gemessene Dauer ohne Absturz (K6). Der Startwert 120 war eine Annahme. Der Spitzenspeicher wächst mit der Länge (K5 3,4 GB, K6 3,9 GB netto); eine Hochrechnung auf 120 min (rund 4,4 GB) ersetzt keine Messung. Anheben erst nach einem Lauf mit 120 min auf beiden Geräten.
 
 Offen und in Tasks: ASR-Fortschritt (`chunk_callback` meldet in transformers.js 4.3.2 nichts), M1-Messung der ASR-Matrix und der vollen Stufe 1.
+
+## Plan 2, Aufgabe 10: Mikrofon-Verarbeitung bleibt an, `noisy` mit dem Silero-Urteil ist nicht kalibriert (2026-11-03)
+
+Gemessen auf dem M5 mit künstlichem Mikrofon (Modus `mikrofon`, C10 und C20, je Browser-Verarbeitung und aus; Zahlen im Nachtrag des Kalibrierberichts im Cockpit). Die feste Regel des Plans schaltet die Verarbeitung nur aus, wenn `noisy` ohne sie auf C10 mindestens 80 % der Sprechzeit meldet; gemessen sind 9 % (SNR-Median 13,6 dB bei Schwelle 12 dB), also bleibt `DEFAULT_MIC_PROCESSING` = `browser`. Zwei Folgen, beide als Tasks: Chromium macht aus 10 dB 33 dB, die Warnung kann dann nichts mehr melden; und die Schwellen der Qualitätsmessung stammen aus einer Kalibrierung mit idealen Sprachbereichen (97 bis 100 % auf C10), das Silero-Urteil verschiebt Pegel und Boden. Bis zur Neukalibrierung ist `noisy` in der Aufnahme am Desktop mit Modell-VAD weniger empfindlich als der Bericht der Kalibrierung vermuten lässt.

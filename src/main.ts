@@ -34,7 +34,7 @@ export type ProtocolDroidSettings = SessionSettings & {
   modelVad: boolean;
 };
 
-/** Vorgabe der Mikrofon-Verarbeitung. VORLÄUFIG bis zur Messung (Plan 2, Aufgabe 10, Schritt 5). */
+/** Vorgabe der Mikrofon-Verarbeitung: bleibt `browser`, weil die Regel (aus nur, wenn `noisy` ohne Verarbeitung auf C10 mindestens 80 % meldet) nicht erfüllt ist (gemessen 9 %, Plan 2, Aufgabe 10, Schritt 5; decisions.md). */
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "browser";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
