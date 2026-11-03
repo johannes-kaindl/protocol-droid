@@ -1,7 +1,47 @@
 /**
  * Messtreiber Protocol Droid Plan 2 — fährt die Messungen der Modell-Laufzeit gegen eine LAUFENDE Zweitinstanz (eigenes Profil, eigener Port).
  *
- * Modi (`--modus`): `ladeprobe` (Aufgabe 3). Spätere Modi (`sprechertrennung`, `stufe1`, `live`) kommen mit ihren Aufgaben dazu.
+ * ══ MESSVERTRAG (aus dem Plan 2 „Messvertrag“, vor der ersten Messung festgeschrieben, wird nicht verschoben; wörtlich) ══
+ *
+ * Spec §13 verlangt, dass die Auslöser vor der ersten Messung feststehen.
+ *
+ * Referenzgeräte: M5 und M1, jeweils Obsidian-Zweitinstanz derselben Version (im Bericht notiert).
+ *
+ * Prüfkorpus v1 (Aufgabe 1): Gespräche aus einzeln gesprochenen Äußerungen von VoxPopuli (facebook/voxpopuli, CC0, nicht gesperrt, gemessen 2026-11-03), Revision gepinnt.
+ *   K1 de 2 Sprecher 10 min ohne Störgeräusch 0 % Überlappung (Trefferquote, ASR-Matrix) · K2 de 3 15 min 20 dB 5 % (Trefferquote) · K3 de 4 15 min 10 dB 5 % (Trefferquote)
+ *   K4 en 3 10 min 20 dB 0 % (Trefferquote) · K5 de 4 60 min 20 dB 5 % (Trefferquote, Rechenzeit) · K6 de 5 90 min 15 dB 5 % (Speicher, Absturz)
+ *   L1 de 2 5 min 20 dB 0 % (Live-Text) · C30, C20, C15, C10, C5 de 2 je 3 min 30 bis 5 dB 0 % (Kalibrierung Qualität)
+ *
+ * Sprechzeit-Trefferquote: Raster 10 ms. Referenz-Sprechzeit sind die Raster, in denen mindestens ein Referenzsprecher spricht, ohne einen Kragen von 250 ms beiderseits jeder
+ *   Referenzgrenze. Hypothesensprecher werden den Referenzsprechern eins zu eins so zugeordnet, dass die richtig zugeordnete Zeit maximal wird. Ein Raster ist richtig, wenn der
+ *   zugeordnete Hypothesensprecher unter den dort aktiven Referenzsprechern ist; fehlt ein Hypothesensprecher oder ist er nicht zugeordnet, ist es falsch. Quote = richtige Zeit /
+ *   Referenz-Sprechzeit, zeitgewichtet über K1 bis K5.
+ *
+ * Konfigurationen der Sprechertrennung (genau diese vier, keine nachträglichen): Fensterschritt 1,0 s (pyannote-Vorgabe) oder 2,5 s, jeweils WeSpeaker auf wasm oder webgpu;
+ *   Segmentierung immer wasm; Clustering mit Zentroid-Verknüpfung auf L2-normierten Embeddings, euklidisch, Schwelle 0,7045654963945799, kleinste Clustergröße 12 (pyannote 3.1,
+ *   gleiches Embedding-Modell). Zusatzlauf nur zur Information: dieselbe beste Konfiguration mit vorgegebener Sprecherzahl.
+ *
+ * Sprechertrennung trägt, wenn mindestens eine der vier Konfigurationen auf beiden Geräten zugleich erfüllt: (a) Quote ≥ 0,85; (b) Rechenzeit der Sprechertrennung für K5 auf dem
+ *   M1 ≤ 60 min (Dekodieren bis Ergebnis, Wanduhr); (c) K6 läuft auf M5 und M1 ohne Absturz durch. Der Anteil an der späteren Stufe-1-Rechnung wird mitberichtet, weil die
+ *   Spracherkennung dazukommt.
+ *
+ * Stufe 1 gesamt (Aufgabe 9, Spec §13): trägt, wenn K5 auf dem M1 in ≤ 60 min fertig ist und K6 nicht abstürzt. Trägt sie nicht, gilt der Spec-Rückfall „längere Rechenzeit in
+ *   Kauf nehmen oder audio-ui empfehlen“, ohne Halt.
+ *
+ * Live-Text trägt auf einem Gerät, wenn über alle Phrasen von L1 das 90. Perzentil von (Text bereit − Phrasenende), gemessen auf der Audio-Uhr des Workers, ≤ 3,0 s ist und die
+ *   Aufnahme keine Aussetzer hat (Dauer der .m4a laut ffprobe ≥ angezeigte Aufnahmezeit − 0,5 s, kein Frame-Abstand über 500 ms).
+ *
+ * Gültig ist ein Lauf, wenn: die Korpusdateien die Prüfsummen aus SHA256SUMS tragen; die Zweitinstanz im Vordergrund läuft und das Netzteil angeschlossen ist (pmset -g batt im
+ *   Bericht); vor dem Start keine zweite Zweitinstanz und kein Modelllauf parallel läuft (uptime im Bericht); die Engine verify ok meldet; Zeiten im Worker mit performance.now()
+ *   und im Treiber als Wanduhr erfasst sind; der Spitzenspeicher als Maximum der RSS-Summe aller Prozesse der Zweitinstanz (jede Sekunde per ps, minus Ruhewert vor dem Lauf)
+ *   vorliegt; und die Kontrollproben des Bewerters bestanden sind (Wahrheit gegen sich selbst = 1,0; Wahrheit mit vertauschten Namen = 1,0; alles einem Sprecher = Anteil des
+ *   häufigsten Sprechers; Zufallslabels deutlich darunter, CORE-TEST-20). Ein abgebrochener oder gestorbener Lauf zählt bei K6 als Absturz, sonst als ungültig und wird wiederholt.
+ *
+ * ══ Ende des Messvertrags ══
+ *
+ * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>`, `--korpus K1,K2,...`, `--zusatz`). Ausgabe je Lauf als JSON unter
+ * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
+
  *
  * Aufruf (der Messlauf startet die Instanz; Lock davor, Rezept wie `gui-smoke.ts`; Umgebung `SMOKE_ARGS` reicht den Modus durch):
  *
@@ -15,7 +55,9 @@
  * Seite, schaltet dort `Network` ein und schreibt jede Anfrage mit. Kontrolle (CORE-TEST-08): ein Wegwerf-Worker lädt per `import()` eine Datei
  * vom Asset-Server; das Protokoll muss diese Anfrage mit der Worker-Sitzung zeigen, sonst misst es nichts.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
@@ -25,6 +67,7 @@ import { cwd } from "node:process";
 import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
 import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
+import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
 
 const REPO_NAME = "protocol-droid";
 const PLUGIN_ID = "protocol-droid";
@@ -33,6 +76,9 @@ const q = (s: unknown): string => JSON.stringify(s);
 const P = `app.plugins.plugins[${q(PLUGIN_ID)}]`;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const CORPUS = process.env.PD_CORPUS_DIR ?? join(homedir(), ".cache/protocol-droid-corpus/v1");
+
+const MESS_DIR = process.env.PD_MESS_DIR ?? join(homedir(), ".cache/protocol-droid-messung");
+const UD = process.env.UD ?? "/tmp/obs-test-protocol-droid-smoke";
 
 const PUNKTE_LADEPROBE = [
   "plugin-geladen",
@@ -293,6 +339,201 @@ async function ladeprobe(port: number): Promise<void> {
   bilanz.abschluss();
 }
 
+/* ── Sprechertrennung (Aufgabe 4) ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+interface Konfig { name: string; stepSec: 1 | 2.5; device: "wasm" | "webgpu" }
+const KONFIGS: Konfig[] = [
+  { name: "1.0-wasm", stepSec: 1, device: "wasm" },
+  { name: "1.0-webgpu", stepSec: 1, device: "webgpu" },
+  { name: "2.5-wasm", stepSec: 2.5, device: "wasm" },
+  { name: "2.5-webgpu", stepSec: 2.5, device: "webgpu" },
+];
+const CLUSTERING = { threshold: 0.7045654963945799, minClusterSize: 12 };
+
+interface Truth { id: string; lang: string; durationSec: number; speakers: string[]; segments: { start: number; end: number; speaker: string }[] }
+
+const sh = (cmd: string, args: string[]): string => { try { return execFileSync(cmd, args, { encoding: "utf8" }).trim(); } catch (e) { return `FEHLER ${String(e).slice(0, 120)}`; } };
+
+/** Summe der RSS (MB) aller Prozesse der Zweitinstanz (Profil im Kommandozeilen-Argument). */
+function rssSummeMb(): number {
+  let sum = 0;
+  for (const line of sh("ps", ["-axo", "rss=,command="]).split("\n")) {
+    if (!line.includes(`user-data-dir=${UD}`)) continue;
+    sum += Number(line.trim().split(/\s+/)[0] ?? 0) / 1024;
+  }
+  return sum;
+}
+
+/** Andere Obsidian-Instanzen mit Debug-Port (außer unserer): laufende Zweitinstanzen stören die Zeitmessung. */
+function fremdeInstanzen(port: number): string[] {
+  return sh("ps", ["-axo", "pid=,command="]).split("\n")
+    .filter((l) => /Obsidian\.app\/Contents\/MacOS\/Obsidian /.test(l) && /remote-debugging-port=\d+/.test(l) && !l.includes(`remote-debugging-port=${port}`))
+    .map((l) => l.trim().slice(0, 140));
+}
+
+function pruefeKorpus(ids: string[]): { ok: boolean; abweichend: string[] } {
+  const sums = new Map<string, string>();
+  for (const line of readFileSync(join(CORPUS, "SHA256SUMS"), "utf8").split("\n")) {
+    const m = /^([0-9a-f]{64})\s+(.+)$/.exec(line.trim());
+    if (m?.[1] && m[2]) sums.set(m[2], m[1]);
+  }
+  const abweichend: string[] = [];
+  for (const id of ids) {
+    for (const f of [`${id}.wav`, `${id}.truth.json`]) {
+      const h = createHash("sha256").update(readFileSync(join(CORPUS, f))).digest("hex");
+      if (sums.get(f) !== h) abweichend.push(f);
+    }
+  }
+  return { ok: abweichend.length === 0, abweichend };
+}
+
+function lcg(seed: number): () => number {
+  let x = seed >>> 0;
+  return () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 0x100000000; };
+}
+
+/** Kontrollproben des Bewerters an dieser Wahrheit (CORE-TEST-20). */
+function kontrollproben(truth: Truth): { ok: boolean; selbst: number; vertauscht: number; einSprecher: number; erwartetEinSprecher: number; zufall: number } {
+  const ref: ScoredTurn[] = truth.segments.map((x) => ({ start: x.start, end: x.end, speaker: x.speaker }));
+  const selbst = speakerTimeAccuracy(ref, ref).accuracy;
+  const rename = new Map(truth.speakers.map((sp, i) => [sp, truth.speakers[(i + 1) % truth.speakers.length] ?? sp]));
+  const vertauscht = speakerTimeAccuracy(ref, ref.map((t) => ({ ...t, speaker: rename.get(t.speaker) ?? t.speaker }))).accuracy;
+  const einSprecher = speakerTimeAccuracy(ref, [{ start: 0, end: truth.durationSec, speaker: "X" }]).accuracy;
+  // Erwartung unabhängig: größter Sprecher-Anteil an der Sprechzeit (grob, ohne Kragen; Toleranz 0,03)
+  const dauer = new Map<string, number>(); let gesamt = 0;
+  for (const t of ref) { const d = t.end - t.start; dauer.set(t.speaker, (dauer.get(t.speaker) ?? 0) + d); gesamt += d; }
+  const erwartetEinSprecher = Math.max(...dauer.values()) / gesamt;
+  const rnd = lcg(42); const zufallRef: ScoredTurn[] = [];
+  for (let t = 0; t < truth.durationSec; t += 1) zufallRef.push({ start: t, end: t + 1, speaker: `R${Math.floor(rnd() * truth.speakers.length)}` });
+  const zufall = speakerTimeAccuracy(ref, zufallRef).accuracy;
+  const ok = selbst === 1 && vertauscht === 1 && Math.abs(einSprecher - erwartetEinSprecher) < 0.03 && zufall < 0.7;
+  return { ok, selbst, vertauscht, einSprecher, erwartetEinSprecher, zufall };
+}
+
+async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
+  const konfigArg = args.value("konfig") ?? "all";
+  const konfigs = konfigArg === "all" ? KONFIGS : KONFIGS.filter((k) => k.name === konfigArg);
+  if (konfigs.length === 0) throw new Error(`Unbekannte --konfig „${konfigArg}“ (bekannt: all, ${KONFIGS.map((k) => k.name).join(", ")})`);
+  const korpus = (args.value("korpus") ?? "K1,K2,K3,K4,K5").split(",").filter(Boolean);
+  const zusatz = args.has("zusatz");
+  mkdirSync(MESS_DIR, { recursive: true });
+
+  // Gültigkeit vor dem Start
+  const korpusPruefung = pruefeKorpus(korpus);
+  const pmset = sh("pmset", ["-g", "batt"]);
+  const netzteil = /AC Power/.test(pmset);
+  const prozent = Number(/(\d+)%/.exec(pmset)?.[1] ?? 0);
+  const uptime = sh("uptime", []);
+  const fremde = fremdeInstanzen(port);
+  console.log(`  Korpus ${korpusPruefung.ok ? "ok" : `ABWEICHEND ${q(korpusPruefung.abweichend)}`}; ${pmset.split("\n")[0]} / ${pmset.split("\n")[1]?.trim().slice(0, 60) ?? ""}; ${uptime}; fremde Instanzen ${fremde.length}`);
+  if (!korpusPruefung.ok) throw new Error(`Korpusdateien tragen nicht die Prüfsummen aus SHA256SUMS: ${korpusPruefung.abweichend.join(", ")}`);
+  if (!netzteil) throw new Error("Kein Netzteil angeschlossen (pmset): Lauf wäre ungültig; Johannes fragen (Memory strom-vor-modell-last).");
+
+  const server = await starteServer();
+  const cdp0 = await attachTo("workspace", port, REPO_NAME);
+  if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
+  const cdp: Cdp = cdp0;
+  const kopierte: string[] = [];
+  const bilanz = createBilanz({ punkte: ["plugin-geladen", "laeufe-gueltig"] as const });
+  const ergebnisse: Record<string, unknown>[] = [];
+  try {
+    await requireVisible(cdp, { vordergrund: "nie" });
+    const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
+    const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
+    requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
+    bilanz.record("plugin-geladen", await cdp.evaluate<boolean>(`return Boolean(${P}) && Boolean(${P}.audioInput);`), klar.hinweis);
+    const commit = sh("git", ["rev-parse", "--short", "HEAD"]);
+
+    // Audio in den Staging-Vault legen: so läuft der echte Weg (Vault lesen, Web Audio dekodieren) und der Treiber muss keine 230 MB durch CDP schicken.
+    const vaultDir = join(vaultInfo.basePath, "Messung");
+    mkdirSync(vaultDir, { recursive: true });
+    for (const id of korpus) { copyFileSync(join(CORPUS, `${id}.wav`), join(vaultDir, `${id}.wav`)); kopierte.push(join(vaultDir, `${id}.wav`)); }
+    await cdp.evaluate(`${P}.settings.assetBaseUrl = ${q(`${server.base}/assets`)}; await caches.delete("protocol-droid-engines"); return true;`);
+    await cdp.evaluate(`
+      const eng = ${P}.rebuildEngine();
+      await eng.download(["runtime", "diarization"], () => {}, new AbortController().signal);
+      return true;
+    `);
+
+    for (const k of konfigs) {
+      for (const id of korpus) {
+        const truth = JSON.parse(readFileSync(join(CORPUS, `${id}.truth.json`), "utf8")) as Truth;
+        const kontrolle = kontrollproben(truth);
+        const numSpeakers = zusatz ? truth.speakers.length : undefined;
+        const lauf = `${id}-${k.name}${zusatz ? "-zusatz" : ""}`;
+        // vor dem Start: keine fremde Instanz (bis 30 min warten), Ruhewert des Speichers
+        const bis = Date.now() + 30 * 60_000;
+        let fremdeStart = fremdeInstanzen(port);
+        while (fremdeStart.length > 0 && Date.now() < bis) { console.log(`  warte auf ${fremdeStart.length} fremde Zweitinstanz(en) …`); await sleep(30_000); fremdeStart = fremdeInstanzen(port); }
+        // Ruhewert nach dem Freigeben des vorigen Workers (sonst steckt dessen Speicher im „Ruhewert“ des nächsten Laufs).
+        await cdp.evaluate(`try { ${P}.engine?.dispose(); } catch {} window.__pdLauf = undefined; return true;`);
+        await sleep(3000);
+        const ruhe = [rssSummeMb(), rssSummeMb(), rssSummeMb()].sort((a, b) => a - b)[1] ?? 0;
+        const loadStart = sh("uptime", []);
+        console.log(`▶ ${lauf}: ${truth.durationSec} s, ${truth.speakers.length} Sprecher (Kontrollproben ${kontrolle.ok ? "ok" : "ROT"})`);
+        const start = Date.now();
+        await cdp.evaluate(`
+          const p = ${P};
+          const eng = p.rebuildEngine();
+          window.__pdLauf = { fertig: false, fortschritt: {} };
+          (async () => {
+            const L = window.__pdLauf;
+            const t0 = performance.now();
+            await eng.ensure(["runtime", "diarization"]);
+            L.ensureMs = performance.now() - t0;
+            const t1 = performance.now();
+            const audio = await p.audioInput.readMeetingAudio([${q(`Messung/${id}.wav`)}]);
+            L.decodeMs = performance.now() - t1; L.audioSec = audio.pcm.length / 16000;
+            const t2 = performance.now();
+            const r = await eng.diarize(audio.pcm, { stepSec: ${k.stepSec}, embeddingDevice: ${q(k.device)}, clustering: ${q({ ...CLUSTERING, ...(numSpeakers ? { numSpeakers } : {}) })} }, (pr) => { L.fortschritt = { stage: pr.stage, done: pr.done, total: pr.total }; });
+            L.diarizeMs = performance.now() - t2; L.turns = r.turns; L.timingsMs = r.timingsMs;
+          })().then(() => { window.__pdLauf.fertig = true; }, (e) => { window.__pdLauf.fehler = String(e && e.message || e); window.__pdLauf.fertig = true; });
+          return true;
+        `);
+        let spitze = ruhe;
+        let status: { fertig: boolean; fehler?: string; fortschritt?: { stage: string; done: number; total: number }; decodeMs?: number; diarizeMs?: number; ensureMs?: number; audioSec?: number; turns?: { start: number; end: number; speaker: number }[]; timingsMs?: Record<string, number> } = { fertig: false };
+        let letzteAusgabe = 0; let absturz: string | null = null;
+        const frist = Date.now() + 4 * 3600_000;
+        while (Date.now() < frist) {
+          const rss = rssSummeMb(); if (rss > spitze) spitze = rss;
+          try { status = await cdp.evaluate(`return window.__pdLauf;`); } catch (e) { absturz = `Renderer nicht erreichbar: ${String(e).slice(0, 160)}`; break; }
+          if (status.fertig) break;
+          if (Date.now() - letzteAusgabe > 60_000) { letzteAusgabe = Date.now(); console.log(`   ${Math.round((Date.now() - start) / 1000)} s · ${q(status.fortschritt)} · RSS ${Math.round(rss)} MB`); }
+          await sleep(1000);
+        }
+        const wallMs = Date.now() - start;
+        const fremdeEnde = fremdeInstanzen(port);
+        const gueltig = absturz === null && status.fertig && status.fehler === undefined && kontrolle.ok && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeEnde.length === 0;
+        let score: ReturnType<typeof speakerTimeAccuracy> | null = null;
+        if (status.turns) {
+          const hyp: ScoredTurn[] = status.turns.map((t) => ({ start: t.start, end: t.end, speaker: `P${t.speaker}` }));
+          score = speakerTimeAccuracy(truth.segments.map((x) => ({ start: x.start, end: x.end, speaker: x.speaker })), hyp);
+        }
+        const ergebnis = {
+          lauf, korpus: id, konfig: k.name, zusatzSprecherzahl: numSpeakers ?? null, gueltig, absturz, fehler: status.fehler ?? null, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version.slice(0, 80),
+          audioSec: status.audioSec ?? null, wallMs, ensureMs: status.ensureMs ?? null, decodeMs: status.decodeMs ?? null, diarizeMs: status.diarizeMs ?? null, workerTimingsMs: status.timingsMs ?? null,
+          quote: score?.accuracy ?? null, score, sprecherHypothese: status.turns ? new Set(status.turns.map((t) => t.speaker)).size : null, sprecherReferenz: truth.speakers.length, turns: status.turns?.length ?? null,
+          spitzeRssMb: Math.round(spitze), ruheRssMb: Math.round(ruhe), spitzeNettoMb: Math.round(spitze - ruhe),
+          validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), batterieProzent: prozent, uptimeStart: loadStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, fremdeInstanzenEnde: fremdeEnde, engineVerify: status.ensureMs !== undefined, kontrollproben: kontrolle },
+        };
+        writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
+        ergebnisse.push(ergebnis);
+        console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · Quote ${score ? score.accuracy.toFixed(4) : "–"} · Sprecher ${ergebnis.sprecherHypothese}/${truth.speakers.length} · Wanduhr ${(wallMs / 60000).toFixed(1)} min (Dekodieren ${(Number(status.decodeMs) / 1000).toFixed(1)} s) · Spitze ${ergebnis.spitzeNettoMb} MB netto${status.fehler ? ` · Fehler ${status.fehler}` : ""}${absturz ? ` · ${absturz}` : ""}`);
+        if (absturz) throw new Error(`Lauf ${lauf} abgestürzt: ${absturz}`);
+      }
+    }
+    const ungueltig = ergebnisse.filter((e) => e.gueltig !== true).map((e) => String(e.lauf));
+    bilanz.record("laeufe-gueltig", ungueltig.length === 0, ungueltig.length === 0 ? `${ergebnisse.length} Läufe gültig, JSON unter ${MESS_DIR}` : `ungültig: ${ungueltig.join(", ")}`);
+  } finally {
+    try { await cdp.evaluate(`try { ${P}?.engine?.dispose(); } catch {} return true;`); } catch { /* Fenster weg */ }
+    cdp.close();
+    server.schliesse();
+    for (const f of kopierte) { try { rmSync(f); } catch { /* weg */ } }
+    void existsSync;
+  }
+  bilanz.abschluss();
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const portArg = args.value("port");
@@ -301,7 +542,8 @@ async function main(): Promise<void> {
   if (port === 9222) throw new Error("Port 9222 ist die reguläre Instanz — nie anfassen. Zweitinstanz verwenden.");
   const modus = args.value("modus") ?? "";
   if (modus === "ladeprobe") { await ladeprobe(port); return; }
-  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe).`);
+  if (modus === "sprechertrennung") { await sprechertrennung(port, args); return; }
+  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung).`);
 }
 
 runDriver(main);

@@ -13,6 +13,7 @@ import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab
 import { t } from "./i18n/strings";
 import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
+import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
 export type ProtocolDroidSettings = SessionSettings & { assetBaseUrl?: string };
@@ -55,6 +56,14 @@ export default class ProtocolDroidPlugin extends Plugin {
   unfinished: string[] = [];
   /** Modell-Laufzeit (Worker, ONNX); nur am Desktop. Plan 2, Aufgabe 3. */
   engine: EngineHost | null = null;
+  /** Audio einer Besprechung als Mono 16 kHz auf einer Achse (für Stufe 1 und die Messungen). */
+  readonly audioInput = {
+    readMeetingAudio: (files: string[]): Promise<MeetingAudio> =>
+      readMeetingAudio(files, {
+        readBinary: (path) => this.app.vault.adapter.readBinary(path),
+        createContext: (channels, length, sampleRate) => new OfflineAudioContext(channels, length, sampleRate),
+      }),
+  };
 
   private deps: RecordingSessionDeps | null = null;
   private unbindStatusBar: (() => void) | null = null;

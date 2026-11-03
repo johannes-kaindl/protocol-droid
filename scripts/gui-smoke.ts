@@ -94,6 +94,17 @@ const sitzungsOrdner = (cdp: Cdp): Promise<string | null> =>
 const dateien = (cdp: Cdp, dir: string): Promise<{ files: string[]; folders: string[] } | null> =>
   cdp.evaluate(`try { return await app.vault.adapter.list(${q(dir)}); } catch { return null; }`);
 
+/** `--messung <modus>` übernimmt der Messtreiber; seine Flags (Port, Konfiguration, Korpus, Zusatzlauf) gehen unverändert durch. */
+function passthrough(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] ?? "";
+    if (a === "--messung") { i++; continue; }
+    out.push(a);
+  }
+  return out;
+}
+
 function setup(): void {
   // Das künstliche Mikrofon muss vor dem Start der Zweitinstanz da sein (nicht getrackt, wird erzeugt).
   execFileSync(process.execPath, [join(REPO_ROOT, "scripts/make-fixture.ts")], { stdio: "inherit" });
@@ -109,7 +120,7 @@ async function main(): Promise<void> {
   // `--messung <modus>`: der Messlauf des Dachs fährt nur `smoke:gui`; die Messungen von Plan 2 liegen in `scripts/messung.ts`.
   const messung = args.value("messung");
   if (messung) {
-    const rc = spawnSync("npm", ["run", "messung", "--", "--modus", messung, ...process.argv.slice(2).filter((a, i, all) => a === "--port" || all[i - 1] === "--port")], { stdio: "inherit" });
+    const rc = spawnSync("npm", ["run", "messung", "--", "--modus", messung, ...passthrough(process.argv.slice(2))], { stdio: "inherit" });
     process.exit(rc.status ?? 2);
   }
   const portArg = args.value("port");
