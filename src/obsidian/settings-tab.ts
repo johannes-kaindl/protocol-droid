@@ -19,6 +19,10 @@ export interface SettingsHost {
   listDevices(): Promise<InputDevice[]>;
   /** Laden, Abbrechen und Entfernen der Modelle; fehlt am iPhone. */
   models?: ModelsController;
+  /** Rechnet Stufe 1 oder läuft eine Aufnahme? Dann ist „Entfernen“ gesperrt (der Worker hält Lauf und Live-Strom). */
+  workRunning?(): boolean;
+  /** Meldet jede Änderung, die `workRunning` betreffen kann; Gibt die Abmeldung zurück. */
+  subscribeWork?(fn: () => void): () => void;
 }
 
 /** Größe für die Anzeige, Basis 1000 (wie der Download-Server und Hugging Face sie nennen), eine Stelle unter 100. ÜBERGANG: ersetzt das Kit-`formatBytes` (code-kit `format-bytes`),
@@ -138,11 +142,18 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
 
   /** Sobald die Modelle da sind: Zustandswechsel zeichnen den Tab neu, Bytezähler ändern nur den Text der laufenden Zeile. */
   watchModels(): () => void {
-    return this.host.models?.subscribe((e) => {
+    const offModels = this.host.models?.subscribe((e) => {
       if (e === "state") { this.refresh(); return; }
       const st = this.host.models?.state();
       if (st?.status === "running" && this.progressEl?.id === st.setId && this.progressEl.el.isConnected) this.progressEl.el.setText(this.progressText(st.done, st.total));
     }) ?? (() => {});
+    // Die Entfernen-Knöpfe hängen an Lauf und Aufnahme: nur bei einem Wechsel neu zeichnen (die Meldungen kommen auch bei jedem Notizereignis).
+    let work = this.host.workRunning?.() ?? false;
+    const offWork = this.host.subscribeWork?.(() => {
+      const now = this.host.workRunning?.() ?? false;
+      if (now !== work) { work = now; this.refresh(); }
+    }) ?? (() => {});
+    return () => { offModels(); offWork(); };
   }
 
   private sep(): string { return getLang() === "de" ? "," : "."; }
@@ -251,7 +262,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     if (st.status === "failed" && st.setId === id) setting.controlEl.createSpan({ cls: "pd-model-error", text: t("model.error", st.message), attr: { role: "alert" } });
 
     const otherRunning = st.status === "running" && st.setId !== id;
-    for (const action of modelActions(status, run, otherRunning)) {
+    for (const action of modelActions(status, run, otherRunning, this.host.workRunning?.() ?? false)) {
       if (action === "abort") setting.addButton((b) => b.setButtonText(t("model.abort")).onClick(() => { ctl.abort(); }));
       else if (action === "remove") setting.addButton((b) => b.setButtonText(t("model.remove")).onClick(() => { void this.confirmRemove(id, label); }));
       else {

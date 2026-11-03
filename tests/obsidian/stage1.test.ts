@@ -25,6 +25,7 @@ interface Over {
   /** Sprachwahrscheinlichkeit je 32-ms-Schritt der Modell-VAD; Vorgabe: durchgehend Sprache. */
   vadProbs?: (i: number) => number;
   noVadSet?: boolean;
+  maxMin?: number;
 }
 
 function setup(over: Over = {}) {
@@ -56,7 +57,7 @@ function setup(over: Over = {}) {
     pluginVersion: "0.2.0",
     readText: async (p) => (p === `${FOLDER}/aufnahme.json` && log !== null ? JSON.stringify(log) : null),
     readBinary: async (p) => { if (!(p in seconds)) throw new Error("ENOENT"); return new ArrayBuffer(8); },
-    list: async () => over.existing ?? ["aufnahme.m4a", "aufnahme.json"],
+    list: async () => over.existing ?? [...Object.keys(seconds).filter((k) => k.startsWith(`${FOLDER}/`)).map((k) => k.slice(FOLDER.length + 1)), "aufnahme.json"],
     writeText: async (p, t) => { if (over.failWrite === true) throw new Error("disk full"); written.set(p, t); },
     frontmatter: () => over.frontmatter ?? { audio: [`[[${FOLDER}/aufnahme.m4a]]`], duration_min: 1 },
     patchFrontmatter: async (_n, patch) => { if (over.failPatch === true) throw new Error("note locked"); patches.push(patch); },
@@ -69,6 +70,7 @@ function setup(over: Over = {}) {
       },
     }),
     settings: () => ({ meetingLanguage: "de", asrModel: "asr-small" }),
+    ...(over.maxMin !== undefined ? { maxStage1Min: over.maxMin } : {}),
   };
   const progress: Stage1Progress[] = [];
   const run = (signal: AbortSignal = new AbortController().signal) => runStage1(NOTE, deps, (p) => progress.push(p), signal);
@@ -113,8 +115,8 @@ describe("runStage1", () => {
     expect(e.engine.diarize).not.toHaveBeenCalled();
   });
 
-  it("stufe 1 lehnt audio über der grenze mit hinweis ab", async () => {
-    const e = setup({ frontmatter: { audio: [`[[${FOLDER}/aufnahme.m4a]]`], duration_min: MAX_STAGE1_MIN + 1 } });
+  it("stufe 1 lehnt eine notiz weit über der grenze schon vor dem dekodieren ab", async () => {
+    const e = setup({ frontmatter: { audio: [`[[${FOLDER}/aufnahme.m4a]]`], duration_min: 2 * MAX_STAGE1_MIN + 1 } });
     const res = await e.run();
     expect(res).toMatchObject({ error: "too-long" });
     expect((res as { detail: string }).detail).toContain(String(MAX_STAGE1_MIN));
@@ -122,14 +124,38 @@ describe("runStage1", () => {
     expect(e.written.size).toBe(0);
   });
 
-  it("fehlende audiodatei wird mit pfad gemeldet", async () => {
-    // über aufnahme.json
+  it("die wanduhr mit pausen über der grenze lehnt nicht ab, solange das audio darunter liegt", async () => {
+    const e = setup({ frontmatter: { audio: [`[[${FOLDER}/aufnahme.m4a]]`], duration_min: MAX_STAGE1_MIN + 10 } });
+    expect(await e.run()).toEqual({ transcriptPath: `${FOLDER}/transkript.json` });
+  });
+
+  it("audio über der grenze wird nach dem dekodieren abgelehnt, auch ohne duration_min", async () => {
+    // 20 s Audio, Grenze 0,2 min = 12 s
+    const e = setup({ maxMin: 0.2, frontmatter: { audio: [`[[${FOLDER}/aufnahme.m4a]]`] } });
+    const res = await e.run();
+    expect(res).toMatchObject({ error: "too-long" });
+    expect(e.engine.diarize).not.toHaveBeenCalled();
+    expect(e.written.size).toBe(0);
+  });
+
+  it("fehlende audiodatei nennt beide pfade: den aus aufnahme.json und den link der notiz", async () => {
+    // aufnahme.json nennt die Datei, sie liegt nicht mehr im Ordner, der Link der Notiz findet sie nicht
     const a = setup({ files: { "anderes.m4a": 5 } });
-    expect(await a.run()).toEqual({ error: "audio-missing", detail: `${FOLDER}/aufnahme.m4a` });
-    // über die Links der Notiz, wenn es keine aufnahme.json gibt
+    expect(await a.run()).toEqual({ error: "audio-missing", detail: `${FOLDER}/aufnahme.m4a, ${FOLDER}/aufnahme.m4a` });
+    // ohne aufnahme.json: nur der Link
     const b = setup({ log: null, files: {} });
     expect(await b.run()).toEqual({ error: "audio-missing", detail: `${FOLDER}/aufnahme.m4a` });
     expect(a.written.size + b.written.size).toBe(0);
+  });
+
+  it("verschobene audiodatei: das protokoll nennt sie, der link der notiz findet sie", async () => {
+    const moved = "Protocol Droid/Anhänge/aufnahme.m4a";
+    const e = setup({
+      files: { [moved]: 20 },
+      existing: ["aufnahme.json"],
+      frontmatter: { audio: [`[[${moved}]]`], duration_min: 1 },
+    });
+    expect(await e.run()).toEqual({ transcriptPath: `${FOLDER}/transkript.json` });
   });
 
   it("ohne aufnahme.json folgt der lauf den audio-links der notiz", async () => {

@@ -18,7 +18,8 @@ const DIAR: ModelAssetSet = {
     file("seg-config", "seg.json", { modelId: "org/seg", path: "config.json" }),
   ],
 };
-const SETS: Record<string, ModelAssetSet> = { runtime: RUNTIME, diarization: DIAR };
+const asrSet = (id: string): ModelAssetSet => ({ id, assets: [file(`${id}-model`, `${id}.onnx`, { modelId: `org/${id}`, path: "onnx/model.onnx" })] });
+const SETS: Record<string, ModelAssetSet> = { runtime: RUNTIME, diarization: DIAR, "asr-small": asrSet("asr-small"), "asr-large-v3-turbo": asrSet("asr-large-v3-turbo") };
 
 class FakeStore {
   /** Datei (key), die ihre Prüfsumme nicht trägt: getVerified wirft AssetIntegrityError. */
@@ -124,6 +125,21 @@ describe("EngineHost", () => {
     expect(store.removed).toEqual([{ set: "diarization", keepAlive: ["runtime"] }]);
     await host.ensure(["runtime", "diarization"]); // der nächste Lauf lädt neu
     expect(workers).toHaveLength(2);
+  });
+
+  it("remove einer fremden menge lässt einen laufenden transcribe-auftrag leben, die Dateien gehen trotzdem", async () => {
+    const { host, store, workers } = make();
+    await host.ensure(["runtime", "asr-small"]);
+    const job = host.transcribe(PCM, { language: "de", device: "wasm", modelId: "org/asr-small", dtype: { encoder_model: "q8", decoder_model_merged: "q8" } });
+    await host.remove("asr-large-v3-turbo", ["runtime", "asr-small"]);
+    expect(workers[0]?.terminated).toBe(false);
+    expect(store.removed.map((r) => r.set)).toEqual(["asr-large-v3-turbo"]);
+    const sent = workers[0]?.sent.find((m) => m.type === "transcribe");
+    workers[0]?.emit({ type: "transcribed", id: sent && "id" in sent ? sent.id : -1, segments: [], timingsMs: {} });
+    await expect(job).resolves.toEqual({ segments: [], timingsMs: {} });
+    // die geladene Menge zu entfernen beendet den Worker weiterhin
+    await host.remove("asr-small", ["runtime"]);
+    expect(workers[0]?.terminated).toBe(true);
   });
 
   it("init-zeitlimit beendet den worker mit meldung", async () => {

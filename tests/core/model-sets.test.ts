@@ -29,4 +29,10 @@ describe("Modellmengen", () => {
     expect(modelActions("missing", null, true)).toEqual([]);
     expect(modelActions("partial", { phase: "failed" }, false)).toEqual(["resume", "remove"]);
   });
+  it("Entfernen ist gesperrt, solange ein Lauf oder eine Aufnahme rechnet; Laden bleibt möglich", () => {
+    expect(modelActions("complete", null, false, true)).toEqual([]);
+    expect(modelActions("partial", null, false, true)).toEqual(["resume"]);
+    expect(modelActions("missing", null, false, true)).toEqual(["download"]);
+    expect(modelActions("complete", null, false, false)).toEqual(["remove"]);
+  });
 });

@@ -75,10 +75,11 @@ export class EngineHost {
   }
 
   /** Entfernt die Dateien der Menge aus dem Speicher; Dateien, die eine andere vollständige Menge aus `keepAlive` braucht, bleiben.
-   *  Der Worker wird beendet (er hält die Modelle im Speicher; der nächste Lauf lädt neu), laufende Aufträge scheitern mit „models removed“. */
+   *  Der Worker wird nur beendet, wenn er die Menge hält (geladen, oder die Laufzeit selbst; der nächste Lauf lädt neu), dann scheitern laufende Aufträge mit „models removed“.
+   *  Eine fremde Menge lässt Aufträge und den Live-Strom leben. */
   async remove(set: AssetSetId, keepAlive: readonly AssetSetId[] = []): Promise<void> {
     this.assertLive();
-    if (this.worker !== null) this.onFatal("models removed");
+    if (this.worker !== null && (set === "runtime" || this.loaded.has(set))) this.onFatal("models removed");
     await this.deps.store.remove(this.setOf(set), keepAlive.map((id) => this.setOf(id)));
   }
 

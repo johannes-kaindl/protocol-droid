@@ -33,6 +33,8 @@ export interface Stage1Deps {
   resolveLink(link: string, from: NoteHandle): string | null;
   createContext: (channels: number, length: number, sampleRate: number) => OfflineContextLike;
   settings(): { meetingLanguage: "de" | "en" | "auto"; asrModel: AssetSetId };
+  /** Obergrenze des Audios in Minuten; Vorgabe `MAX_STAGE1_MIN` (nur Tests überschreiben sie). */
+  maxStage1Min?: number;
 }
 
 export type Stage1Result = { transcriptPath: string } | { error: Stage1Error; detail: string };
@@ -48,18 +50,31 @@ function linkTarget(raw: unknown): string | null {
   return m?.[1]?.trim() ?? (raw.trim() === "" ? null : raw.trim());
 }
 
-/** Die Audiodateien in Reihenfolge: zuerst über `aufnahme.json` im Ordner der Notiz (überlebt Umbenennen), sonst über die `audio`-Links der Notiz. */
+/** Die Audiodateien in Reihenfolge: zuerst über `aufnahme.json` im Ordner der Notiz (überlebt Umbenennen der Notiz), liegt die Datei dort nicht mehr (verschoben),
+ *  je Segment über den gleichrangigen `audio`-Link der Notiz (Obsidian passt ihn beim Verschieben an); ohne Protokoll über die Links. */
 async function findAudio(note: NoteHandle, deps: Stage1Deps, log: RecordingLogV1 | null): Promise<{ files: string[] } | { missing: string }> {
-  if (log !== null && log.segments.length > 0) {
-    const folder = dirOf(note.path);
-    return { files: log.segments.map((s) => joinPath(folder, s.file)) };
-  }
   const audio = deps.frontmatter(note)["audio"];
   const links = (Array.isArray(audio) ? audio : audio === undefined || audio === null ? [] : [audio]).map(linkTarget);
+  const resolve = (link: string | null): string | null => (link === null ? null : deps.resolveLink(link, note));
+  if (log !== null && log.segments.length > 0) {
+    const folder = dirOf(note.path);
+    const present = new Set(await deps.list(folder).catch(() => null) ?? log.segments.map((s) => s.file));
+    const files: string[] = [];
+    for (const [i, seg] of log.segments.entries()) {
+      const own = joinPath(folder, seg.file);
+      if (present.has(seg.file)) { files.push(own); continue; }
+      // Gleich viele Links wie Segmente: der Link gleichen Platzes; sonst der Link mit demselben Dateinamen.
+      const link = links.length === log.segments.length ? links[i] ?? null : links.find((l) => l !== null && l.split("/").pop() === seg.file) ?? null;
+      const moved = resolve(link);
+      if (moved === null) return { missing: link === null ? own : `${own}, ${link}` };
+      files.push(moved);
+    }
+    return { files };
+  }
   if (links.length === 0) return { missing: `${note.path}: no audio` };
   const files: string[] = [];
   for (const link of links) {
-    const path = link === null ? null : deps.resolveLink(link, note);
+    const path = resolve(link);
     if (path === null) return { missing: link ?? note.path };
     files.push(path);
   }
@@ -117,9 +132,11 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
   const found = await findAudio(note, deps, log);
   if ("missing" in found) return fail("audio-missing", found.missing);
 
-  // Dauer vor dem Dekodieren, wo die Notiz sie kennt: ein 3-Stunden-Mitschnitt soll nicht erst den Speicher füllen.
+  // Grobes Sieb vor dem Dekodieren: `duration_min` ist die Wanduhr samt Pausen und Unterbrechungen, nie kürzer als das Audio, aber oft deutlich länger. Abgelehnt wird erst
+  // beim Doppelten der Grenze (ein 3-Stunden-Mitschnitt soll nicht erst den Speicher füllen); darunter entscheidet die Prüfung nach dem Dekodieren am echten Audio.
+  const maxMin = deps.maxStage1Min ?? MAX_STAGE1_MIN;
   const noteMin = deps.frontmatter(note)["duration_min"];
-  if (typeof noteMin === "number" && noteMin > MAX_STAGE1_MIN) return fail("too-long", `${noteMin} min > ${MAX_STAGE1_MIN} min`);
+  if (typeof noteMin === "number" && noteMin > 2 * maxMin) return fail("too-long", `${noteMin} min > ${maxMin} min`);
 
   if (cancelled()) return fail("cancelled", "");
   onProgress({ stage: "decode", done: 0, total: 1 });
@@ -132,7 +149,7 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
   }
   onProgress({ stage: "decode", done: 1, total: 1 });
   const totalSec = audio.pcm.length / audio.sampleRate;
-  if (totalSec > MAX_STAGE1_MIN * 60) return fail("too-long", `${Math.round(totalSec / 60)} min > ${MAX_STAGE1_MIN} min`);
+  if (totalSec > maxMin * 60) return fail("too-long", `${Math.round(totalSec / 60)} min > ${maxMin} min`);
   if (cancelled()) return fail("cancelled", "");
 
   const timingsMs: Record<string, number> = {};

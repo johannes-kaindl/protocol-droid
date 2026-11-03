@@ -68,7 +68,7 @@ export class MeetingsPanel implements HubPanel<"meetings"> {
     const status = this.jobEl.createDiv({ cls: "pd-status is-checking", attr: { role: "status" } });
     setIcon(status.createSpan({ cls: "pd-status-icon" }), "loader");
     this.jobText = status.createSpan({ cls: "pd-status-text pd-job-text" });
-    this.jobBar = this.jobEl.createEl("progress", { cls: "pd-job-bar", attr: { "aria-label": t("meetings.job.abort") } });
+    this.jobBar = this.jobEl.createEl("progress", { cls: "pd-job-bar", attr: { "aria-label": t("meetings.job.progress") } });
     this.jobEl.createEl("button", { cls: "pd-job-abort", text: t("meetings.job.abort") }).addEventListener("click", () => { this.host.abort(); });
 
     this.listHost = root.createDiv({ cls: "pd-meetings-host" });

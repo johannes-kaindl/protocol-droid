@@ -11,7 +11,7 @@ import type { AssetStatus } from "../../src/vendor/code-kit/asset-store";
 
 interface Row { name: string; desc: string; buttons: string[]; text: string }
 
-function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mobile?: boolean } = {}): Promise<Row[]> {
+function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mobile?: boolean; work?: boolean } = {}): Promise<Row[]> {
   const statuses = opts.statuses ?? {};
   const engine: ModelsEngine = {
     status: async (id) => statuses[id] ?? "missing",
@@ -25,6 +25,7 @@ function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mob
     saveSettings: async () => undefined,
     listDevices: async () => [],
     ...(opts.mobile === true ? {} : { models }),
+    workRunning: () => opts.work === true,
   });
   return models.refresh().then(() => {
     tab.display();
@@ -53,6 +54,14 @@ describe("Einstellungen: Modelle", () => {
     expect(by("vad").text).toContain(t("model.status.missing"));
     expect(by("vad").desc).toMatch(/MB/);
     expect(by("vad").desc).toContain("MIT");
+  });
+
+  it("rechnet Stufe 1 oder läuft eine Aufnahme, zeigt keine Zeile „Entfernen“; Laden und Fortsetzen bleiben", async () => {
+    const rows = await render({ statuses: { runtime: "complete", diarization: "partial" }, work: true });
+    const by = (id: AssetSetId): Row => rows.find((r) => r.name === modelSetLabel(id)) as Row;
+    expect(by("runtime").buttons).toEqual([]);
+    expect(by("diarization").buttons).toEqual([t("model.resume")]);
+    expect(by("vad").buttons[0]).toMatch(/^Download \(\d/);
   });
 
   it("die Sprechertrennung nennt WeSpeaker und CC-BY-4.0", async () => {

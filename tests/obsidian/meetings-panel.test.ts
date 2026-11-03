@@ -107,6 +107,7 @@ describe("Panel Besprechungen", () => {
     const { el } = mount(host({ rows: () => [row("A")], job: () => ({ path: "PD/A/A.md", progress: { stage: "asr", done: 0, total: 0 } }), abort }));
     expect(texts(el, ".pd-job-text")[0]).toBe(t("stage1.working.asrOpen"));
     expect(el.querySelectorAll(".pd-job-bar")[0].getAttribute("value")).toBeNull();
+    expect(el.querySelectorAll(".pd-job-bar")[0].getAttribute("aria-label")).toBe(t("meetings.job.progress")); // ein Bildschirmleser liest den Balken nicht als „Abbrechen“
     expect(texts(el, ".pd-job")[0]).not.toMatch(/%/);
     el.querySelectorAll(".pd-job-abort")[0].click();
     expect(abort).toHaveBeenCalledOnce();

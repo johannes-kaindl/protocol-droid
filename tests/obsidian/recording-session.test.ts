@@ -1115,15 +1115,26 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       expect(f.calls.stop).toBeGreaterThanOrEqual(1);
     });
 
-    it("micProcessing off schaltet Echo-, Rausch- und Pegelautomatik aus; browser lässt die Vorgabe", async () => {
-      const off = setup({ micProcessing: "off" });
+    it("micProcessing off schaltet Echo-, Rausch- und Pegelautomatik nur aus, wenn die Modell-VAD läuft; sonst bleibt die Browser-Verarbeitung", async () => {
+      const audioOf = (e: ReturnType<typeof setup>) => ((e.getUserMedia.mock.calls as unknown as unknown[][])[0]?.[0] as { audio: Record<string, unknown> | boolean }).audio;
+      const f = fakeVad(true, null, () => 0);
+      const off = setup({ micProcessing: "off", vad: f.vad });
       await START(off);
-      const constraints = (off.getUserMedia.mock.calls as unknown as unknown[][])[0]?.[0] as { audio: Record<string, unknown> };
-      expect(constraints.audio).toMatchObject({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
-      const browser = setup({ micProcessing: "browser" });
+      expect(audioOf(off)).toMatchObject({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+      // off, aber ohne laufende VAD (iPhone, kein vad-Set, Schalter aus): die Browser-Verarbeitung bleibt
+      const noVad = setup({ micProcessing: "off" });
+      await START(noVad);
+      const a1 = audioOf(noVad);
+      expect(typeof a1 === "object" ? a1["noiseSuppression"] : undefined).toBeUndefined();
+      const disabled = fakeVad(false, null, () => 0);
+      const idle = setup({ micProcessing: "off", vad: disabled.vad });
+      await START(idle);
+      const a2 = audioOf(idle);
+      expect(typeof a2 === "object" ? a2["noiseSuppression"] : undefined).toBeUndefined();
+      const browser = setup({ micProcessing: "browser", vad: fakeVad(true, null, () => 0).vad });
       await START(browser);
-      const c2 = (browser.getUserMedia.mock.calls as unknown as unknown[][])[0]?.[0] as { audio: Record<string, unknown> | boolean };
-      expect(typeof c2.audio === "object" ? c2.audio["noiseSuppression"] : undefined).toBeUndefined();
+      const a3 = audioOf(browser);
+      expect(typeof a3 === "object" ? a3["noiseSuppression"] : undefined).toBeUndefined();
     });
   });
 });

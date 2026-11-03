@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { t } from "../../src/i18n/strings";
 import { initialSession, type SessionModel } from "../../src/core/session-machine";
-import { bindSessionNotices } from "../../src/obsidian/session-notices";
+import { bindRecordingPriority, bindSessionNotices } from "../../src/obsidian/session-notices";
 import type { SessionView } from "../../src/obsidian/recording-session";
 
 function fakeSession(): { subscribe(fn: (v: SessionView) => void): () => void; push(m: Partial<SessionModel>): void } {
@@ -39,5 +40,37 @@ describe("bindSessionNotices", () => {
     s.push({ state: "interrupted" });
     off();
     expect(hide).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("bindRecordingPriority", () => {
+  const jobsOf = (running: boolean) => ({ current: () => (running ? { path: "x.md", progress: null } : null), abort: vi.fn() });
+
+  it("bricht einen laufenden Lauf ab und sagt es, sobald die Sitzung nach starting wechselt", () => {
+    const s = fakeSession();
+    const jobs = jobsOf(true);
+    const texts: string[] = [];
+    bindRecordingPriority(s, jobs, (text) => texts.push(text));
+    expect(jobs.abort).not.toHaveBeenCalled(); // idle beim Anmelden
+    s.push({ state: "starting" });
+    expect(jobs.abort).toHaveBeenCalledTimes(1);
+    expect(texts).toEqual([t("stage1.abortedForRecording")]);
+    s.push({ state: "recording" }); // weiterer Wechsel innerhalb der Aufnahme: nicht noch einmal
+    expect(jobs.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it("tut nichts, wenn kein Lauf rechnet, und nichts beim Ende der Aufnahme", () => {
+    const s = fakeSession();
+    const idle = jobsOf(false);
+    const texts: string[] = [];
+    bindRecordingPriority(s, idle, (text) => texts.push(text));
+    s.push({ state: "starting" });
+    expect(idle.abort).not.toHaveBeenCalled();
+    expect(texts).toEqual([]);
+    const s2 = fakeSession();
+    const busy = jobsOf(true);
+    bindRecordingPriority(s2, busy, (text) => texts.push(text));
+    s2.push({ state: "done" }); // die Automatik darf nach dem Ende einen Lauf starten
+    expect(busy.abort).not.toHaveBeenCalled();
   });
 });

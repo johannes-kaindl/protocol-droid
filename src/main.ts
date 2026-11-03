@@ -7,7 +7,7 @@ import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
 import { bindStatusBar } from "./obsidian/status-bar";
-import { bindSessionNotices } from "./obsidian/session-notices";
+import { bindRecordingPriority, bindSessionNotices } from "./obsidian/session-notices";
 import { errorText } from "./obsidian/recording-panel";
 import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab";
 import { t } from "./i18n/strings";
@@ -18,7 +18,7 @@ import { defaultAsrModel, type AssetSetId } from "./core/engine-manifest";
 import { buildStreamArea } from "./vendor/kit-obsidian/stream-area";
 import { createLiveVad } from "./obsidian/live-vad";
 import { createLiveText, type LiveText } from "./obsidian/live-text";
-import { bindJobNotice, noticeForResult, runTranscription, type Stage1Env } from "./obsidian/stage1-ui";
+import { bindJobNotice, isRecordingState, noticeForResult, runTranscription, type Stage1Env } from "./obsidian/stage1-ui";
 import { ModelsController } from "./obsidian/models-controller";
 import { TranscribeJobs } from "./obsidian/transcribe-jobs";
 import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host";
@@ -176,11 +176,14 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.registerCommands(session);
     this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
     this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
+    this.unbinders.push(bindRecordingPriority(session, this.jobs));
     const tab = new ProtocolDroidSettingTab(this.app, this, {
       settings: this.settings,
       saveSettings: () => this.saveSettings(),
       listDevices: browserDevices,
       ...(Platform.isMobile ? {} : { models: this.models }),
+      workRunning: () => this.jobs.current() !== null || isRecordingState(session.state()),
+      subscribeWork: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
     });
     this.addSettingTab(tab);
     this.unbinders.push(tab.watchModels());

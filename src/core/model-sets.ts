@@ -37,12 +37,13 @@ export function modelStatusLook(status: AssetStatus, run: SetRun): ModelStatusLo
 
 export type ModelAction = "download" | "resume" | "abort" | "remove";
 
-/** Die Knöpfe einer Zeile. Läuft ein Laden einer anderen Menge, hat diese Zeile keine (ein Laden zugleich). */
-export function modelActions(status: AssetStatus, run: SetRun, otherRunning: boolean): ModelAction[] {
+/** Die Knöpfe einer Zeile. Läuft ein Laden einer anderen Menge, hat diese Zeile keine (ein Laden zugleich). Rechnet Stufe 1 oder läuft eine Aufnahme (`workRunning`),
+ *  entfällt „Entfernen“: eine laufende Stunde Arbeit oder der Live-Strom geht nicht an einem Klick verloren. */
+export function modelActions(status: AssetStatus, run: SetRun, otherRunning: boolean, workRunning = false): ModelAction[] {
   if (run?.phase === "running") return ["abort"];
   if (otherRunning) return [];
-  if (status === "complete") return ["remove"];
-  if (status === "partial") return ["resume", "remove"];
+  if (status === "complete") return workRunning ? [] : ["remove"];
+  if (status === "partial") return workRunning ? ["resume"] : ["resume", "remove"];
   return ["download"];
 }
 

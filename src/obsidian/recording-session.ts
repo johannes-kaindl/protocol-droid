@@ -403,7 +403,8 @@ export class RecordingSession {
         frameMs: FRAME_MS,
         mimePreference: RECORDER_MIME_PREFERENCE,
         audioBitsPerSecond: RECORDER_BITS_PER_SECOND,
-        ...(s.micProcessing === "off" ? { processing: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } : {}),
+        // Roh nur mit der Modell-VAD (gemessen mit Silero am M5); ohne sie (iPhone, kein vad-Set) bleibt die Browser-Verarbeitung.
+        ...(s.micProcessing === "off" && vad !== null ? { processing: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } : {}),
         ...(vad !== null ? {
           onPcm: (block: Float32Array, rate: number) => { if (rate === 16000) vad.feed(block.slice()); },
           onPcmUnavailable: (reason: string) => { console.warn("protocol-droid: PCM tap unavailable, the energy gate stays in charge:", reason); vad.unavailable?.(reason); },
