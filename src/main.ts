@@ -14,7 +14,7 @@ import { t } from "./i18n/strings";
 import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
-import { DEFAULT_ASR_MODEL, type AssetSetId } from "./core/engine-manifest";
+import { defaultAsrModel, type AssetSetId } from "./core/engine-manifest";
 import { createLiveVad } from "./obsidian/live-vad";
 import { transcribeNote, type Stage1Env } from "./obsidian/stage1-ui";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
@@ -38,7 +38,7 @@ export type ProtocolDroidSettings = SessionSettings & {
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "browser";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: DEFAULT_ASR_MODEL, autoTranscribe: false, modelVad: true, micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {

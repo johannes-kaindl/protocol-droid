@@ -36,8 +36,16 @@ export const ASR_MODELS: readonly AsrModel[] = [
   { id: "asr-large-v3-turbo", modelId: "onnx-community/whisper-large-v3-turbo", revision: "360ebcde2559d60bb474678be3c1de9ef347d01a", dtype: { encoder_model: "q4f16", decoder_model_merged: "q4f16" }, devices: ["webgpu"] },
 ];
 
-/** Vorgabe der Spracherkennung. VORLÄUFIG bis zur Messung (Plan 2, Aufgabe 9, Schritt 6). */
-export const DEFAULT_ASR_MODEL: AssetSetId = "asr-small";
+/** Vorgabe der Spracherkennung mit webgpu: niedrigste WER der Matrix (K1: 0,106, Echtzeitfaktor 0,12; volle Stufe 1 K5 9,0 min, K6 13,7 min, M5).
+ *  VORLÄUFIG: nur auf dem M5 gemessen, M1 offen (Cockpit-Task „M1-Messungen nachholen“); Begründung in `docs/internal/decisions.md`. */
+export const DEFAULT_ASR_MODEL: AssetSetId = "asr-large-v3-turbo";
+/** Vorgabe ohne webgpu: `asr-base` (K1: WER 0,195, Echtzeitfaktor 0,25 → K5 rund 15 min); `asr-small`/wasm hat auf K1 die höhere WER (0,221) bei Echtzeitfaktor 0,86 (n=1, decisions.md). */
+export const DEFAULT_ASR_MODEL_WASM: AssetSetId = "asr-base";
+
+/** Vorgabe-Modell je nach Verfügbarkeit von webgpu (`navigator.gpu`). */
+export function defaultAsrModel(hasWebgpu: boolean): AssetSetId {
+  return hasWebgpu ? DEFAULT_ASR_MODEL : DEFAULT_ASR_MODEL_WASM;
+}
 
 export function asrModel(id: string): AsrModel | undefined {
   return ASR_MODELS.find((m) => m.id === id);

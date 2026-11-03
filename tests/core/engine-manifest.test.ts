@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
+import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, defaultAsrModel, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
 import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
 import { PYANNOTE_31_CLUSTERING } from "../../src/vendor/code-kit/diarization";
 
@@ -75,6 +75,13 @@ describe("engine-manifest", () => {
 
   it("DEFAULT_DIARIZE ist die gemessene Vorgabe: Schritt 2,5 s, Embeddings auf webgpu, pyannote-Clustering", () => {
     expect(DEFAULT_DIARIZE).toEqual({ stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING });
+  });
+
+  it("die Vorgabe-Modelle gehören zu ihrem Gerät: webgpu mit large-v3-turbo, sonst wasm mit base", () => {
+    expect(defaultAsrModel(true)).toBe("asr-large-v3-turbo");
+    expect(defaultAsrModel(false)).toBe("asr-base");
+    expect(ASR_MODELS.find((m) => m.id === defaultAsrModel(true))?.devices).toContain("webgpu");
+    expect(ASR_MODELS.find((m) => m.id === defaultAsrModel(false))?.devices).toContain("wasm");
   });
 
   describe("Spracherkennungsmodelle", () => {

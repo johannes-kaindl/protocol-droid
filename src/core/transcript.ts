@@ -6,8 +6,8 @@ import type { Device } from "./worker-protocol";
 /** `transkript.json`, Stufe 1 (Spec §3). Zeiten in Sekunden auf der Achse der Aufnahme (die Dateien eines Besprechungsordners der Reihe nach aneinandergehängt).
  *  Rein, ohne `obsidian`-Import. */
 export const TRANSCRIPT_FILE = "transkript.json";
-/** Längste Dauer, die Stufe 1 annimmt (Minuten). Startwert; nach der Messung in Aufgabe 9 festgelegt (decisions.md). */
-export const MAX_STAGE1_MIN = 120;
+/** Längste Dauer, die Stufe 1 annimmt (Minuten): die längste gemessene Aufnahme ohne Absturz (K6, 90 min, Spitze netto 3,9 GB, M5; M1 offen, decisions.md). */
+export const MAX_STAGE1_MIN = 90;
 /** Eine VAD-Lücke ab dieser Länge ist eine Pause. */
 export const PAUSE_MIN_SEC = 2;
 

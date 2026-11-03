@@ -46,3 +46,13 @@ Die Uhrzeit `end` im Frontmatter wird beim Ändern als Text in Anführungszeiche
 
 Ungültige Zeichen im Besprechungstitel werden zu Leerzeichen (`onInvalid: "space"`, Kit 0.49.0), statt `_` zu hinterlassen; bleibt nichts übrig, heißt die Besprechung `Besprechung`. Die Notiz hängt in der Sitzung an einem Verweis (`NoteRef.path()` liest den Pfad der Datei beim Gebrauch), nicht an dem Pfad vom Anlegen. Ordner, in denen eine Aufnahme begann und die vom eingestellten abweichen, merkt `data.json` (`knownRoots`), damit eine offene Aufnahme nach einem Ordnerwechsel auffindbar bleibt; die Wiederherstellung vergisst gemerkte Ordner ohne Offenes.
 
+
+## Plan 2, Aufgabe 9: Spracherkennung gemessen, Vorgaben vorläufig (2026-11-03)
+
+Gemessen auf dem M5 (Matrix K1, danach volle Stufe 1 auf K5 und K6); Bericht im Coding-Cockpit (`_Log/2026-11-03-messung-stufe-1`). M1 nicht gemessen („Ohne M1 weitermachen“, Johannes), deshalb sind alle Vorgaben vorläufig und stehen in der M1-Task.
+
+`DEFAULT_ASR_MODEL` = `asr-large-v3-turbo` (webgpu): niedrigste WER der Matrix (0,106 auf K1) bei Echtzeitfaktor 0,12; K5 braucht in der vollen Stufe 1 9,0 min, K6 13,7 min, Spitze netto 3,9 GB, kein Absturz. Ohne `navigator.gpu` gilt `asr-base` (wasm, WER 0,195, Echtzeitfaktor 0,25): niedrigste WER unter den wasm-Mengen, bei denen K5 sicher unter 60 min bleibt (`asr-small`/wasm läge bei Echtzeitfaktor 0,86 knapp darunter und hatte auf K1 die höhere WER, n=1). Gewählt wird beim ersten Start (`defaultAsrModel`), gespeicherte Einstellungen bleiben; `navigator.gpu` zeigt nur, dass die Schnittstelle da ist, nicht dass ein Adapter bereitsteht (Rückfall dann über die Fehlermeldung des Workers).
+
+`MAX_STAGE1_MIN` = 90: die längste gemessene Dauer ohne Absturz (K6). Der Startwert 120 war eine Annahme. Der Spitzenspeicher wächst mit der Länge (K5 3,4 GB, K6 3,9 GB netto); eine Hochrechnung auf 120 min (rund 4,4 GB) ersetzt keine Messung. Anheben erst nach einem Lauf mit 120 min auf beiden Geräten.
+
+Offen und in Tasks: ASR-Fortschritt (`chunk_callback` meldet in transformers.js 4.3.2 nichts), M1-Messung der ASR-Matrix und der vollen Stufe 1.
