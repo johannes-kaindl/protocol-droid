@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-03 (Abend): 0.2.0 veröffentlicht (Forgejo-Release mit den Modelldateien, Tag `0.2.0`), Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben, Bibliothek-Gate 0 offen.** Bewusst kein GitHub und kein Store-Eintrag (Entscheidung Johannes; das erste Store-Release folgt nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14), mit `npm run release -- <v> --no-github` und danach `node scripts/upload-assets.mjs <ASSET_RELEASE>`. Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
+**Stand 2026-11-03 (Abend): 0.2.0 veröffentlicht (Forgejo-Release mit den Modelldateien, Tag `0.2.0`), Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben, Bibliothek-Gate 0 offen.** Bewusst kein GitHub und kein Store-Eintrag (Entscheidung Johannes; das erste Store-Release folgt nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14), Ablauf in `docs/internal/architecture.md` § Release. Als Nächstes: Plan 3 schreiben (Stufe 2 Verlaufsprotokoll, Personen); offen: Realtest mit echter Stimme und eine Stunde am iPhone (Johannes), M1-Messungen, Review-Reste (Cockpit-Tasks unter `_Tasks/`).
 
 ## Dach-Kontext (obsidian-plugins)
 
@@ -28,6 +28,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - `npm run gate` lintet (Zero Warnings), prüft Typen, testet, prüft die Reinheit und baut; Pflicht vor jedem Commit.
 - `npm run lint`, `npm test`, `npm run check:pure`, `npm run build` einzeln; `npm run typecheck:test` prüft `tests/`.
 - `tools/sync-kit.sh` vendort neu, `tools/sync-kit.sh --check` vergleicht nur (Exit 1 bei Abweichung); Ablauf `../tools/kit-sync/README.md`.
+- `node scripts/upload-assets.mjs <tag>` lädt `dist-assets/` an das Forgejo-Release; `node scripts/verify-assets.mjs [tag]` lädt danach jede Datei des Manifests anonym und vergleicht Größe und SHA-256.
 - `npm run deploy` baut und kopiert `main.js`, `manifest.json`, `styles.css` nach `$OBSIDIAN_PLUGIN_DIR`.
 - `npm run smoke:gui -- --port <port>` fährt den GUI-Smoke gegen eine Zweitinstanz mit künstlichem Mikrofon (Rezept im Kopf von `scripts/gui-smoke.ts`; Aufruf über `../tools/obsidian-cdp/messlauf.sh` mit `EXTRA_ARGS`); `npm run fixture:smoke` erzeugt `fixtures/smoke/signal.wav` (nicht getrackt).
 - `python3 ../tools/treiber_check.py` und `python3 ../tools/template_drift_check.py` prüfen Treiber und Vorlagen-Dateien des Dachs.
@@ -60,7 +61,9 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 ## Context index
 
 - Vor einer Änderung an Vendoring-Pins oder -Zielen: `../tools/kit-sync/README.md`.
-- Vor einem Release: `../.claude/rules/release-und-store.md` und der Skill `plugin-release-setup`.
+- Vor einem Release: `docs/internal/architecture.md` § Release (Assets, `ASSET_RELEASE`), `../.claude/rules/release-und-store.md` und der Skill `plugin-release-setup`.
+- Vor einer Änderung an Aufbau, Worker, Modellen oder der Kette der Stufen: `docs/internal/architecture.md`.
+- Bevor du eine gemessene Vorgabe (`DEFAULT_*`, `MAX_STAGE1_MIN`, `liveText`) änderst oder eine Messung wiederholst: `docs/internal/decisions.md`.
 - Vor UI-Arbeit: `../.claude/rules/ui-bausteine.md` und `../UI-STANDARD.md`.
 - Bevor du gegen ein laufendes Obsidian fährst: `../.claude/rules/obsidian-instanz.md`, `../.claude/rules/cdp-lock.md`, `../.claude/rules/staging-vaults.md`.
 
