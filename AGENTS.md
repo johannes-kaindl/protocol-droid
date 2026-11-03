@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-03 (Abend): Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben; vor 0.2.0 bereinigt (Bibliothek-Gate 0 offen, README- und Doku-Standard, Release-Probelauf), nicht veröffentlicht.** Kein Tag, kein Release, kein GitHub (bewusst, nur Forgejo), kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
+**Stand 2026-11-03 (Abend): 0.2.0 veröffentlicht (Forgejo-Release mit den Modelldateien, Tag `0.2.0`), Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben, Bibliothek-Gate 0 offen.** Bewusst kein GitHub und kein Store-Eintrag (Entscheidung Johannes; das erste Store-Release folgt nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14), mit `npm run release -- <v> --no-github` und danach `node scripts/upload-assets.mjs <ASSET_RELEASE>`. Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
 
 ## Dach-Kontext (obsidian-plugins)
 
