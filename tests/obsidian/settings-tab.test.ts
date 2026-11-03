@@ -65,7 +65,10 @@ describe("Einstellungen: Modelle", () => {
   it("Zeile „Modelle für die Transkription“ lädt das Fehlende, bei vollständigem Satz meldet sie bereit", async () => {
     const missing = await render();
     expect(missing.find((r) => r.name === t("model.needed.name"))?.buttons[0]).toMatch(/^Download what is missing \(/);
-    const ready = await render({ statuses: { runtime: "complete", diarization: "complete", "asr-base": "complete" } });
+    // P6 K1: ohne Sprachfindung ist der Satz nicht vollständig, der Ein-Klick-Weg bietet sie an.
+    const ohneVad = await render({ statuses: { runtime: "complete", diarization: "complete", "asr-base": "complete" } });
+    expect(ohneVad.find((r) => r.name === t("model.needed.name"))?.buttons[0]).toMatch(/^Download what is missing \(/);
+    const ready = await render({ statuses: { runtime: "complete", diarization: "complete", vad: "complete", "asr-base": "complete" } });
     const row = ready.find((r) => r.name === t("model.needed.name")) as Row;
     expect(row.buttons).toEqual([]);
     expect(row.text).toContain(t("model.needed.ready"));

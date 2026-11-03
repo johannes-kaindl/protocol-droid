@@ -55,6 +55,7 @@ const PUNKTE = [
   "audio-hat-dauer",
   "app-wechsel-bucht-unterbrechung",
   "aufnahme-ist-dekodierbar",
+  "frontmatter-uhrzeit-ist-text",
   "import-legt-besprechung-an",
   "stufe1-schreibt-transkript",
   "transkript-hat-zwei-sprecher",
@@ -85,6 +86,7 @@ const P = `app.plugins.plugins[${q(PLUGIN_ID)}]`;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 let bilderDir: string | null = null;
+let typenAufnahme = "";
 
 async function bild(cdp: Cdp, name: string): Promise<boolean> {
   if (!bilderDir) return false;
@@ -124,7 +126,8 @@ const CORPUS = process.env.PD_CORPUS_DIR ?? join(homedir(), ".cache/protocol-dro
 /** Ausschnitt aus K1: 150 s ab Sekunde 130, beide Personen je rund 71 s (aus der Wahrheitsdatei). 60 s mit je rund 29 s ergaben in zwei Läufen nur einen Sprecher: die Gruppierung verlangt mindestens 12 Einbettungen je Person (`minClusterSize`, bei Schritt 2,5 s rund 30 s zusammenhängend), siehe Cockpit-Task zu kurzen Aufnahmen. */
 const K1_AB = 130;
 const K1_LAENGE = 150;
-const SMOKE_MODELLE = ["runtime", "diarization", "vad", "asr-base"] as const;
+/** Vorab geladen wird bewusst OHNE `vad`: die Sprachfindung kommt über den Nutzerweg („Fehlendes laden“ in den Einstellungen), Review P6 K1. */
+const SMOKE_MODELLE = ["runtime", "diarization", "asr-base"] as const;
 
 /** Quelle für den Import: Ausschnitt aus K1 (zwei Sprecher, Wahrheitsdatei daneben) oder, ohne Korpus, das künstliche Mikrofon (dann bleiben die Stufe-1-Punkte `unmeasured`). */
 function legeQuelleAn(basePath: string): { rel: string; mitKorpus: boolean; grund: string } {
@@ -163,6 +166,11 @@ async function waehleTab(cdp: Cdp, id: "recording" | "meetings"): Promise<{ ok: 
 
 interface BesprechungsKontext { basePath: string; warnungen: string[] }
 
+/** Text der Zeile „Modelle für die Transkription“ (Knopf und Status), für den Bericht. */
+async function ui_text(ui: Cdp): Promise<string> {
+  return ui.evaluate<string>(`const r = Array.from(document.querySelectorAll(".setting-item")).find((e) => (e.querySelector(".setting-item-name")?.textContent ?? "").includes("Models for transcription")); return r ? (r.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 160) : "Zeile fehlt";`);
+}
+
 async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKontext): Promise<void> {
   const ausfall = (grund: string): void => { for (const n of PUNKTE_BESPRECHUNGEN) unmeasured(n, grund); };
   console.log("7 · Besprechungen (Import, Stufe 1, Hub, Modelle, Live-Text, Netz)");
@@ -196,6 +204,23 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
     await cdp.evaluate(`await ${P}.models.refresh(); await ${P}.refreshVadReady(); return true;`);
     const fehlt = await cdp.evaluate<string[]>(`return ${P}.models.missing(${q(SMOKE_MODELLE)});`);
     if (geladen === null || fehlt.length > 0) { ausfall(`Modelle ließen sich nicht laden (fehlen: ${q(fehlt)})`); return; }
+    // Nutzerweg: die Zeile „Modelle für die Transkription“ bietet das Fehlende an (hier die Sprachfindung) und lädt es mit einem Klick (P6 K1: früher fehlte `vad` im Satz).
+    await cdp.evaluate(`app.setting.open(); app.setting.openTabById(${q(PLUGIN_ID)}); return true;`);
+    await sleep(1500);
+    const imHauptK1 = await cdp.evaluate<boolean>(`return Boolean(document.querySelector(".modal.mod-settings"));`);
+    const uiK1 = imHauptK1 ? cdp : await attachTo("settings", port, REPO_NAME);
+    let einKlick = "Einstellungsfenster nicht erreichbar";
+    if (uiK1) {
+      const angeboten = await ui_text(uiK1);
+      await clickReal(uiK1, `Array.from(document.querySelectorAll(".setting-item")).find((e) => (e.querySelector(".setting-item-name")?.textContent ?? "").includes("Models for transcription"))?.querySelector("button")`);
+      const bereit = await pollUntil<boolean>(cdp, `return ${P}.models.missing(["vad"]).length === 0;`, 60000, 500);
+      einKlick = `Zeile vorher ${q(angeboten)}, nach dem Klick vad ${bereit !== null ? "geladen" : "NICHT geladen"}`;
+      if (uiK1 !== cdp) uiK1.close();
+      await schliesseEinstellungen(cdp);
+      await cdp.evaluate(`await ${P}.refreshVadReady(); return true;`);
+      if (bereit === null || !/vad|speech detection|Download what is missing/i.test(angeboten)) { ausfall(`Ein-Klick-Weg lädt die Sprachfindung nicht: ${einKlick}`); return; }
+    } else { ausfall(einKlick); return; }
+    console.log(`  · Ein-Klick-Weg: ${einKlick}`);
 
     /* ── Import über den Befehl und das echte Auswahlfenster ────────────────────────────────────────────────── */
     const root = ROOT_FOLDER;
@@ -221,6 +246,11 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
     const fm0 = notePfad ? await fm() : null;
     record("import-legt-besprechung-an", ordner !== null && notePfad !== null && audioDatei !== null && fm0?.["type"] === "meeting" && fm0?.["source"] === "import" && Array.isArray(fm0?.["audio"]),
       `Ordner ${q(ordner)}, Notiz ${q(notePfad)}, Audio ${q(audioDatei)}, Frontmatter type/source/audio: ${q(fm0?.["type"])}/${q(fm0?.["source"])}/${q(fm0?.["audio"])}`);
+    {
+      const imp = await cdp.evaluate<string>(`const f = app.vault.getFileByPath(${q(notePfad ?? "")}); const m = f ? app.metadataCache.getFileCache(f)?.frontmatter : null; const raw = f ? await app.vault.read(f) : ""; return "start " + typeof m?.start + " " + JSON.stringify(m?.start) + ", end " + typeof m?.end + " " + JSON.stringify(m?.end) + " | Rohtext " + (/\\nstart: .*/.exec(raw)?.[0] ?? "").trim() + " ; " + (/\\nend: .*/.exec(raw)?.[0] ?? "").trim();`);
+      const text = (z: string): boolean => /^start string/.test(z) && /end string/.test(z);
+      record("frontmatter-uhrzeit-ist-text", text(typenAufnahme) && text(imp), `Aufnahme: ${typenAufnahme}; Import: ${imp}`);
+    }
     if (notePfad === null) { for (const n of PUNKTE_BESPRECHUNGEN) if (n !== "import-legt-besprechung-an") unmeasured(n, "Import legte keine Besprechung an"); return; }
 
     /* ── Stufe 1: läuft nach dem Import von selbst (autoTranscribe) ─────────────────────────────────────────── */
@@ -521,6 +551,9 @@ async function main(): Promise<void> {
     const rest = ordner ? await dateien(cdp, `${ordner}/.recording-parts`) : null;
     record("stop-schreibt-datei", fertig !== null && a1.status === "Saved" && bytes > 0 && /\naudio:\n\s+- "?\[\[.*aufnahme\.\w+\]\]/.test(text) && /\nend: "?\d\d:\d\d/.test(text) && /\nduration_min: \d+/.test(text) && (rest === null || rest.files.length === 0),
       `Status ${q(a1.status)}, Datei ${q(audio)} ${bytes} Bytes, Frontmatter audio/end/duration: ${/\naudio:/.test(text)}/${/\nend: /.test(text)}/${/\nduration_min: \d/.test(text)}, Journal danach ${rest === null ? "weg" : q(rest.files.length)}`);
+    // Review P6 W8: `start` und `end` sind Uhrzeiten wie `15:37`; Obsidian (YAML 1.1) liest ein unquotetes `15:37` womöglich als Zahl 937. Gemessen wird der Typ im Metadaten-Cache, für Aufnahme und Import.
+    const typen = async (pfad: string | null): Promise<string> => pfad === null ? "keine Notiz" : cdp.evaluate<string>(`const f = app.vault.getFileByPath(${q(pfad)}); const m = f ? app.metadataCache.getFileCache(f)?.frontmatter : null; const raw = f ? await app.vault.read(f) : ""; return "start " + typeof m?.start + " " + JSON.stringify(m?.start) + ", end " + typeof m?.end + " " + JSON.stringify(m?.end) + " | Rohtext " + (/\\nstart: .*/.exec(raw)?.[0] ?? "").trim() + " ; " + (/\\nend: .*/.exec(raw)?.[0] ?? "").trim();`);
+    typenAufnahme = await typen(notePfad);
     await bild(cdp, "02-gespeichert");
 
     /* ── 4 · Neuladen mitten in der Aufnahme ───────────────────────────────────────────────────────────────── */

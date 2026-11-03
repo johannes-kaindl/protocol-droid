@@ -52,9 +52,10 @@ export function meetingRows(entries: readonly MeetingEntry[], rootFolder: string
   return rows.sort((a, b) => `${b.date} ${b.start}`.localeCompare(`${a.date} ${a.start}`) || a.path.localeCompare(b.path));
 }
 
-/** Was Stufe 1 braucht: Laufzeit, Sprechertrennung und das gewählte Erkennungsmodell (die Sprachfindung ist Zugabe). */
+/** Was der Normalweg lädt: Laufzeit, Sprechertrennung, Sprachfindung und das gewählte Erkennungsmodell. Die Sprachfindung (`vad`, rund 2 MB) gehört dazu, obwohl Stufe 1 ohne sie laufen kann:
+ *  ohne sie fehlen der Filter für Stille (Whisper erfindet dort Sätze, Review Focus 2) und die Modell-VAD der Aufnahme (P6 K1, gemessen am Code 2026-11-03). */
 export function requiredSets(asrModel: AssetSetId): AssetSetId[] {
-  return ["runtime", "diarization", asrModel];
+  return ["runtime", "diarization", "vad", asrModel];
 }
 
 export interface TranscribeContext {

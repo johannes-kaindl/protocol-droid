@@ -149,7 +149,7 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
   let segments: TimedText[];
   let speech: SpeechRegion[] | null = null;
   try {
-    // Die Modell-VAD ist Zugabe: ohne geladenes Set bleibt `vad: null`, Pausen fehlen und die ASR-Segmente bleiben ungefiltert.
+    // Ohne geladenes `vad`-Set bleibt `vad: null`, Pausen fehlen und die ASR-Segmente bleiben ungefiltert; der Normalweg (`requiredSets`) lädt es mit, Stufe 1 bleibt tolerant, falls es entfernt wurde.
     const useVad = (await deps.engine.status("vad")) === "complete";
     if (useVad) sets.push("vad");
     await deps.engine.ensure(sets);

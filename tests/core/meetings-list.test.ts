@@ -48,7 +48,9 @@ describe("transcribeBlock", () => {
     expect(transcribeBlock({ ...ok, busy: true })).toEqual({ reason: "busy" });
   });
   it("braucht Laufzeit, Sprechertrennung und das gewählte Erkennungsmodell", () => {
-    expect(requiredSets("asr-small")).toEqual(["runtime", "diarization", "asr-small"]);
+    expect(requiredSets("asr-small")).toEqual(["runtime", "diarization", "vad", "asr-small"]);
+    // P6 K1: der Ein-Klick-Weg lädt die Sprachfindung mit; sonst läuft Stufe 1 im Normalfall ohne Filter für Stille.
+    expect(requiredSets("asr-base")).toContain("vad");
   });
 });
 
