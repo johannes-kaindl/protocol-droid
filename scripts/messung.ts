@@ -517,7 +517,7 @@ async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>
           lauf, korpus: id, konfig: k.name, zusatzSprecherzahl: numSpeakers ?? null, gueltig, absturz, fehler: status.fehler ?? null, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version.slice(0, 80),
           audioSec: status.audioSec ?? null, wallMs, ensureMs: status.ensureMs ?? null, decodeMs: status.decodeMs ?? null, diarizeMs: status.diarizeMs ?? null,
           dekodierenBisErgebnisMs: status.decodeMs !== undefined && status.diarizeMs !== undefined ? Math.round(status.decodeMs + status.diarizeMs) : null, workerTimingsMs: status.timingsMs ?? null,
-          quote: score?.accuracy ?? null, score, sprecherHypothese: status.turns ? new Set(status.turns.map((t) => t.speaker)).size : null, sprecherReferenz: truth.speakers.length, turns: status.turns?.length ?? null,
+          quote: score?.accuracy ?? null, score, sprecherHypothese: status.turns ? new Set(status.turns.map((t) => t.speaker)).size : null, sprecherReferenz: truth.speakers.length, turns: status.turns?.length ?? null, turnsListe: status.turns ?? null,
           spitzeRssMb: Math.round(spitze), ruheRssMb: Math.round(ruhe), spitzeNettoMb: Math.round(spitze - ruhe),
           validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), batterieProzent: prozent, uptimeStart: loadStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, fremdeInstanzenEnde: fremdeEnde, engineVerify: status.ensureMs !== undefined, kontrollproben: kontrolle },
         };

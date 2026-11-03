@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_NAMESPACE, ASSET_RELEASE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
+import { ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, RELEASE_BASE_URL, assetSet, assetUrl, totalBytes, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
 import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
+import { PYANNOTE_31_CLUSTERING } from "../../src/vendor/code-kit/diarization";
 
 describe("engine-manifest", () => {
   it("RELEASE_BASE_URL enthält weder github.com noch huggingface.co", () => {
@@ -69,5 +70,9 @@ describe("engine-manifest", () => {
     if (m && "modelId" in m && m.modelId && "path" in m && m.path) {
       expect(modelRequestUrl(m.modelId, m.path)).toBe(`${MODEL_REMOTE_HOST}${m.modelId}/resolve/main/${m.path}`);
     }
+  });
+
+  it("DEFAULT_DIARIZE ist die gemessene Vorgabe: Schritt 2,5 s, Embeddings auf webgpu, pyannote-Clustering", () => {
+    expect(DEFAULT_DIARIZE).toEqual({ stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING });
   });
 });

@@ -23,3 +23,15 @@ Ein unabhängiger Opus-Prüfer fand nach Diff und eigener Messung im echten Chro
 Bewusst offen (G6): `requestUrl` lässt sich weder abbrechen noch begrenzen; ein Abbruch wirkt zwischen den Dateien, die laufende Übertragung (bis 27 MB) endet im Hintergrund. Bei den großen ASR-Modellen (Aufgabe 9) erneut ansehen.
 
 Als Beleg für „nur nach Klick, nur vom Release“ gilt das Chromium-Net-Log (`EXTRA_ARGS="--log-net-log=<datei>"`), weil nur es auch `requestUrl` sieht; das CDP-Protokoll belegt die Zuordnung zum Worker. Ladeprobe nach den Korrekturen: 10 von 10, Net-Log ohne jsDelivr, Hugging Face, unpkg und `.invalid`.
+
+## Plan 2, Aufgabe 4: Sprechertrennung gemessen, Vorgabe vorläufig (2026-11-03)
+
+Gemessen auf dem M5 mit dem Treiber `scripts/messung.ts` (Messvertrag im Wortlaut im Kopf der Datei, Plugin-Stand `69ed2ff`, 22 gültige Läufe, Rohdaten und Gültigkeitsfelder je Lauf als JSON im Messordner, Bericht mit Tabelle im Cockpit-Log `2026-11-03-messung-sprechertrennung`). Die Sprechzeit-Genauigkeit liegt in allen vier Konfigurationen (Schritt 1,0 oder 2,5 s, WeSpeaker auf wasm oder webgpu) zwischen 0,94 und 0,98 und damit deutlich über der Auslöseschwelle von 0,85; die Sprecherzahl stimmt bis auf K4 bei Schritt 1,0 (vier statt drei, kaum Quotenverlust).
+
+Die Zeit hängt fast allein an den Embeddings und am Gerät: K5 (eine Stunde Audio) braucht auf dem M5 2,2 min (Schritt 2,5, webgpu), 4,4 min (1,0, webgpu), 21,7 min (2,5, wasm) und 48,7 min (1,0, wasm). K6 (90 Minuten, fünf Sprecher) lief mit webgpu ohne Absturz (2,7 und 6,6 min); K6 mit wasm ist verschoben und steht als Punkt in der M1-Task.
+
+Die Vorgabe `DEFAULT_DIARIZE` ist Schritt 2,5 s mit Embeddings auf webgpu: die schnellste Konfiguration, die auf dem M5 alle Auslöser erfüllt. Sie ist **vorläufig**, weil der Messvertrag „auf beiden Geräten“ verlangt und der M1 nicht gemessen ist (keine Claude-Session auf dem M1; Johannes wählte „Ohne M1 weitermachen“). Das Urteil „trägt“ gilt damit nur für den M5; die M1-Messung ist eine offene Task im Cockpit. Ein Rückfall auf wasm ist auf dem M5 für Schritt 2,5 mit 21,7 min noch deutlich unter der Grenze, für Schritt 1,0 mit 48,7 min knapp.
+
+Der Korpus ist leichter als echte Besprechungen (synthetisch montierte Einzelaufnahmen, Überlappung höchstens 4,6 %, Pegelunterschied bis 9 dB, stationäres Rauschen), die Messung hat n = 1 je Lauf und keine Streuung für die Zeit, und das Maß wertet keine Falschalarme; die Quote gilt als Obergrenze für echte Gespräche. Ein unabhängiger Prüfer (P2, Bericht im Ledger `p2-review.md`) fand keine kritischen Fehler; geringe Befunde stehen im Ledger.
+
+Der erste Zusatzlauf mit vorgegebener Sprecherzahl lieferte 0,30 bis 0,45 und deckte einen Fehler in `clusterEmbeddings` auf (erzwungenes k beließ Ausreißer-Cluster und verschmolz echte Sprecher); behoben in code-kit `d4dec51`, mit dem Kit-Release nach Aufgabe 6 ausgeliefert. Die Zahlen des Zusatzlaufs gelten erst nach der Wiederholung.
