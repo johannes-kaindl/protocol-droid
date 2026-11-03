@@ -8,4 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Repository scaffold: empty plugin that loads and unloads, German and English strings, vendored code-kit and obsidian-kit modules.
+- Recording: crash-safe pieces to disk, a recovery manifest (`aufnahme.json`), `audio/mp4` (`.m4a`, 48 kbit/s) with WebM as fallback, live quality display, import of audio files.
+- Transcription on the desktop: local speech recognition (Whisper), speaker separation (pyannote segmentation, WeSpeaker), `transkript.json`, a Meetings tab with a readable view, automatic start after recording or import.
+- Silero VAD for pauses, a filter against invented text, and the speech input of the quality display.
+- Live text during recording on the desktop (volatile, never saved).
+- Models are downloaded on demand into the Obsidian cache, checked against SHA-256 in the manifest; the worker has no network access.
+- Settings: model sets with size, licence, load, cancel, remove; meeting language; microphone processing (default off, so the noise warning can work).
+
+### Changed
+
+- Defaults after measurement (M5): speech recognition `large-v3-turbo` on WebGPU, `base` without; longest transcribed recording 90 minutes.

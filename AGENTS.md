@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-02: Gerüst (Plan 1, Task 7), leeres Plugin 0.1.0, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14).
+**Stand 2026-11-03: Plan 2 (Transkript) umgesetzt bis Aufgabe 12, 0.2.0 in Vorbereitung, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: Aufgabe 13 (GUI-Smoke, `audio-interface` auf den Kit-`asset-store`, Schluss-Review), M1-Messungen (Cockpit-Task).
 
 ## Dach-Kontext (obsidian-plugins)
 
@@ -47,6 +47,13 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Künstliches Mikrofon im Smoke braucht `--disable-features=AudioServiceSandbox` (gemessen 2026-11-02, Obsidian 1.15.0, macOS):** ohne den Schalter öffnet `--use-fake-device-for-media-stream` zwar ein Gerät, die WAV-Datei kommt aber nicht an (Stille, Peak 0); mit ihm Peak 0,74 und 10 von 10 Punkten. Die Vorprobe im Treiber meldet es als `unmeasured`.
 - **Aufnahmeformat ist `audio/mp4` (`.m4a`), WebM nur als Rückfall (Plan 1b, gemessen 2026-11-03, Obsidian 1.15.0 Mac):** Obsidian ordnet `.webm` den Videos zu, die Aufnahme vom iPhone kam ohne Audiodatei am Mac an; `RECORDER_MIME_PREFERENCE` in `src/obsidian/recording-session.ts` setzt den Vorzug (Option `mimePreference` des Rekorder-Bausteins ab code-kit 0.49.0), dazu 48 kbit/s. Die `.m4a` trägt eine Dauer, die WebM nicht. Ob Sync die `.m4a` überträgt, belegt erst die Wiederholungsaufnahme am iPhone.
 - **Der Befehl „Start/Stop“ startet mit dem Entwurf des Panels** (`RecordingSession.startFromDraft`): Titel und Ankündigung, die im Panel stehen, gelten auch für den Befehl.
+
+- **Ein Messmodus braucht eine Kontrollprobe, dass der gemeinte Pfad lief (CORE-TEST-08):** Der Rekorder lieferte keinen PCM, solange `main.ts` ihm `createWorkletModuleUrl` und `AudioWorkletNodeCtor` nicht gab ("no AudioWorklet support"); Modell-VAD und Live-Text liefen nie, die Qualitätsmessung fiel still auf das Energie-Gate zurück und die erste Mikrofon-Messung (2026-11-03) maß den falschen Pfad. Seit `1267afe` sichern ein Test (`tests/main.test.ts`) und die Kontrollprobe im Treiber (`vadBloecke`) es.
+- **Live-Verzögerung wird auf der Audio-Uhr des Renderers gemessen (`arrivedSec`), nicht auf der des Workers (`readyAudioSec`):** Die wasm-Erkennung blockiert den Worker, seine Uhr steht dann still und die Verzögerung erschiene viel zu klein (Prüfer P5, 2026-11-03).
+- **Während einer Messung weder `npm run assets`/`gate` noch Änderungen an `src/` oder `scripts/*.ts`:** `messlauf.sh` baut das Plugin und bündelt die Treiber bei jedem Lauf neu, der Asset-Server wird vom Worker-Hash bestimmt.
+- **Zwei Läufe mit demselben Profil (`/tmp/obs-test-protocol-droid-smoke`) gehen nicht zugleich:** der Treiber bricht mit "Profil belegt" ab; Läufe nacheinander, auch bei verschiedenen Ports.
+- **Der Worker hat keinen Netzzugang** (Wächter, Net-Log der Ladeprobe); Modelle kommen aus der Cache API, `env.allowRemoteModels` bleibt wegen transformers.js an. `main.js` bleibt unter 5 MB, Modelle liegen als Release-Assets (`scripts/upload-assets.mjs`).
+- **Vorgaben nach Messung stehen nur für den M5** (`DEFAULT_DIARIZE`, `DEFAULT_ASR_MODEL`, `MAX_STAGE1_MIN`, Live-Modell); der M1 ist offen (`docs/internal/decisions.md`, Cockpit-Task).
 
 ## Context index
 
