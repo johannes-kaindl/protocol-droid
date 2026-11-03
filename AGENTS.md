@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-03: Plan 2 (Transkript) umgesetzt bis Aufgabe 12, 0.2.0 in Vorbereitung, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: Aufgabe 13 (GUI-Smoke, `audio-interface` auf den Kit-`asset-store`, Schluss-Review), M1-Messungen (Cockpit-Task).
+**Stand 2026-11-03: Plan 2 (Transkript) umgesetzt, GUI-Smoke 26 grün, Schluss-Review P6 behoben, 0.2.0 release-reif gemeldet, nicht veröffentlicht.** Kein Tag, kein Release, kein Push nach GitHub, kein Store-Eintrag; das fährt der Master (CORE-AGENT-14). Offen: M1-Messungen und die Review-Reste (Cockpit-Tasks unter `_Tasks/`).
 
 ## Dach-Kontext (obsidian-plugins)
 
@@ -53,6 +53,8 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Während einer Messung weder `npm run assets`/`gate` noch Änderungen an `src/` oder `scripts/*.ts`:** `messlauf.sh` baut das Plugin und bündelt die Treiber bei jedem Lauf neu, der Asset-Server wird vom Worker-Hash bestimmt.
 - **Zwei Läufe mit demselben Profil (`/tmp/obs-test-protocol-droid-smoke`) gehen nicht zugleich:** der Treiber bricht mit "Profil belegt" ab; Läufe nacheinander, auch bei verschiedenen Ports.
 - **Der Worker hat keinen Netzzugang** (Wächter, Net-Log der Ladeprobe); Modelle kommen aus der Cache API, `env.allowRemoteModels` bleibt wegen transformers.js an. `main.js` bleibt unter 5 MB, Modelle liegen als Release-Assets (`scripts/upload-assets.mjs`).
+- **`.pd-hidden` schlägt kein `display`, das eine spätere Regel setzt (gleiche Spezifität, spätere gewinnt):** `.pd-job` und `.pd-transcript` blieben so sichtbar; ihre Verstecken-Regeln stehen in `styles.css` hinter den Anzeigeregeln, und der Smoke prüft `getComputedStyle().display`, nicht die Klasse (2026-11-03). Neue Elemente mit `pd-hidden` und eigenem `display` brauchen dieselbe Regel.
+- **Der GUI-Smoke lädt nicht alle Modelle selbst:** er lädt vorab Laufzeit, Sprechertrennung und `asr-base` und holt die Sprachfindung über den Klick der Zeile „Modelle für die Transkription“, damit der Nutzerweg trägt (P6 K1); Ausschnitt 150 s aus K1, kürzere trennen keine zwei Personen (Cockpit-Task).
 - **Vorgaben nach Messung stehen nur für den M5** (`DEFAULT_DIARIZE`, `DEFAULT_ASR_MODEL`, `MAX_STAGE1_MIN`, Live-Modell); der M1 ist offen (`docs/internal/decisions.md`, Cockpit-Task).
 
 ## Context index
