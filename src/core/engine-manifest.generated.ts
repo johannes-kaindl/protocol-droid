@@ -7,8 +7,8 @@ export const ASSET_SETS: Record<string, ModelFile[]> = {
     {
       "key": "worker",
       "fileName": "pd-worker.js",
-      "bytes": 564378,
-      "sha256": "8ff5d445e7265df24a308a5b0563039692c16b1da92f12b47fef3a456ff4bf61",
+      "bytes": 568910,
+      "sha256": "af672d3b7d09262e9ef186ea2374db19cd8dd847ffbb5095647a06f5f0b83694",
       "license": "AGPL-3.0-or-later (enthält @huggingface/transformers Apache-2.0, onnxruntime-web MIT)"
     },
     {

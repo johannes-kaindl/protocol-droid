@@ -1,11 +1,17 @@
 import type { WorkerResponse } from "../core/worker-protocol";
 import type { EngineHost } from "./engine-host";
+import type { LiveText } from "./live-text";
 import type { LiveVad } from "./recording-session";
 
-/** Modell-VAD für die laufende Aufnahme (Plan 2, Aufgabe 10): bindet den Strom im Worker an die Sitzung. Importiert `obsidian` nicht. */
+/** Modell-VAD für die laufende Aufnahme (Plan 2, Aufgabe 10): bindet den Strom im Worker an die Sitzung. Aufgabe 11: derselbe Strom trägt den Live-Text (ein Strom je
+ *  Aufnahme, nicht zwei). Importiert `obsidian` nicht. */
 export interface LiveVadEnv {
-  /** Desktop, Einstellung an und das VAD-Set geladen. */
+  /** Desktop, VAD-Set geladen und mindestens eines von beiden gewünscht: Modell-VAD für die Qualitätsmessung oder Live-Text. */
   enabled(): boolean;
+  /** Zählt das Sprachurteil für die Qualitätsmessung (Einstellung `modelVad`)? Vorgabe ja; ohne Zählen läuft der Strom nur für den Live-Text. */
+  useVerdict?(): boolean;
+  /** Live-Text; fehlt er oder ist er aus, ist der Strom nur das Sprachurteil. */
+  text?: LiveText;
   engine(): Pick<EngineHost, "ensure" | "liveStart" | "liveFeed" | "liveStop"> | null;
   /** Uhr in ms; dieselbe wie die der Sitzung (`deps.now().getTime()`). */
   now(): number;
@@ -23,13 +29,36 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
       const mine = ++generation;
       verdict = null;
       const engine = env.engine();
+      const text = env.text !== undefined && env.text.enabled() ? env.text : null;
+      text?.begin();
       if (engine === null) return;
+      const onSpeech = (m: Extract<WorkerResponse, { type: "live-speech" }>): void => {
+        verdict = { speech: m.speech, at: env.now() };
+        text?.handleSpeech(m);
+      };
       // Das Laden der Modelle darf die Aufnahme nicht aufhalten: bis der Strom steht, entscheidet das Energie-Gate.
       void engine.ensure(["runtime", "vad"]).then(() => {
         if (mine !== generation) return; // inzwischen beendet
-        engine.liveStart({ vad: true }, (m: Extract<WorkerResponse, { type: "live-speech" }>) => { verdict = { speech: m.speech, at: env.now() }; });
-        streaming = true;
-      }).catch((e: unknown) => { console.error("protocol-droid: model VAD could not start, the energy gate stays in charge", e); });
+        const asr = text?.asr() ?? null;
+        if (text === null || asr === null) {
+          engine.liveStart({ vad: true }, onSpeech);
+          streaming = true;
+          return;
+        }
+        // Das Live-Modell lädt für sich: scheitert es, läuft der Strom für das Sprachurteil trotzdem, und das Panel zeigt „Live-Text pausiert“.
+        return engine.ensure([asr.set]).then(
+          () => true,
+          (e: unknown) => { text.fail(e); return false; },
+        ).then((modelReady) => {
+          if (mine !== generation) return;
+          if (modelReady) engine.liveStart(asr.options, onSpeech, { onText: (m) => { text.handleText(m); }, onError: (e) => { text.fail(e); } });
+          else engine.liveStart({ vad: true }, onSpeech);
+          streaming = true;
+        });
+      }).catch((e: unknown) => {
+        text?.fail(e);
+        console.error("protocol-droid: model VAD could not start, the energy gate stays in charge", e);
+      });
     },
     feed(block) {
       if (streaming) env.engine()?.liveFeed(block);
@@ -37,8 +66,9 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
     stop() {
       generation++;
       verdict = null;
+      env.text?.end();
       if (streaming) { streaming = false; env.engine()?.liveStop(); }
     },
-    verdict: () => verdict,
+    verdict: () => (env.useVerdict?.() === false ? null : verdict),
   };
 }

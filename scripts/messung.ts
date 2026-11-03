@@ -41,6 +41,8 @@
  *
  * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`),
  * `mikrofon` (Aufgabe 10, Schritt 5; künstliches Mikrofon aus einer Korpusdatei über EXTRA_ARGS, `--datei C10`, `--verarbeitung browser,off`),
+ * `live` (Aufgabe 11; künstliches Mikrofon aus `L1.wav` über EXTRA_ARGS wie bei `mikrofon`; `--modell asr-base,asr-small`, `--datei L1`; je Modell eine Aufnahme mit Live-Text, 90. Perzentil
+ * von (Text bereit − Phrasenende) auf der Audio-Uhr des Workers, Aussetzer laut Vertrag über `ffprobe` und Frame-Abstände, WER des Live-Textes nur berichtet),
  * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
@@ -71,7 +73,7 @@ import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/ob
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
 import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/core/engine-manifest.js";
-import { wer } from "./wer.js";
+import { perzentil, wer } from "./wer.js";
 
 const REPO_NAME = "protocol-droid";
 const PLUGIN_ID = "protocol-droid";
@@ -746,6 +748,139 @@ async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promi
   bilanz.abschluss();
 }
 
+/* ── Live-Text (Aufgabe 11) ────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Dauer einer Audiodatei in Sekunden laut `ffprobe`; `null`, wenn sie sich nicht lesen lässt. */
+function ffprobeDauer(datei: string): number | null {
+  const ausgabe = sh("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", datei]);
+  const n = Number(ausgabe);
+  return ausgabe !== "" && !ausgabe.startsWith("FEHLER") && Number.isFinite(n) ? n : null;
+}
+
+/** Nimmt `L1` über das künstliche Mikrofon auf, mit Live-Text je Modell, und misst gegen den Messvertrag: Verzögerung (Text bereit − Phrasenende) ausschließlich auf der
+ *  Audio-Uhr des Workers (`readyAudioSec` und `phraseEndSec` = gefütterte Samples / 16000, nie die Wanduhr des Treibers oder des Renderers), Aussetzer (Dauer der Audiodatei laut
+ *  `ffprobe` gegen die angezeigte Aufnahmezeit, größter Abstand der Qualitätsmeldungen im Renderer) und WER des Live-Textes (nur berichtet). */
+async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
+  const datei = args.value("datei") ?? "L1";
+  const modelle = (args.value("modell") ?? "asr-base,asr-small").split(",").filter(Boolean);
+  for (const m of modelle) if (!ASR_MODELS.some((a) => a.id === m)) throw new Error(`Unbekanntes --modell „${m}“ (bekannt: ${ASR_MODELS.map((a) => a.id).join(", ")})`);
+  const truth = JSON.parse(readFileSync(join(CORPUS, `${datei}.truth.json`), "utf8")) as Truth & { language?: string; lang?: string };
+  const sprache = (truth.lang ?? truth.language ?? "de") === "en" ? "en" : "de";
+  mkdirSync(MESS_DIR, { recursive: true });
+  const korpusPruefung = pruefeKorpus([datei]);
+  const pmset = sh("pmset", ["-g", "batt"]);
+  const netzteil = /AC Power/.test(pmset);
+  const fremde = fremdeInstanzen(port);
+  console.log(`  Korpus ${korpusPruefung.ok ? "ok" : `ABWEICHEND ${q(korpusPruefung.abweichend)}`}; ${pmset.split("\n")[0]}; ${sh("uptime", [])}; fremde Instanzen ${fremde.length}`);
+  if (!korpusPruefung.ok) throw new Error(`Korpusdateien tragen nicht die Prüfsummen aus SHA256SUMS: ${korpusPruefung.abweichend.join(", ")}`);
+  if (!netzteil) throw new Error("Kein Netzteil angeschlossen (pmset): Lauf wäre ungültig; Johannes fragen (Memory strom-vor-modell-last).");
+  if (sh("ffprobe", ["-version"]).startsWith("FEHLER")) throw new Error("ffprobe fehlt: der Aussetzer-Test des Messvertrags braucht es (brew install ffmpeg).");
+
+  const server = await starteServer();
+  const cdp0 = await attachTo("workspace", port, REPO_NAME);
+  if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
+  const cdp: Cdp = cdp0;
+  const bilanz = createBilanz({ punkte: ["plugin-geladen", "laeufe-gueltig"] as const });
+  const ergebnisse: Record<string, unknown>[] = [];
+  try {
+    await requireVisible(cdp, { vordergrund: "nie" });
+    const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
+    const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
+    requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
+    bilanz.record("plugin-geladen", await cdp.evaluate<boolean>(`return Boolean(${P}) && Boolean(${P}.session) && Boolean(${P}.liveText);`), klar.hinweis);
+    const commit = sh("git", ["rev-parse", "--short", "HEAD"]);
+    await cdp.evaluate(`${P}.settings.assetBaseUrl = ${q(`${server.base}/assets`)}; await caches.delete("protocol-droid-engines"); return true;`);
+
+    for (const modell of modelle) {
+      const lauf = `live-${datei}-${modell}`;
+      const bis = Date.now() + 30 * 60_000;
+      let fremdeStart = fremdeInstanzen(port);
+      while (fremdeStart.length > 0 && Date.now() < bis) { console.log(`  warte auf ${fremdeStart.length} fremde Zweitinstanz(en) …`); await sleep(30_000); fremdeStart = fremdeInstanzen(port); }
+      await cdp.evaluate(`try { ${P}.engine?.dispose(); } catch {} return true;`);
+      await sleep(3000);
+      const uptimeStart = sh("uptime", []);
+      // Modelle laden und Einstellungen setzen; ohne geladenes Set bliebe der Live-Text aus (dann ist der Lauf ungültig, nicht still ohne Text).
+      const bereit = await cdp.evaluate<{ sichtbar: boolean; vad: boolean }>(`
+        const p = ${P};
+        const eng = p.rebuildEngine();
+        await eng.download(["runtime", "vad", ${q(modell)}], () => {}, new AbortController().signal);
+        p.settings.modelVad = true; p.settings.meetingLanguage = ${q(sprache)}; p.settings.liveModel = ${q(modell)}; p.settings.liveText = true;
+        await p.refreshVadReady();
+        return { sichtbar: p.liveText.state().visible === true, vad: p.vadComplete === true };
+      `);
+      console.log(`▶ ${lauf}: ${truth.durationSec} s Aufnahme, Live-Text ${bereit.sichtbar ? "an" : "AUS (Modelle fehlen)"}`);
+      await cdp.evaluate(`
+        const p = ${P};
+        const M = window.__pdLive = { frames: 0, letzteQualitaet: null, letzterTakt: null, maxAbstandMs: 0, maxElapsedMs: 0, zustand: [], fehler: null, ende: null, folder: null, gestoppt: false };
+        window.__pdLiveUnsub = p.session.subscribe((v) => {
+          if (v.model.error) M.fehler = v.model.error;
+          if (M.zustand[M.zustand.length - 1] !== v.model.state) M.zustand.push(v.model.state);
+          if (v.folder) M.folder = v.folder;
+          if (v.model.elapsedMs > M.maxElapsedMs) M.maxElapsedMs = v.model.elapsedMs;
+          // Abstand der Qualitätsmeldungen im Renderer (Rekorder-Takt 100 ms): ein Wert über 500 ms ist ein Aussetzer im Vertrag.
+          if (v.model.state !== "recording" || !v.quality || v.quality === M.letzteQualitaet) return;
+          M.letzteQualitaet = v.quality; M.frames++;
+          const jetzt = performance.now();
+          if (M.letzterTakt !== null) M.maxAbstandMs = Math.max(M.maxAbstandMs, jetzt - M.letzterTakt);
+          M.letzterTakt = jetzt;
+        });
+        p.session.setDraft({ title: "Live ${datei} ${modell}", announced: false });
+        await p.session.startFromDraft();
+        return true;
+      `);
+      const start = Date.now();
+      await sleep((truth.durationSec + 1) * 1000);
+      // Die letzte Phrase ist erst nach dem Schnitt (700 ms Stille) und der Erkennung da: bis zu 40 s warten, solange noch eine läuft (das Mikrofon spielt die Datei danach von vorn).
+      for (let i = 0; i < 40; i++) {
+        const pending = await cdp.evaluate<boolean>(`return ${P}.liveText.state().pending;`);
+        if (!pending) break;
+        await sleep(1000);
+      }
+      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
+        const p = ${P};
+        await p.session.stop(); for (let i = 0; i < 100 && p.session.state() !== "done" && p.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
+        window.__pdLiveUnsub(); const M = window.__pdLive; M.ende = p.session.state();
+        const l = await app.vault.adapter.list(M.folder);
+        return { ...M, letzteQualitaet: undefined, paused: p.liveText.state().paused, files: l.files, phrases: p.liveText.phrases().map((x) => ({ ...x })) };
+      `);
+      const wallMs = Date.now() - start;
+      const audioDateien = m.files.filter((f) => /\.(m4a|mp4|webm|ogg|wav)$/i.test(f));
+      const dauern = audioDateien.map((f) => ffprobeDauer(join(vaultInfo.basePath, f)));
+      const dauerLaut = dauern.every((d): d is number => d !== null) && dauern.length > 0 ? (dauern as number[]).reduce((a, b) => a + b, 0) : null;
+      const angezeigtSek = m.maxElapsedMs / 1000;
+      const verzoegerungen = m.phrases.map((x) => x.readyAudioSec - x.endSec);
+      const p90 = perzentil(verzoegerungen, 90);
+      const aussetzerOk = dauerLaut !== null && dauerLaut >= angezeigtSek - 0.5 && m.maxAbstandMs <= 500;
+      const referenz = truth.segments.map((x) => (x as { text?: string }).text ?? "").join(" ");
+      // Das Mikrofon spielt die Datei nach dem Ende von vorn: nur Phrasen, die innerhalb der Dauer der Datei beginnen, gehören zur WER.
+      const hypothese = m.phrases.filter((x) => x.startSec < truth.durationSec).map((x) => x.text).join(" ");
+      const w = hypothese !== "" ? wer(referenz, hypothese) : null;
+      const gueltig = m.fehler === null && m.ende === "done" && m.frames > 0 && bereit.sichtbar && bereit.vad && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0 && m.phrases.length > 0;
+      const traegt = gueltig && !m.paused && p90 !== null && p90 <= 3.0 && aussetzerOk;
+      const ergebnis = {
+        lauf, korpus: datei, modell, geraet: (ASR_MODELS.find((a) => a.id === modell)?.devices[0]) ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
+        obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version, gueltig, traegt, wallMs,
+        uhr: "Verzögerung = readyAudioSec − phraseEndSec, beide aus der Audio-Uhr des Workers (gefütterte Samples / 16000); die Wanduhr (wallMs) geht nicht ein",
+        phrasen: m.phrases.length, verzoegerungP90Sek: p90, verzoegerungMedianSek: perzentil(verzoegerungen, 50), verzoegerungMaxSek: verzoegerungen.length > 0 ? Math.max(...verzoegerungen) : null,
+        verzoegerungen, verworfenePhrasen: m.phrases[m.phrases.length - 1]?.skipped ?? 0, liveTextPausiert: m.paused,
+        aussetzer: { ok: aussetzerOk, dauerLautFfprobeSek: dauerLaut, audioDateien, angezeigteAufnahmezeitSek: angezeigtSek, maxAbstandQualitaetsmeldungMs: Math.round(m.maxAbstandMs), meldungen: m.frames },
+        wer: w?.wer ?? null, werDetail: w, phrasenListe: m.phrases, zustand: m.zustand, ende: m.ende, fehler: m.fehler,
+        validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), uptimeStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, modelleGeladen: bereit },
+      };
+      writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
+      ergebnisse.push(ergebnis);
+      console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · ${traegt ? "TRÄGT" : "trägt nicht"} · ${m.phrases.length} Phrasen · P90 ${p90?.toFixed(2) ?? "–"} s · Aussetzer ${aussetzerOk ? "keine" : `JA (ffprobe ${dauerLaut?.toFixed(1) ?? "–"} s, angezeigt ${angezeigtSek.toFixed(1)} s, Abstand ${Math.round(m.maxAbstandMs)} ms)`} · WER ${w ? w.wer.toFixed(4) : "–"}`);
+    }
+    const ungueltig = ergebnisse.filter((e) => e["gueltig"] !== true).map((e) => String(e["lauf"]));
+    bilanz.record("laeufe-gueltig", ungueltig.length === 0, ungueltig.length === 0 ? `${ergebnisse.length} Läufe gültig, JSON unter ${MESS_DIR}` : `ungültig: ${ungueltig.join(", ")}`);
+  } finally {
+    try { await cdp.evaluate(`try { ${P}?.engine?.dispose(); } catch {} return true;`); } catch { /* Fenster weg */ }
+    cdp.close();
+    server.schliesse();
+  }
+  bilanz.abschluss();
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const portArg = args.value("port");
@@ -757,7 +892,8 @@ async function main(): Promise<void> {
   if (modus === "sprechertrennung") { await sprechertrennung(port, args); return; }
   if (modus === "stufe1") { await stufe1(port, args); return; }
   if (modus === "mikrofon") { await mikrofon(port, args); return; }
-  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1, mikrofon).`);
+  if (modus === "live") { await live(port, args); return; }
+  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1, mikrofon, live).`);
 }
 
 runDriver(main);

@@ -37,7 +37,8 @@
         "recorder",
         "asset-store",
         "cache-download",
-        "decode-audio"
+        "decode-audio",
+        "clipboard"
       ],
       "rewrite": [
         [
@@ -65,7 +66,24 @@
         "help-setting",
         "settings_walker",
         "confirm",
-        "folder-suggest"
+        "folder-suggest",
+        "stream-area",
+        "clipboard",
+        "clock"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/web/",
+          "../code-kit/"
+        ],
+        [
+          "../vendor/code-kit/pure/",
+          "../code-kit/"
+        ],
+        [
+          "../pure/",
+          "../kit/"
+        ]
       ]
     },
     {

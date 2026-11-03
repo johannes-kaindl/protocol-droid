@@ -48,6 +48,11 @@ export class Transcriber {
     return this.pipe;
   }
 
+  /** Lädt das Modell, ohne zu erkennen (Live-Text: die erste Phrase soll nicht auf das Laden warten). */
+  async warm(o: TranscribeOptions): Promise<void> {
+    await this.load(o);
+  }
+
   async run(
     pcm: Float32Array,
     o: TranscribeOptions,

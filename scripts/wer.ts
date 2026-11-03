@@ -28,3 +28,10 @@ export function wer(reference: string, hypothesis: string): { wer: number; error
   const errors = wordErrors(ref, hyp);
   return { wer: ref.length === 0 ? (hyp.length === 0 ? 0 : 1) : errors / ref.length, errors, refWords: ref.length, hypWords: hyp.length };
 }
+
+/** Perzentil nach dem Verfahren des nächsten Rangs: der kleinste Wert, unter dem mindestens `p` Prozent der Werte liegen (Messvertrag Live-Text: 90. Perzentil). */
+export function perzentil(werte: readonly number[], p: number): number | null {
+  if (werte.length === 0) return null;
+  const s = [...werte].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))] ?? null;
+}

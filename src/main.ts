@@ -15,7 +15,9 @@ import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
 import { defaultAsrModel, type AssetSetId } from "./core/engine-manifest";
+import { buildStreamArea } from "./vendor/kit-obsidian/stream-area";
 import { createLiveVad } from "./obsidian/live-vad";
+import { createLiveText, type LiveText } from "./obsidian/live-text";
 import { transcribeNote, type Stage1Env } from "./obsidian/stage1-ui";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
@@ -32,13 +34,17 @@ export type ProtocolDroidSettings = SessionSettings & {
   autoTranscribe: boolean;
   /** Während der Aufnahme entscheidet das Modell (Silero), was Sprache ist; Desktop mit geladenem Modell. */
   modelVad: boolean;
+  /** Live-Text während der Aufnahme (Plan 2, Aufgabe 11); nur am Desktop mit geladenen Modellen, flüchtig. Vorgabe aus, bis die Messung (Schritt 5) ein Modell trägt. */
+  liveText: boolean;
+  /** Modell des Live-Textes (`asr-base` oder `asr-small`); Gerät ist das erste des Modells (wasm). Vorgabe `asr-base`, Messung folgt. */
+  liveModel: AssetSetId;
 };
 
 /** Vorgabe der Mikrofon-Verarbeitung: bleibt `browser`, weil die Regel (aus nur, wenn `noisy` ohne Verarbeitung auf C10 mindestens 80 % meldet) nicht erfüllt ist (gemessen 9 %, Plan 2, Aufgabe 10, Schritt 5; decisions.md). */
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "browser";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: false, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {
@@ -77,6 +83,10 @@ export default class ProtocolDroidPlugin extends Plugin {
   private importEnv: ImportEnv | null = null;
   /** Das VAD-Set ist geladen und geprüft; die Sitzung fragt es synchron (`LiveVad.enabled`). */
   private vadComplete = false;
+  /** Das Live-Modell ist geladen und geprüft. */
+  private liveAsrComplete = false;
+  /** Live-Text der laufenden Aufnahme (Plan 2, Aufgabe 11); der Strom gehört `liveVad`. */
+  liveText!: LiveText;
   private stage1Env: Stage1Env | null = null;
   private unbindStatusBar: (() => void) | null = null;
   private unbindNotices: (() => void) | null = null;
@@ -93,6 +103,11 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.stage1Env = {
       app: this.app, notes, engine: () => this.engine, settings: () => this.settings, sessionState: () => this.session?.state() ?? "idle", pluginVersion: this.manifest.version,
     };
+    this.liveText = createLiveText({
+      enabled: () => this.liveTextOn(),
+      model: () => this.settings.liveModel,
+      language: () => this.settings.meetingLanguage,
+    });
     this.deps = {
       store,
       recorderDeps: browserRecorderDeps(),
@@ -101,7 +116,9 @@ export default class ProtocolDroidPlugin extends Plugin {
       removeNote: (note) => notes.removeNote(note),
       rememberRoot: (root) => this.rememberRoot(root),
       liveVad: createLiveVad({
-        enabled: () => !Platform.isMobile && this.settings.modelVad && this.engine !== null && this.vadComplete,
+        enabled: () => !Platform.isMobile && this.engine !== null && this.vadComplete && (this.settings.modelVad || this.liveTextOn()),
+        useVerdict: () => this.settings.modelVad,
+        text: this.liveText,
         engine: () => this.engine,
         now: () => Date.now(),
         createContext: () => new AudioContext({ sampleRate: 16000 }),
@@ -117,7 +134,9 @@ export default class ProtocolDroidPlugin extends Plugin {
     void this.refreshVadReady();
 
     const session = this.session;
-    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session));
+    // Live-Bereich: Streaming-Antwortbereich des Kits (UI-STANDARD §8), nur Tail; der Gedankenblock entsteht nie (lazy), Statuszeile bestückt das Panel.
+    const live = { text: this.liveText, buildArea: (parent: HTMLElement) => buildStreamArea(parent, { strings: { reasoning: "" } }) };
+    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live));
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
     this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
@@ -214,9 +233,15 @@ export default class ProtocolDroidPlugin extends Plugin {
     if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => errorText(f.error ?? null)).join(" ")));
   }
 
-  /** Fragt den Speicher, ob das VAD-Set vollständig da ist; nach dem Laden der Modelle erneut rufen. */
+  /** Live-Text läuft nur am Desktop, bei gesetzter Einstellung und mit geladenem VAD-Set und Live-Modell (sonst bleibt der Bereich im Panel aus). */
+  private liveTextOn(): boolean {
+    return !Platform.isMobile && this.settings.liveText && this.engine !== null && this.vadComplete && this.liveAsrComplete;
+  }
+
+  /** Fragt den Speicher, ob das VAD-Set und das Live-Modell vollständig da sind; nach dem Laden der Modelle erneut rufen. */
   async refreshVadReady(): Promise<void> {
     try { this.vadComplete = this.engine !== null && (await this.engine.status("vad")) === "complete"; } catch { this.vadComplete = false; }
+    try { this.liveAsrComplete = this.engine !== null && (await this.engine.status(this.settings.liveModel)) === "complete"; } catch { this.liveAsrComplete = false; }
   }
 
   /** Baut den Engine-Host neu (nach Änderung von `assetBaseUrl`); am Handy gibt es keinen. */

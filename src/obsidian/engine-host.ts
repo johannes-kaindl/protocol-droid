@@ -8,6 +8,11 @@ import type { SpeakerTurn, TimedText } from "../vendor/code-kit/diarization";
 
 export type { WorkerProgress };
 
+export interface LiveListeners {
+  onText?: (m: Extract<WorkerResponse, { type: "live-text" }>) => void;
+  onError?: (e: Error) => void;
+}
+
 export interface WorkerLike {
   postMessage(message: WorkerRequest, transfer?: Transferable[]): void;
   terminate(): void;
@@ -176,6 +181,8 @@ export class EngineHost {
       }
       case "progress": this.jobs.get(msg.id)?.onProgress?.(msg); return;
       case "live-speech": this.liveListener?.(msg); return;
+      case "live-text": this.liveExtra.onText?.(msg); return;
+      case "live-error": this.liveExtra.onError?.(new Error(msg.message)); return;
       default: {
         const id = "id" in msg ? msg.id : undefined;
         if (id === undefined) return;
@@ -187,6 +194,8 @@ export class EngineHost {
 
   private onFatal(message: string): void {
     const err = new Error(message);
+    // Der Live-Strom endet mit dem Worker; wer ihn hört (Live-Text), erfährt es, die Aufnahme selbst läuft weiter.
+    if (this.liveListener !== null) this.liveExtra.onError?.(err);
     for (const list of this.waiters.values()) for (const w of list) w.reject(err);
     this.waiters.clear();
     for (const job of this.jobs.values()) job.reject(err);
@@ -268,11 +277,14 @@ export class EngineHost {
   }
 
   private liveListener: ((m: Extract<WorkerResponse, { type: "live-speech" }>) => void) | null = null;
+  private liveExtra: LiveListeners = {};
 
-  /** Strom für die Aufnahme: Sprachurteil je gefüttertem Block (Antwort `live-speech`). Nur ein Strom zugleich. */
-  liveStart(options: LiveOptions, onSpeech: (m: Extract<WorkerResponse, { type: "live-speech" }>) => void): void {
+  /** Strom für die Aufnahme: Sprachurteil je gefüttertem Block (Antwort `live-speech`), mit Live-Modell auch Phrasen (`onText`). `onError` kommt, wenn der Worker
+   *  stirbt oder die Spracherkennung ausfällt. Nur ein Strom zugleich. */
+  liveStart(options: LiveOptions, onSpeech: (m: Extract<WorkerResponse, { type: "live-speech" }>) => void, extra: LiveListeners = {}): void {
     if (this.disposed || !this.worker) throw new Error("worker unavailable");
     this.liveListener = onSpeech;
+    this.liveExtra = extra;
     this.clearIdle();
     this.worker.postMessage({ type: "live-start", options });
   }
@@ -284,6 +296,7 @@ export class EngineHost {
 
   liveStop(): void {
     this.liveListener = null;
+    this.liveExtra = {};
     this.worker?.postMessage({ type: "live-stop" });
     this.armIdle();
   }

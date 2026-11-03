@@ -1,7 +1,7 @@
 import { ItemView, type App, type WorkspaceLeaf } from "obsidian";
 import { buildHubInto, type HubController } from "../vendor/kit-obsidian/hub";
 import { t } from "../i18n/strings";
-import { RecordingPanel } from "./recording-panel";
+import { RecordingPanel, type LivePanelDeps } from "./recording-panel";
 import type { RecordingSession } from "./recording-session";
 
 /** Der EINE Ansichtstyp des Plugins (UI-STANDARD §1, Hub §4). */
@@ -10,7 +10,7 @@ export const VIEW_TYPE_PROTOCOL_DROID = "protocol-droid-view";
 export class ProtocolDroidView extends ItemView {
   private hub: HubController<"recording"> | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession) {
+  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession, private readonly live?: LivePanelDeps) {
     super(leaf);
   }
 
@@ -19,7 +19,7 @@ export class ProtocolDroidView extends ItemView {
   getIcon(): string { return "mic"; }
 
   onOpen(): Promise<void> {
-    this.hub = buildHubInto(this.contentEl, [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); })], "recording", { rootClasses: ["pd-hub"] });
+    this.hub = buildHubInto(this.contentEl, [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live)], "recording", { rootClasses: ["pd-hub"] });
     return Promise.resolve();
   }
 

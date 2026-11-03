@@ -42,6 +42,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
         { name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } },
         { name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } },
         { name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } },
+        { name: t("settings.liveText"), desc: t("settings.liveTextDesc"), control: { type: "toggle", key: "liveText" } },
         { name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } },
       );
     }
@@ -54,7 +55,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (key === "keepScreenOn" || key === "autoTranscribe" || key === "modelVad") {
+    if (key === "keepScreenOn" || key === "autoTranscribe" || key === "modelVad" || key === "liveText") {
       this.host.settings[key] = Boolean(value);
       await this.host.saveSettings();
     }

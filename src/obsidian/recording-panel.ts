@@ -5,6 +5,7 @@ import { formatElapsed } from "../vendor/code-kit/elapsed";
 import type { SessionModel, SessionState } from "../core/session-machine";
 import { t, type StringKey } from "../i18n/strings";
 import type { RecordingSession, SessionView } from "./recording-session";
+import type { LiveText, LiveTextState } from "./live-text";
 
 /** Text des Befundes `kind` (Schlüssel `hint.<kind>`). */
 export function hintKey(kind: QualityKind): StringKey {
@@ -63,6 +64,47 @@ export function startFromInputs(session: Pick<RecordingSession, "setDraft" | "st
 export const isActive = (m: SessionModel): boolean =>
   m.state === "starting" || m.state === "recording" || m.state === "paused" || m.state === "interrupted" || m.state === "finalizing";
 
+/** Wie viel vom Live-Text das Panel zeigt (die letzten Zeichen): ältere Phrasen stehen in der Aufnahme, der Bereich ist ein Blick auf das Jetzt. */
+export const LIVE_TAIL_CHARS = 1200;
+
+/** Der Text im Tail des Live-Bereichs: die letzten `LIVE_TAIL_CHARS` Zeichen, an einer Wortgrenze beginnend; ein Auslassungszeichen zeigt das Abschneiden. */
+export function liveTailText(text: string, max: number = LIVE_TAIL_CHARS): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(text.length - max);
+  const space = cut.indexOf(" ");
+  return `… ${space === -1 ? cut : cut.slice(space + 1)}`;
+}
+
+export interface LiveLook { cls: StatusLook["cls"]; icon: string; key: StringKey }
+
+/** Statuszeile des Live-Bereichs (Status-Indikator, UI-STANDARD §8): Klasse, Icon UND Wort; pausiert hat Vorrang. */
+export function liveLook(s: Pick<LiveTextState, "pending" | "paused">): LiveLook {
+  if (s.paused) return { cls: "is-warning", icon: "alert-triangle", key: "live.paused" };
+  if (s.pending) return { cls: "is-checking", icon: "loader", key: "live.recognizing" };
+  return { cls: "is-ok", icon: "circle-check", key: "live.listening" };
+}
+
+/** Ist der Bereich zu sehen? Nur mit geladenen Modellen (`visible`) und solange aufgenommen wird oder noch Text vom letzten Lauf steht. */
+export function liveAreaShown(s: LiveTextState, active: boolean): boolean {
+  return s.visible && (active || s.text !== "");
+}
+
+/** Was das Panel vom Kit-Baustein `stream-area` braucht (`buildStreamArea`, nur Tail; UI-STANDARD „Streaming-Antwortbereich“). Ein Stück-Typ statt des Kit-Typs, damit Tests
+ *  ohne DOM laufen und der Baustein erst in `main.ts` angeschlossen wird. */
+export interface LiveAreaPort {
+  rootEl: HTMLElement;
+  /** Statuszeile des Bausteins; das Panel bestückt sie mit dem Status-Indikator. */
+  statusEl: HTMLElement;
+  setTail(text: string): void;
+  withFollow(mutate: () => void): void;
+}
+
+export interface LivePanelDeps {
+  text: LiveText;
+  /** Baut den Bereich in `parent`. Fehlt sie (Baustein nicht angeschlossen), bleibt der Live-Bereich aus. */
+  buildArea?: (parent: HTMLElement) => LiveAreaPort;
+}
+
 /** Panel „Aufnahme“ im Hub: Titel, Ankündigung, Status, Zeit, Pegel, Befunde, Knöpfe. Zeichnet bei jeder `SessionView` an Ort und Stelle nach. */
 export class RecordingPanel implements HubPanel<"recording"> {
   readonly id = "recording" as const;
@@ -88,9 +130,20 @@ export class RecordingPanel implements HubPanel<"recording"> {
   private shownIcon = "";
   private shownHints = "";
   private last: SessionView | null = null;
+  private liveWrap: HTMLElement | null = null;
+  private liveArea: LiveAreaPort | null = null;
+  private liveIcon!: HTMLElement;
+  private liveStatusText!: HTMLElement;
+  private shownLiveIcon = "";
+  private shownTail: string | null = null;
+  private unsubscribeLive: (() => void) | null = null;
 
-  /** `openNote` öffnet die Notiz zum Pfad (die Ansicht liefert es; das Panel kennt `obsidian` nur für Icons). */
-  constructor(private readonly session: RecordingSession, private readonly openNote: (path: string) => void = () => undefined) {}
+  /** `openNote` öffnet die Notiz zum Pfad (die Ansicht liefert es; das Panel kennt `obsidian` nur für Icons). `live` bringt den Live-Text (nur Desktop, sonst weglassen). */
+  constructor(
+    private readonly session: RecordingSession,
+    private readonly openNote: (path: string) => void = () => undefined,
+    private readonly live?: LivePanelDeps,
+  ) {}
 
   mount(container: HTMLElement): void {
     const root = container.createDiv({ cls: "pd-panel" });
@@ -139,12 +192,53 @@ export class RecordingPanel implements HubPanel<"recording"> {
     root.createEl("h4", { cls: "pd-hints-heading", text: t("recording.hintsHeading") });
     this.hintsEl = root.createEl("ul", { cls: "pd-hints" });
 
+    this.mountLive(root);
+
     this.unsubscribe = this.session.subscribe((v) => { this.render(v); });
   }
 
   destroy(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeLive?.();
+    this.unsubscribeLive = null;
+  }
+
+  /** Live-Bereich über den Kit-Baustein (nur Tail): Statuszeile mit Icon und Wort, darunter die letzten Phrasen. Der Bereich ist erst da, wenn `buildArea` angeschlossen ist. */
+  private mountLive(root: HTMLElement): void {
+    const live = this.live;
+    if (live?.buildArea === undefined) return;
+    this.liveWrap = root.createDiv({ cls: "pd-live pd-hidden" });
+    this.liveWrap.createEl("h4", { cls: "pd-live-heading", text: t("live.heading") });
+    this.liveArea = live.buildArea(this.liveWrap);
+    this.liveIcon = this.liveArea.statusEl.createSpan({ cls: "pd-status-icon" });
+    this.liveStatusText = this.liveArea.statusEl.createSpan({ cls: "pd-status-text" });
+    this.liveArea.statusEl.setAttribute("role", "status");
+    this.unsubscribeLive = live.text.subscribe((s) => { this.renderLive(s); });
+  }
+
+  private renderLive(s: LiveTextState): void {
+    const area = this.liveArea;
+    const wrap = this.liveWrap;
+    if (area === null || wrap === null) return;
+    const shown = liveAreaShown(s, this.last !== null && isActive(this.last.model));
+    wrap.toggleClass("pd-hidden", !shown);
+    if (!shown) return;
+    const look = liveLook(s);
+    area.statusEl.removeClasses(["is-checking", "is-ok", "is-error", "is-warning"]);
+    area.statusEl.addClasses(["pd-status", look.cls]);
+    if (this.shownLiveIcon !== look.icon) {
+      this.liveIcon.empty();
+      setIcon(this.liveIcon, look.icon);
+      this.shownLiveIcon = look.icon;
+    }
+    const word = t(look.key);
+    if (this.liveStatusText.textContent !== word) this.liveStatusText.setText(word); // `role=status`: nur bei Änderung schreiben
+    const tail = liveTailText(s.text);
+    if (tail !== this.shownTail) {
+      this.shownTail = tail;
+      area.withFollow(() => { area.setTail(tail); });
+    }
   }
 
   private onPrimary(): void {
@@ -221,5 +315,8 @@ export class RecordingPanel implements HubPanel<"recording"> {
       if (hintKeys.length === 0) this.hintsEl.createEl("li", { cls: "pd-hint-none", text: t("recording.noHints") });
       for (const k of hintKeys) this.hintsEl.createEl("li", { cls: "pd-hint", text: t(k) });
     }
+
+    // Sichtbar ist der Live-Bereich nur, solange aufgenommen wird: der Zustand der Sitzung und die Einstellung ändern sich ohne eigene Meldung des Live-Textes.
+    if (this.live !== undefined) this.renderLive(this.live.text.state());
   }
 }

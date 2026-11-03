@@ -2,5 +2,5 @@
   "source": "code-kit",
   "version": "0.49.0",
   "sha": "24d3bf8",
-  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, diarization.ts, diarization-score.ts, audio-mime.ts, elapsed.ts, speech-regions.ts, recorder.ts, asset-store.ts, cache-download.ts, decode-audio.ts"
+  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, diarization.ts, diarization-score.ts, audio-mime.ts, elapsed.ts, speech-regions.ts, recorder.ts, asset-store.ts, cache-download.ts, decode-audio.ts, clipboard.ts"
 }

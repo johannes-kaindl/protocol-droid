@@ -2,10 +2,11 @@
 // geprüft und als Blob-Modul gestartet. Der Netz-Wächter ist der ALLERERSTE Import (ESM wertet in Importreihenfolge aus).
 import "./network-guard-install";
 import { env } from "@huggingface/transformers";
-import { MODEL_REMOTE_HOST, type WorkerRequest, type WorkerResponse } from "../core/worker-protocol";
+import { MODEL_REMOTE_HOST, type TranscribeOptions, type WorkerRequest, type WorkerResponse } from "../core/worker-protocol";
 import { Diarizer } from "./diarize";
 import { Transcriber } from "./transcribe";
-import { Vad, VadStream } from "./vad";
+import { LiveStream } from "./live";
+import { Vad } from "./vad";
 
 const scope = self as unknown as { postMessage(m: WorkerResponse, transfer?: Transferable[]): void; onmessage: ((e: { data: WorkerRequest }) => void) | null };
 const post = (m: WorkerResponse): void => scope.postMessage(m);
@@ -16,7 +17,7 @@ const cancelled = new Set<number>();
 const diarizer = new Diarizer();
 const transcriber = new Transcriber();
 const vad = new Vad();
-let liveVad: VadStream | null = null;
+let live: LiveStream | null = null;
 /** Live-Aufträge laufen der Reihe nach, damit die Wahrscheinlichkeiten in der Reihenfolge der Blöcke entstehen. */
 let liveTail: Promise<void> = Promise.resolve();
 
@@ -78,21 +79,32 @@ async function handle(msg: WorkerRequest): Promise<void> {
       return;
     }
     case "live-start":
-      liveTail = liveTail.then(async () => { liveVad = msg.options.vad ? await vad.stream() : null; });
+      liveTail = liveTail.then(async () => {
+        live?.stop();
+        live = null;
+        const o = msg.options;
+        const wantsText = o.model !== undefined && o.modelId !== undefined && o.dtype !== undefined;
+        if (!o.vad && !wantsText) return;
+        // Das Modell der Spracherkennung wird erst hier angefasst: der Strom (Sprachurteil) steht auch, wenn es scheitert.
+        const asrOptions: TranscribeOptions | null = wantsText
+          ? { language: o.language === "de" || o.language === "en" ? o.language : "auto", device: o.device ?? "wasm", modelId: o.modelId ?? "", dtype: o.dtype ?? { encoder_model: "q8", decoder_model_merged: "q8" } }
+          : null;
+        const asr = asrOptions === null ? null : {
+          warm: () => transcriber.warm(asrOptions),
+          run: async (pcm: Float32Array): Promise<string> => (await transcriber.run(pcm, asrOptions, () => undefined, () => false)).segments.map((s) => s.text).join(" "),
+        };
+        live = new LiveStream(await vad.stream(), asr, post);
+      });
       await liveTail;
       return;
     case "live-feed": {
       const pcm = msg.pcm;
-      liveTail = liveTail.then(async () => {
-        if (liveVad === null) return;
-        const probs = await liveVad.push(pcm);
-        if (probs.length > 0) post({ type: "live-speech", audioSec: liveVad.fed / 16000, speech: liveVad.judge(probs) });
-      });
+      liveTail = liveTail.then(async () => { await live?.feed(pcm); });
       await liveTail;
       return;
     }
     case "live-stop":
-      liveTail = liveTail.then(() => { liveVad = null; });
+      liveTail = liveTail.then(() => { live?.stop(); live = null; });
       await liveTail;
       return;
     case "transcribe": {

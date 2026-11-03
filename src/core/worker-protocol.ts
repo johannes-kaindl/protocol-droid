@@ -1,5 +1,6 @@
 // Nachrichten zwischen Engine-Host (Hauptthread) und pd-worker (Plan 2, Aufgabe 3). Nur Typen und eine Konstante; kein Import
 // von `obsidian`, damit der Worker-Bundle sie ohne Ballast einbindet.
+import type { AssetSetId } from "./engine-manifest";
 import type { ClusterOptions, SpeakerTurn, TimedText } from "../vendor/code-kit/diarization";
 
 /** Fiktiver Host für den Speicher-Cache im Worker: kein DNS, kein Netz (`.invalid`). Der Worker setzt `env.remoteHost` darauf. */
@@ -25,9 +26,20 @@ export interface TranscribeOptions {
   dtype: { encoder_model: Dtype; decoder_model_merged: Dtype };
 }
 
-// Aufgabe 11 ergänzt diese Optionen.
-/** Aufgabe 10: nur die Sprachaktivität für die Qualitätsmessung der Aufnahme; Aufgabe 11 ergänzt den Live-Text. */
-export interface LiveOptions { vad: boolean }
+/** Strom für die Aufnahme. Aufgabe 10: `vad` = Sprachurteil für die Qualitätsmessung. Aufgabe 11: mit `model` zusätzlich Live-Text (Phrasenschnitt auf der VAD-Wahrscheinlichkeit,
+ *  je Phrase eine Spracherkennung). Der Worker kennt das Manifest nicht (seine Prüfsumme stünde sonst in ihm selbst), darum löst der Host `model` auf und schickt `modelId` und
+ *  `dtype` mit. */
+export interface LiveOptions {
+  vad: boolean;
+  /** Menge des Live-Modells (`asr-base`, `asr-small`); ohne sie gibt es keinen Live-Text. */
+  model?: AssetSetId;
+  device?: Device;
+  /** `de`, `en` oder `auto`; anderes gilt als `auto`. */
+  language?: string;
+  /** Hugging-Face-Kennung und Datei-Varianten des Modells (wie `TranscribeOptions`). */
+  modelId?: string;
+  dtype?: TranscribeOptions["dtype"];
+}
 
 export type WorkerRequest =
   | { type: "init"; wasm: ArrayBuffer }
@@ -51,8 +63,13 @@ export type WorkerResponse =
   | { type: "probed"; id: number; shape: number[]; timingsMs: Record<string, number> }
   | { type: "vad-result"; id: number; probs: Float32Array; frameSec: number }
   | { type: "transcribed"; id: number; segments: TimedText[]; timingsMs: Record<string, number> }
-  | { type: "live-speech"; audioSec: number; speech: boolean }
-  | { type: "live-text"; text: string; phraseStartSec: number; phraseEndSec: number; readyAudioSec: number }
+  /** `pending`: eine Phrase ist offen oder noch in der Spracherkennung (nur mit Live-Text). */
+  | { type: "live-speech"; audioSec: number; speech: boolean; pending?: boolean }
+  /** Alle Zeiten auf der Audio-Uhr des Workers (gefütterte Samples / 16000). Leerer `text`: die Phrase ergab nichts, nur `pending` ändert sich.
+   *  `skipped`: Phrasen, die der Worker seit Beginn des Stroms verworfen hat, weil die Spracherkennung nicht mitkam. */
+  | { type: "live-text"; text: string; phraseStartSec: number; phraseEndSec: number; readyAudioSec: number; pending?: boolean; skipped?: number }
+  /** Die Spracherkennung des Live-Textes ist ausgefallen; der Strom (Sprachurteil) läuft weiter. */
+  | { type: "live-error"; message: string }
   | { type: "error"; id?: number; message: string };
 
 export type WorkerProgress = Extract<WorkerResponse, { type: "progress" }>;
