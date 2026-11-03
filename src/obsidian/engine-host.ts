@@ -2,7 +2,7 @@
 // und übersetzt Worker-Nachrichten in Promises/Fortschritt. Muster: audio-interface/src/obsidian/engines/piper-engine.ts.
 // Worker, Store und Uhr sind injiziert, damit alles Node-testbar bleibt.
 import { assetSet as defaultAssetSet, modelRequestUrl, type AssetSetId, type ModelAssetSet } from "../core/engine-manifest";
-import type { DiarizeOptions, TranscribeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
+import type { DiarizeOptions, LiveOptions, TranscribeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
 import { AssetIntegrityError, type AssetProgress, type AssetStatus, type AssetStore } from "../vendor/code-kit/asset-store";
 import type { SpeakerTurn, TimedText } from "../vendor/code-kit/diarization";
 
@@ -175,6 +175,7 @@ export class EngineHost {
         return;
       }
       case "progress": this.jobs.get(msg.id)?.onProgress?.(msg); return;
+      case "live-speech": this.liveListener?.(msg); return;
       default: {
         const id = "id" in msg ? msg.id : undefined;
         if (id === undefined) return;
@@ -207,7 +208,7 @@ export class EngineHost {
 
   private armIdle(): void {
     this.clearIdle();
-    if (this.jobs.size > 0) return;
+    if (this.jobs.size > 0 || this.liveListener !== null) return; // ein Strom für die Aufnahme hält den Worker wach
     this.idleTimer = this.deps.clock.setTimeout(() => { this.idleTimer = null; if (this.jobs.size === 0) this.terminate(); }, this.deps.idleMs ?? 300_000);
   }
 
@@ -252,6 +253,39 @@ export class EngineHost {
       signal,
     );
     return { turns: res.turns, timingsMs: res.timingsMs };
+  }
+
+  /** Sprachaktivität für das ganze Audio: eine Wahrscheinlichkeit je 32 ms. */
+  async vad(pcm: Float32Array, onProgress?: (p: WorkerProgress) => void, signal?: AbortSignal): Promise<{ probs: Float32Array; frameSec: number }> {
+    const res = await this.request(
+      (id) => ({ type: "vad", id, pcm }),
+      [],
+      (m): m is Extract<WorkerResponse, { type: "vad-result" }> => m.type === "vad-result",
+      onProgress,
+      signal,
+    );
+    return { probs: res.probs, frameSec: res.frameSec };
+  }
+
+  private liveListener: ((m: Extract<WorkerResponse, { type: "live-speech" }>) => void) | null = null;
+
+  /** Strom für die Aufnahme: Sprachurteil je gefüttertem Block (Antwort `live-speech`). Nur ein Strom zugleich. */
+  liveStart(options: LiveOptions, onSpeech: (m: Extract<WorkerResponse, { type: "live-speech" }>) => void): void {
+    if (this.disposed || !this.worker) throw new Error("worker unavailable");
+    this.liveListener = onSpeech;
+    this.clearIdle();
+    this.worker.postMessage({ type: "live-start", options });
+  }
+
+  /** Der Block gehört danach dem Worker (übertragen); die Aufrufstelle behält keine Kopie. */
+  liveFeed(pcm: Float32Array): void {
+    this.worker?.postMessage({ type: "live-feed", pcm }, [pcm.buffer]);
+  }
+
+  liveStop(): void {
+    this.liveListener = null;
+    this.worker?.postMessage({ type: "live-stop" });
+    this.armIdle();
   }
 
   /** Spracherkennung: Segmente mit Zeiten auf der Achse des übergebenen Audios. */

@@ -34,12 +34,14 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       { name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } },
       { name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } },
       { name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } },
+      { name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } },
     ];
     // Spracherkennung gibt es nur am Desktop (Plan 2): am Telefon bleiben Aufnahme, Pegel, Qualität und Import.
     if (!Platform.isMobile) {
       defs.push(
         { name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } },
         { name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } },
+        { name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } },
         { name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } },
       );
     }
@@ -52,7 +54,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (key === "keepScreenOn" || key === "autoTranscribe") {
+    if (key === "keepScreenOn" || key === "autoTranscribe" || key === "modelVad") {
       this.host.settings[key] = Boolean(value);
       await this.host.saveSettings();
     }
@@ -75,6 +77,17 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       });
       text.inputEl.setAttribute("aria-label", t("settings.rootFolder"));
       new FolderSuggest(this.app, text.inputEl);
+    });
+  }
+
+  private renderMicProcessing(setting: Setting): void {
+    setting.setName(t("settings.micProcessing")).setDesc(t("settings.micProcessingDesc"));
+    setting.addDropdown((dd) => {
+      for (const v of ["browser", "off"] as const) dd.addOption(v, t(`settings.mic.${v}`));
+      dd.setValue(this.host.settings.micProcessing ?? "browser").onChange((v) => {
+        this.host.settings.micProcessing = v === "off" ? "off" : "browser";
+        void this.host.saveSettings();
+      });
     });
   }
 

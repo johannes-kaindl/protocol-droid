@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTranscript, nextTranscriptName, parseTranscript, type TranscriptInput } from "../../src/core/transcript";
+import { buildTranscript, filterBySpeech, nextTranscriptName, parseTranscript, type TranscriptInput } from "../../src/core/transcript";
 import { PYANNOTE_31_CLUSTERING } from "../../src/vendor/code-kit/diarization";
 
 const engine: TranscriptInput["engine"] = {
@@ -110,5 +110,23 @@ describe("nextTranscriptName", () => {
     expect(nextTranscriptName(["transkript.json", "transkript-2.json"])).toBe("transkript-3.json");
     expect(nextTranscriptName(["transkript-5.json"])).toBe("transkript-6.json"); // die Lücke davor bleibt leer: die neueste Fassung hat die höchste Nummer
     expect(nextTranscriptName(["transkript-2.json.bak", "meins.json"])).toBe("transkript.json");
+  });
+});
+
+describe("filterBySpeech", () => {
+  const regions = [{ start: 0, end: 10 }, { start: 20, end: 30 }];
+  it("asr-segmente ohne vad-sprache werden verworfen (Anteil unter 30 %)", () => {
+    const segs = [
+      { start: 1, end: 9, text: "drin" },
+      { start: 12, end: 18, text: "erfunden in der Stille" },
+      { start: 9, end: 19, text: "randlage" }, // 1 s von 10 s = 10 %
+      { start: 7, end: 17, text: "knapp" }, // 3 s von 10 s = 30 %: bleibt
+    ];
+    expect(filterBySpeech(segs, regions).map((s) => s.text)).toEqual(["drin", "knapp"]);
+  });
+  it("ohne Bereiche bleibt nichts; ohne Dauer zählt der Punkt; die Schwelle ist einstellbar", () => {
+    expect(filterBySpeech([{ start: 1, end: 2 }], [])).toEqual([]);
+    expect(filterBySpeech([{ start: 5, end: 5 }, { start: 15, end: 15 }], regions)).toEqual([{ start: 5, end: 5 }]);
+    expect(filterBySpeech([{ start: 9, end: 19 }], regions, 0.05)).toHaveLength(1);
   });
 });

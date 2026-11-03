@@ -40,6 +40,7 @@
  * ══ Ende des Messvertrags ══
  *
  * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`),
+ * `mikrofon` (Aufgabe 10, Schritt 5; künstliches Mikrofon aus einer Korpusdatei über EXTRA_ARGS, `--datei C10`, `--verarbeitung browser,off`),
  * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
@@ -670,6 +671,79 @@ async function stufe1(port: number, args: ReturnType<typeof parseArgs>): Promise
   bilanz.abschluss();
 }
 
+/* ── Mikrofon-Verarbeitung (Aufgabe 10, Schritt 5) ───────────────────────────────────────────────────────────────────────── */
+
+/** Nimmt das künstliche Mikrofon (Datei per `--use-file-for-fake-audio-capture` beim Start der Zweitinstanz) mit und ohne Verarbeitung des Browsers auf und zählt, wie
+ *  viel der Sprechzeit die Qualitätsmessung als `noisy` meldet. Feste Regel (Plan): meldet die Vorgabe auf C10 weniger als 50 % der Sprechzeit, ohne Verarbeitung aber
+ *  mindestens 80 %, schaltet das Plugin die Verarbeitung für Besprechungen aus. */
+async function mikrofon(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
+  const datei = args.value("datei") ?? "C10";
+  const modi = (args.value("verarbeitung") ?? "browser,off").split(",").filter((m): m is "browser" | "off" => m === "browser" || m === "off");
+  const truth = JSON.parse(readFileSync(join(CORPUS, `${datei}.truth.json`), "utf8")) as Truth;
+  mkdirSync(MESS_DIR, { recursive: true });
+  const pmset = sh("pmset", ["-g", "batt"]);
+  const netzteil = /AC Power/.test(pmset);
+  if (!netzteil) throw new Error("Kein Netzteil angeschlossen (pmset): Johannes fragen (Memory strom-vor-modell-last).");
+  const server = await starteServer();
+  const cdp0 = await attachTo("workspace", port, REPO_NAME);
+  if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
+  const cdp: Cdp = cdp0;
+  const bilanz = createBilanz({ punkte: ["plugin-geladen", "laeufe-gueltig"] as const });
+  const ergebnisse: Record<string, unknown>[] = [];
+  try {
+    await requireVisible(cdp, { vordergrund: "nie" });
+    const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
+    const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
+    requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
+    bilanz.record("plugin-geladen", await cdp.evaluate<boolean>(`return Boolean(${P}) && Boolean(${P}.session);`), klar.hinweis);
+    const commit = sh("git", ["rev-parse", "--short", "HEAD"]);
+    await cdp.evaluate(`${P}.settings.assetBaseUrl = ${q(`${server.base}/assets`)}; await caches.delete("protocol-droid-engines"); return true;`);
+    await cdp.evaluate(`const eng = ${P}.rebuildEngine(); await eng.download(["runtime", "vad"], () => {}, new AbortController().signal); await ${P}.refreshVadReady(); ${P}.settings.modelVad = true; return true;`);
+    const vadBereit = await cdp.evaluate<boolean>(`return ${P}.vadComplete === true;`);
+    for (const modus of modi) {
+      const lauf = `mikrofon-${datei}-${modus}`;
+      console.log(`▶ ${lauf}: ${truth.durationSec} s Aufnahme, Modell-VAD ${vadBereit ? "an" : "AUS (Set fehlt)"}`);
+      await cdp.evaluate(`
+        const p = ${P};
+        p.settings.micProcessing = ${q(modus)};
+        const M = window.__pdMic = { frames: 0, speaking: 0, noisy: 0, vadFrames: 0, snr: [], zustand: [], fehler: null };
+        window.__pdMicUnsub = p.session.subscribe((v) => {
+          if (v.model.error) M.fehler = v.model.error;
+          if (M.zustand[M.zustand.length - 1] !== v.model.state) M.zustand.push(v.model.state);
+          if (v.model.state !== "recording" || !v.quality) return;
+          M.frames++;
+          if (v.quality.speaking) { M.speaking++; if (v.quality.active.includes("noisy")) M.noisy++; if (typeof v.quality.snrDb === "number") M.snr.push(v.quality.snrDb); }
+        });
+        p.session.setDraft({ title: "Mikrofon ${datei} ${modus}", announced: false });
+        await p.session.startFromDraft();
+        return true;
+      `);
+      await sleep((truth.durationSec + 3) * 1000);
+      const m = await cdp.evaluate<{ frames: number; speaking: number; noisy: number; snr: number[]; zustand: string[]; fehler: string | null }>(`
+        window.__pdMicUnsub(); await ${P}.session.stop(); for (let i = 0; i < 50 && ${P}.session.state() !== "done" && ${P}.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
+        return window.__pdMic;
+      `);
+      const anteil = m.speaking > 0 ? m.noisy / m.speaking : null;
+      const snr = [...m.snr].sort((a, b) => a - b);
+      const ergebnis = {
+        lauf, datei, verarbeitung: modus, modellVad: vadBereit, plugin: commit, gemessenUm: new Date().toISOString(), obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version,
+        frames: m.frames, sprechFrames: m.speaking, noisyFrames: m.noisy, noisyAnteilSprechzeit: anteil, snrMedianDb: snr[Math.floor(snr.length / 2)] ?? null, zustand: m.zustand, fehler: m.fehler,
+        gueltig: m.fehler === null && m.frames > 0 && netzteil && m.zustand.includes("done"),
+      };
+      writeFileSync(join(MESS_DIR, `${lauf}-${commit}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
+      ergebnisse.push(ergebnis);
+      console.log(`  ${ergebnis.gueltig ? "gültig" : "UNGÜLTIG"} · noisy ${anteil === null ? "–" : (anteil * 100).toFixed(0)} % der Sprechzeit · SNR-Median ${ergebnis.snrMedianDb?.toFixed(1) ?? "–"} dB · ${m.frames} Frames · ${m.zustand.join(">")}`);
+    }
+    const ungueltig = ergebnisse.filter((e) => e["gueltig"] !== true).map((e) => String(e["lauf"]));
+    bilanz.record("laeufe-gueltig", ungueltig.length === 0, ungueltig.length === 0 ? `${ergebnisse.length} Läufe gültig, JSON unter ${MESS_DIR}` : `ungültig: ${ungueltig.join(", ")}`);
+  } finally {
+    try { await cdp.evaluate(`try { ${P}?.engine?.dispose(); } catch {} return true;`); } catch { /* Fenster weg */ }
+    cdp.close();
+    server.schliesse();
+  }
+  bilanz.abschluss();
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const portArg = args.value("port");
@@ -680,7 +754,8 @@ async function main(): Promise<void> {
   if (modus === "ladeprobe") { await ladeprobe(port); return; }
   if (modus === "sprechertrennung") { await sprechertrennung(port, args); return; }
   if (modus === "stufe1") { await stufe1(port, args); return; }
-  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1).`);
+  if (modus === "mikrofon") { await mikrofon(port, args); return; }
+  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1, mikrofon).`);
 }
 
 runDriver(main);

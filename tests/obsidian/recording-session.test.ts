@@ -117,7 +117,7 @@ class FakeCtx {
   async close(): Promise<void> { return; }
 }
 
-function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean; root?: string; norm?: boolean; wakeDelay?: Promise<void>; noteFails?: boolean } = {}) {
+function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; keepScreenOn?: boolean; wakeLockAvailable?: boolean; root?: string; norm?: boolean; wakeDelay?: Promise<void>; noteFails?: boolean; vad?: import("../../src/obsidian/recording-session").LiveVad; micProcessing?: "browser" | "off" } = {}) {
   supported = over.mp4 === true ? ["audio/mp4"] : ["audio/webm;codecs=opus", "audio/webm"];
   const mem = new MemStore();
   const store: BinaryStore & Partial<MemStore> = over.norm === true ? Object.assign(new NormStore(mem), { files: mem.files, dirs: mem.dirs }) as never : mem;
@@ -165,6 +165,7 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
       mem.files.delete(obsNormalize(note.path()));
     },
     rememberRoot: (root) => { remembered.push(root); },
+    ...(over.vad !== undefined ? { liveVad: over.vad } : {}),
     async updateFrontmatter(path, patch) {
       if (over.noteFails === true) throw new Error("note not found");
       const n = notes.get(obsNormalize(path));
@@ -178,7 +179,7 @@ function setup(over: { getUserMedia?: () => Promise<unknown>; mp4?: boolean; kee
       return { release: async () => { wake.released++; } };
     },
   };
-  const session = new RecordingSession(deps, () => ({ rootFolder: over.root ?? "Protocol Droid", keepScreenOn: over.keepScreenOn ?? true }));
+  const session = new RecordingSession(deps, () => ({ rootFolder: over.root ?? "Protocol Droid", keepScreenOn: over.keepScreenOn ?? true, ...(over.micProcessing !== undefined ? { micProcessing: over.micProcessing } : {}) }));
   const views: SessionView[] = [];
   session.subscribe((v) => views.push(v));
   const last = (): SessionView => views[views.length - 1] as SessionView;
@@ -1036,6 +1037,81 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       supported = [];
       await f.session.start("x", false);
       expect(f.last().model.error).toMatch(/^unsupported/);
+    });
+  });
+
+  describe("Modell-VAD in der Aufnahme (Aufgabe 10)", () => {
+    function fakeVad(enabled: boolean, verdict: { speech: boolean; ageMs: number } | null, now: () => number) {
+      const calls = { start: 0, stop: 0, contexts: 0 };
+      const ctx = new FakeCtx();
+      const vad = {
+        enabled: () => enabled,
+        createAudioContext: () => { calls.contexts++; return ctx as unknown as AudioContext; },
+        start: () => { calls.start++; },
+        feed: () => undefined,
+        stop: () => { calls.stop++; },
+        verdict: () => (verdict === null ? null : { speech: verdict.speech, at: now() - verdict.ageMs }),
+      };
+      return { vad, calls, ctx };
+    }
+    const speakingAfterFrames = async (e: ReturnType<typeof setup>): Promise<boolean | undefined> => {
+      await START(e);
+      for (let i = 0; i < 30; i++) e.frame(100);
+      return e.last().quality?.speaking;
+    };
+
+    it("ein frisches vad-urteil ersetzt das energie-gate", async () => {
+      const h: { e: ReturnType<typeof setup> | null } = { e: null };
+      const now = (): number => h.e?.deps.now().getTime() ?? 0;
+      const f = fakeVad(true, { speech: true, ageMs: 50 }, now);
+      const e = setup({ vad: f.vad });
+      h.e = e;
+      // Ein gleichbleibender Pegel ist für das Energie-Gate keine Sprache (der Rauschboden folgt ihm); das Modell sagt Sprache
+      expect(await speakingAfterFrames(e)).toBe(true);
+      expect(f.calls.start).toBe(1);
+      expect(f.calls.contexts).toBe(1); // der 16-kHz-Kontext kommt vom Baustein der VAD
+      expect(e.audioContexts.n).toBe(0);
+    });
+
+    it("veraltete vad-entscheidung fällt auf das energie-gate zurück", async () => {
+      const h: { e: ReturnType<typeof setup> | null } = { e: null };
+      const now = (): number => h.e?.deps.now().getTime() ?? 0;
+      const f = fakeVad(true, { speech: true, ageMs: 1000 }, now);
+      const e = setup({ vad: f.vad });
+      h.e = e;
+      expect(await speakingAfterFrames(e)).toBe(false); // das alte Urteil „Sprache“ zählt nicht: das Energie-Gate entscheidet (hier: keine Sprache)
+    });
+
+    it("auf dem iPhone bleibt der rekorder ohne onPcm und 16-kHz-kontext", async () => {
+      const h: { e: ReturnType<typeof setup> | null } = { e: null };
+      const now = (): number => h.e?.deps.now().getTime() ?? 0;
+      const f = fakeVad(false, { speech: true, ageMs: 0 }, now);
+      const e = setup({ vad: f.vad });
+      h.e = e;
+      expect(await speakingAfterFrames(e)).toBe(false); // Energie-Gate; das Urteil des Modells wird nicht einmal gelesen
+      expect(f.calls).toEqual({ start: 0, stop: 0, contexts: 0 });
+      expect(e.audioContexts.n).toBe(1); // der Standardkontext
+    });
+
+    it("die vad wird mit dem ende der aufnahme beendet", async () => {
+      const f = fakeVad(true, null, () => 0);
+      const e = setup({ vad: f.vad });
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      await e.session.stop();
+      expect(f.calls.stop).toBeGreaterThanOrEqual(1);
+    });
+
+    it("micProcessing off schaltet Echo-, Rausch- und Pegelautomatik aus; browser lässt die Vorgabe", async () => {
+      const off = setup({ micProcessing: "off" });
+      await START(off);
+      const constraints = (off.getUserMedia.mock.calls as unknown as unknown[][])[0]?.[0] as { audio: Record<string, unknown> };
+      expect(constraints.audio).toMatchObject({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+      const browser = setup({ micProcessing: "browser" });
+      await START(browser);
+      const c2 = (browser.getUserMedia.mock.calls as unknown as unknown[][])[0]?.[0] as { audio: Record<string, unknown> | boolean };
+      expect(typeof c2.audio === "object" ? c2.audio["noiseSuppression"] : undefined).toBeUndefined();
     });
   });
 });

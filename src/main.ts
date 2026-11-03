@@ -15,6 +15,7 @@ import type { EngineHost } from "./obsidian/engine-host";
 import { createEngineHost } from "./obsidian/engine-factory";
 import { readMeetingAudio, type MeetingAudio } from "./obsidian/audio-input";
 import { DEFAULT_ASR_MODEL, type AssetSetId } from "./core/engine-manifest";
+import { createLiveVad } from "./obsidian/live-vad";
 import { transcribeNote, type Stage1Env } from "./obsidian/stage1-ui";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
@@ -29,10 +30,15 @@ export type ProtocolDroidSettings = SessionSettings & {
   asrModel: AssetSetId;
   /** Stufe 1 startet von selbst, wenn eine Aufnahme gespeichert ist. */
   autoTranscribe: boolean;
+  /** Während der Aufnahme entscheidet das Modell (Silero), was Sprache ist; Desktop mit geladenem Modell. */
+  modelVad: boolean;
 };
 
+/** Vorgabe der Mikrofon-Verarbeitung. VORLÄUFIG bis zur Messung (Plan 2, Aufgabe 10, Schritt 5). */
+export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "browser";
+
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: DEFAULT_ASR_MODEL, autoTranscribe: false,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: DEFAULT_ASR_MODEL, autoTranscribe: false, modelVad: true, micProcessing: DEFAULT_MIC_PROCESSING,
 };
 
 function rawLanguage(): string | null {
@@ -69,6 +75,8 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   private deps: RecordingSessionDeps | null = null;
   private importEnv: ImportEnv | null = null;
+  /** Das VAD-Set ist geladen und geprüft; die Sitzung fragt es synchron (`LiveVad.enabled`). */
+  private vadComplete = false;
   private stage1Env: Stage1Env | null = null;
   private unbindStatusBar: (() => void) | null = null;
   private unbindNotices: (() => void) | null = null;
@@ -92,6 +100,12 @@ export default class ProtocolDroidPlugin extends Plugin {
       createNote: (path, fm, body) => notes.createNote(path, fm, body),
       removeNote: (note) => notes.removeNote(note),
       rememberRoot: (root) => this.rememberRoot(root),
+      liveVad: createLiveVad({
+        enabled: () => !Platform.isMobile && this.settings.modelVad && this.engine !== null && this.vadComplete,
+        engine: () => this.engine,
+        now: () => Date.now(),
+        createContext: () => new AudioContext({ sampleRate: 16000 }),
+      }),
       updateFrontmatter: (path, patch) => notes.updateFrontmatter(path, patch),
       wakeLock: async () => {
         const wl = (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
@@ -100,6 +114,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     };
     this.session = new RecordingSession(this.deps, () => this.settings);
     this.rebuildEngine();
+    void this.refreshVadReady();
 
     const session = this.session;
     this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session));
@@ -197,6 +212,11 @@ export default class ProtocolDroidPlugin extends Plugin {
     const ok = res.length - failed.length;
     if (ok > 0) new Notice(t("notice.recovered", ok));
     if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => errorText(f.error ?? null)).join(" ")));
+  }
+
+  /** Fragt den Speicher, ob das VAD-Set vollständig da ist; nach dem Laden der Modelle erneut rufen. */
+  async refreshVadReady(): Promise<void> {
+    try { this.vadComplete = this.engine !== null && (await this.engine.status("vad")) === "complete"; } catch { this.vadComplete = false; }
   }
 
   /** Baut den Engine-Host neu (nach Änderung von `assetBaseUrl`); am Handy gibt es keinen. */

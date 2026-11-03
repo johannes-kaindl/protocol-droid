@@ -75,6 +75,7 @@ export interface RecordingSessionDeps {
   createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
   /** Räumt eine leere, nie benutzte Notiz weg (Entladen während des Anlegens). Fehlt es, bleibt sie liegen. */
   removeNote?(note: NoteRef): Promise<void>;
+  liveVad?: LiveVad;
   /** Merkt den Wurzelordner einer Aufnahme (M9): eine offene Aufnahme bleibt nach einem Ordnerwechsel in den Einstellungen auffindbar. */
   rememberRoot?(root: string): void | Promise<void>;
   /** Kit `frontmatter-patch`: setzt die genannten Schlüssel, der Rest der Notiz bleibt byte-gleich. */
@@ -87,7 +88,24 @@ export interface SessionSettings {
   rootFolder: string;
   deviceId?: string;
   keepScreenOn: boolean;
+  /** Verarbeitung des Browsers am Mikrofon: `browser` = Vorgabe des Browsers, `off` = Echo-, Rausch- und Pegelautomatik aus (Plan 2, Aufgabe 10). */
+  micProcessing?: "browser" | "off";
 }
+
+/** Modell-VAD während der Aufnahme (nur Desktop, geladenes Set, Einstellung): ein 16-kHz-Kontext, der PCM-Abgriff geht an den Worker, dessen Sprachurteil
+ *  ersetzt in der Qualitätsmessung die Energie-Hysterese. Fehlt der Teil oder ist `enabled()` falsch (iPhone), bleibt der Rekorder ohne `onPcm` und ohne 16-kHz-Kontext. */
+export interface LiveVad {
+  enabled(): boolean;
+  createAudioContext(): AudioContext;
+  start(): void;
+  feed(block: Float32Array): void;
+  stop(): void;
+  /** Letztes Urteil mit dem Zeitpunkt (ms, Uhr von `deps.now()`), zu dem es eintraf. */
+  verdict(): { speech: boolean; at: number } | null;
+}
+
+/** Ein Urteil, das älter ist, zählt nicht: die Qualitätsmessung fällt dann auf das Energie-Gate zurück. */
+export const VAD_FRESH_MS = 300;
 
 function startErrorText(r: RecorderStartError): string {
   return r.kind === "failed" ? `start-failed: ${r.message}` : `${r.kind}: ${r.message}`;
@@ -135,6 +153,7 @@ export class RecordingSession {
   private draft: { title: string; announced: boolean } = { title: "", announced: false };
 
   /** Die Tracks des laufenden Rekorders: iOS meldet einen App-Wechsel oder Anruf als `mute` am Track, nicht als Ende (Plan 1b, B2). */
+  private activeVad: LiveVad | null = null;
   private trackWatch: { tracks: MediaStreamTrack[]; sawMute: boolean; off(): void } | null = null;
 
   constructor(private readonly deps: RecordingSessionDeps, private readonly settings: () => SessionSettings) {}
@@ -346,6 +365,7 @@ export class RecordingSession {
         const h = this.handle;
         this.handle = null;
         if (h !== null) await h.stop();
+        this.stopVad();
         return;
       }
       case "journal-event": return this.journalEvent(e.kind);
@@ -366,7 +386,14 @@ export class RecordingSession {
     // Den Strom mitschneiden, den der Rekorder öffnet: sein Track meldet den App-Wechsel (`mute`).
     const opened: { stream: MediaStream | null } = { stream: null };
     const base = this.deps.recorderDeps;
-    const recorderDeps: RecorderDeps = { ...base, getUserMedia: async (c) => { const st = await base.getUserMedia(c); opened.stream = st; return st; } };
+    const vad = this.deps.liveVad?.enabled() === true ? this.deps.liveVad : null;
+    this.stopVad();
+    const recorderDeps: RecorderDeps = {
+      ...base,
+      getUserMedia: async (c) => { const st = await base.getUserMedia(c); opened.stream = st; return st; },
+      ...(vad !== null ? { createAudioContext: () => vad.createAudioContext() } : {}),
+    };
+    if (vad !== null) { vad.start(); this.activeVad = vad; }
     const r = await startRecorder(
       {
         deviceId: s.deviceId,
@@ -374,6 +401,8 @@ export class RecordingSession {
         frameMs: FRAME_MS,
         mimePreference: RECORDER_MIME_PREFERENCE,
         audioBitsPerSecond: RECORDER_BITS_PER_SECOND,
+        ...(s.micProcessing === "off" ? { processing: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } } : {}),
+        ...(vad !== null ? { onPcm: (block: Float32Array, rate: number) => { if (rate === 16000) vad.feed(block.slice()); } } : {}),
         onChunk: (data) => this.onChunk(cycle, data),
         onFrame: (samples, dtMs) => this.onFrame(samples, dtMs),
         onEnded: (reason, detail) => this.onEnded(cycle, reason, detail),
@@ -382,6 +411,7 @@ export class RecordingSession {
     );
     const current = (): boolean => this.epoch === epoch && this.cycle === cycle && this.model.state === "starting";
     if ("kind" in r) {
+      this.stopVad();
       if (current()) await this.dispatchInline({ type: "start-failed", reason: startErrorText(r) });
       return;
     }
@@ -413,10 +443,17 @@ export class RecordingSession {
     if (this.state() === "recording" && this.lock === null) void this.acquireLock(false);
   }
 
+  private stopVad(): void {
+    const v = this.activeVad;
+    this.activeVad = null;
+    if (v !== null) { try { v.stop(); } catch { /* best effort */ } }
+  }
+
   /** Ein Rekorder, den niemand mehr braucht (Start verworfen, Anlegen gescheitert): schließen, ohne Zustand zu ändern. */
   private async discard(cycle: Cycle, h: RecorderHandle): Promise<void> {
     cycle.reject(new Error("discarded"));
     try { await h.stop(); } catch { /* best effort */ }
+    this.stopVad();
   }
 
   /** Ordner, Notiz und Journal erst anlegen, wenn das Mikrofon wirklich läuft (Review Focus 1). Nie in einen bestehenden Ordner schreiben.
@@ -476,7 +513,11 @@ export class RecordingSession {
   private onFrame(samples: Float32Array, dtMs: number): void {
     if (this.model.state !== "recording") return;
     this.model = tick(this.model, dtMs);
-    this.qualityState = updateQuality(this.qualityState, frameStats(samples), dtMs);
+    const stats = frameStats(samples);
+    const verdict = this.activeVad?.verdict() ?? null;
+    // Das Modell-Urteil gilt nur, solange es frisch ist; sonst entscheidet das Energie-Gate wie ohne Modell.
+    if (verdict !== null && this.deps.now().getTime() - verdict.at <= VAD_FRESH_MS) stats.speech = verdict.speech;
+    this.qualityState = updateQuality(this.qualityState, stats, dtMs);
     this.snapshot = qualitySnapshot(this.qualityState);
     this.publish();
   }
@@ -485,6 +526,7 @@ export class RecordingSession {
     if (cycle !== this.cycle || reason === "stopped") return;
     // Mikrofon- oder Rekorderfehler ist eine Unterbrechung: die Teile bleiben, Fortsetzen oder Stopp bleiben möglich.
     this.handle = null;
+    this.stopVad();
     this.unwatchTracks();
     void this.dispatch({ type: "track-ended" });
   }
@@ -568,6 +610,7 @@ export class RecordingSession {
       this.draft = { title: "", announced: false };
     } finally {
       this.unwatchTracks();
+      this.stopVad();
       await this.releaseLock();
       if (this.warning === "busy") this.warning = null;
       if (this.model.state === "done") this.snapshot = null;

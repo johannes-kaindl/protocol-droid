@@ -22,6 +22,9 @@ interface Over {
   failWrite?: boolean;
   failPatch?: boolean;
   engineError?: string;
+  /** Sprachwahrscheinlichkeit je 32-ms-Schritt der Modell-VAD; Vorgabe: durchgehend Sprache. */
+  vadProbs?: (i: number) => number;
+  noVadSet?: boolean;
 }
 
 function setup(over: Over = {}) {
@@ -38,8 +41,10 @@ function setup(over: Over = {}) {
     if (over.engineError) throw new Error(over.engineError);
     return { segments: [{ start: 0, end: 7, text: "Guten Morgen" }, { start: 9, end: 19, text: "Hallo zusammen" }], timingsMs: { totalMs: 9 } };
   });
+  const vad = vi.fn(async (pcm: Float32Array) => ({ probs: Float32Array.from({ length: Math.ceil(pcm.length / 512) }, (_, i) => (over.vadProbs ? over.vadProbs(i) : 0.95)), frameSec: 0.032 }));
   const engine = {
-    status: vi.fn(async (id: string) => over.status?.[id] ?? "complete"),
+    vad,
+    status: vi.fn(async (id: string) => (id === "vad" && over.noVadSet === true ? "missing" : over.status?.[id] ?? "complete")),
     ensure: vi.fn(async () => undefined),
     diarize,
     transcribe,
@@ -67,7 +72,7 @@ function setup(over: Over = {}) {
   };
   const progress: Stage1Progress[] = [];
   const run = (signal: AbortSignal = new AbortController().signal) => runStage1(NOTE, deps, (p) => progress.push(p), signal);
-  return { deps, engine, written, patches, progress, run, diarize, transcribe };
+  return { deps, engine, written, patches, progress, run, diarize, transcribe, vad };
 }
 
 describe("runStage1", () => {
@@ -184,5 +189,47 @@ describe("runStage1", () => {
     const t = parseTranscript(e.written.get(`${FOLDER}/transkript.json`) ?? "");
     expect(t?.events.filter((x) => x.kind === "interrupted" || x.kind === "resumed").map((x) => [x.kind, x.t])).toEqual([["interrupted", 10], ["resumed", 10]]);
     expect(t?.audio.map((a) => a.wallStart)).toEqual(["2026-11-03T09:15:00.000Z", "2026-11-03T09:25:00.000Z"]);
+  });
+
+  describe("Modell-VAD (Aufgabe 10)", () => {
+    const transcriptOf = (e: ReturnType<typeof setup>) => parseTranscript(e.written.get(`${FOLDER}/transkript.json`) ?? "");
+
+    it("asr-segmente ohne vad-sprache werden verworfen", async () => {
+      // Sprache nur von 0 bis 10 s (312 Schritte à 32 ms); das zweite Segment (9 bis 19 s) liegt zu weniger als 30 % darin... 1 s von 10 s
+      const e = setup({ vadProbs: (i) => (i * 0.032 < 10 ? 0.95 : 0.01) });
+      await e.run();
+      const t = transcriptOf(e);
+      expect(t?.segments.map((s) => s.text)).toEqual(["Guten Morgen"]);
+      expect(t?.engine.vad).toEqual({ model: "onnx-community/silero-vad" });
+    });
+
+    it("transkript ohne sprache hat keine segmente und einen befund", async () => {
+      const e = setup({ vadProbs: () => 0.01 });
+      expect(await e.run()).toEqual({ transcriptPath: `${FOLDER}/transkript.json` });
+      const t = transcriptOf(e);
+      expect(t?.segments).toEqual([]);
+      expect(t?.quality).toContainEqual({ kind: "no-speech", start: 0, end: 20 });
+      expect(e.transcribe).not.toHaveBeenCalled(); // keine Rechenzeit für Erfundenes
+    });
+
+    it("ohne geladenes vad-set bleibt vad null, nichts wird gefiltert und der lauf geht weiter", async () => {
+      const e = setup({ noVadSet: true });
+      await e.run();
+      expect(e.vad).not.toHaveBeenCalled();
+      const t = transcriptOf(e);
+      expect(t?.engine.vad).toBeNull();
+      expect(t?.segments).toHaveLength(2);
+      expect(t?.events.some((x) => x.kind === "pause")).toBe(false);
+    });
+
+    it("pausen kommen aus vad-lücken ab 2 s", async () => {
+      // Sprache 0–6 s, Pause 6–10 s, Sprache 10–20 s
+      const e = setup({ vadProbs: (i) => { const t = i * 0.032; return t < 6 || t >= 10 ? 0.95 : 0.01; } });
+      await e.run();
+      const pauses = transcriptOf(e)?.events.filter((x) => x.kind === "pause") ?? [];
+      expect(pauses).toHaveLength(1);
+      expect(pauses[0]?.t).toBeGreaterThan(5.9);
+      expect(pauses[0]?.t).toBeLessThan(6.3);
+    });
   });
 });

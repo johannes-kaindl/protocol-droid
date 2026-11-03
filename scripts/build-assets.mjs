@@ -25,6 +25,9 @@ const ASR_SETS = {
   "asr-large-v3-turbo": { modelId: "onnx-community/whisper-large-v3-turbo", revision: "360ebcde2559d60bb474678be3c1de9ef347d01a", onnx: ["onnx/encoder_model_q4f16.onnx", "onnx/decoder_model_merged_q4f16.onnx"] },
 };
 
+/** Sprachaktivität (Plan 2, Aufgabe 10): Silero VAD v5, MIT. Nur das ONNX-Modell; transformers.js braucht keine `config.json`, wenn `config.model_type` gesetzt ist. */
+const VAD_SET = { modelId: "onnx-community/silero-vad", revision: "e71cae966052b992a7eca6b17738916ce0eca4ec", license: "MIT (Silero VAD v5, ONNX-Konvertierung onnx-community)", files: ["onnx/model.onnx"], verify: "hf" };
+
 const MODEL_SETS = {
   diarization: [
     {
@@ -46,6 +49,7 @@ const MODEL_SETS = {
   ],
 };
 
+MODEL_SETS.vad = [VAD_SET];
 for (const [id, a] of Object.entries(ASR_SETS)) {
   MODEL_SETS[id] = [{ modelId: a.modelId, revision: a.revision, license: WHISPER_LICENSE, files: [...WHISPER_COMMON, ...a.onnx], verify: "hf" }];
 }

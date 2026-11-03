@@ -1,10 +1,10 @@
 import type { OfflineContextLike } from "../vendor/code-kit/decode-audio";
-import { attributeSpeakers } from "../vendor/code-kit/diarization";
-import type { SpeechRegion } from "../vendor/code-kit/speech-regions";
+import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../vendor/code-kit/diarization";
+import { speechRegions, type SpeechRegion } from "../vendor/code-kit/speech-regions";
 import { asrModel, DEFAULT_DIARIZE, type AssetSetId } from "../core/engine-manifest";
 import { parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
 import { qualityTimeline } from "../core/quality-timeline";
-import { buildTranscript, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
+import { buildTranscript, filterBySpeech, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
 import type { WorkerProgress } from "../core/worker-protocol";
 import { AudioDecodeError, readMeetingAudio, type MeetingAudio } from "./audio-input";
 import type { EngineHost } from "./engine-host";
@@ -18,7 +18,7 @@ export interface Stage1Progress { stage: "decode" | "vad" | "diarization" | "asr
 export interface NoteHandle { path: string }
 
 export interface Stage1Deps {
-  engine: Pick<EngineHost, "status" | "ensure" | "diarize" | "transcribe">;
+  engine: Pick<EngineHost, "status" | "ensure" | "vad" | "diarize" | "transcribe">;
   isRecording(): boolean;
   now(): Date;
   pluginVersion: string;
@@ -87,6 +87,16 @@ function wallStartsOf(log: RecordingLogV1 | null, count: number): (string | null
   return Array.from({ length: count }, (_, i) => (i === 0 ? log.startedAt : log.events.find((e) => e.kind === "segment" && e.segment === i + 1)?.at ?? null));
 }
 
+/** Sprach-Urteil je Zeitpunkt aus sortierten Bereichen; die Zeitpunkte kommen aufsteigend (Rahmen der Qualitätsmessung), der Zeiger wandert mit. */
+function speechLookup(regions: readonly SpeechRegion[]): (t: number) => boolean {
+  let i = 0;
+  return (t) => {
+    while (i < regions.length && (regions[i]?.end ?? Infinity) < t) i++;
+    const r = regions[i];
+    return r !== undefined && t >= r.start && t <= r.end;
+  };
+}
+
 export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: (p: Stage1Progress) => void, signal: AbortSignal): Promise<Stage1Result> {
   const fail = (error: Stage1Error, detail: string): Stage1Result => ({ error, detail });
   const cancelled = (): boolean => signal.aborted;
@@ -135,26 +145,42 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
     },
   };
   const device = model.devices[0] ?? "wasm";
-  let turns, segments;
-  const speech: SpeechRegion[] | null = null;
+  let turns: SpeakerTurn[];
+  let segments: TimedText[];
+  let speech: SpeechRegion[] | null = null;
   try {
+    // Die Modell-VAD ist Zugabe: ohne geladenes Set bleibt `vad: null`, Pausen fehlen und die ASR-Segmente bleiben ungefiltert.
+    const useVad = (await deps.engine.status("vad")) === "complete";
+    if (useVad) sets.push("vad");
     await deps.engine.ensure(sets);
     const onWorker = (stage: Stage1Progress["stage"]) => (p: WorkerProgress): void => onProgress({ stage, done: p.done, total: p.total });
+    if (useVad) {
+      const v = await deps.engine.vad(audio.pcm, onWorker("vad"), signal);
+      speech = speechRegions(v.probs, v.frameSec);
+      if (cancelled()) return fail("cancelled", "");
+    }
     const d = await deps.engine.diarize(audio.pcm, diarize, onWorker("diarization"), signal);
     turns = d.turns;
     Object.assign(timingsMs, Object.fromEntries(Object.entries(d.timingsMs).map(([k, v]) => [`diarization.${k}`, v])));
     if (cancelled()) return fail("cancelled", "");
-    const lang = settings.meetingLanguage;
-    const a = await deps.engine.transcribe(audio.pcm, { language: lang, device, modelId: model.modelId, dtype: model.dtype }, onWorker("asr"), signal);
-    segments = a.segments;
-    Object.assign(timingsMs, Object.fromEntries(Object.entries(a.timingsMs).map(([k, v]) => [`asr.${k}`, v])));
+    if (speech !== null && speech.length === 0) {
+      // Keine Sprache gefunden: die Spracherkennung würde nur Erfundenes liefern (Review Focus 2). Das Transkript hat keine Segmente und einen Befund.
+      segments = [];
+    } else {
+      const lang = settings.meetingLanguage;
+      const a = await deps.engine.transcribe(audio.pcm, { language: lang, device, modelId: model.modelId, dtype: model.dtype }, onWorker("asr"), signal);
+      segments = speech !== null ? filterBySpeech(a.segments, speech) : a.segments;
+      Object.assign(timingsMs, Object.fromEntries(Object.entries(a.timingsMs).map(([k, v]) => [`asr.${k}`, v])));
+    }
   } catch (e) {
     if (cancelled()) return fail("cancelled", "");
     return fail("worker-failed", message(e));
   }
   if (cancelled()) return fail("cancelled", "");
 
-  const quality = qualityTimeline(audio.pcm, audio.sampleRate);
+  const inSpeech = speech === null ? undefined : speechLookup(speech);
+  const quality = qualityTimeline(audio.pcm, audio.sampleRate, inSpeech);
+  if (speech !== null && speech.length === 0) quality.push({ kind: "no-speech", start: 0, end: totalSec });
   const transcript: TranscriptV1 = buildTranscript({
     meeting: note.path,
     createdAt: deps.now(),
@@ -172,7 +198,7 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
       kind: "renderer",
       asr: { model: model.modelId, revision: model.revision, device },
       diarization: { segmentation: "onnx-community/pyannote-segmentation-3.0", embedding: "onnx-community/wespeaker-voxceleb-resnet34-LM", stepSec: diarize.stepSec, clustering: diarize.clustering },
-      vad: null,
+      vad: speech === null ? null : { model: "onnx-community/silero-vad" },
       timingsMs,
     },
   });

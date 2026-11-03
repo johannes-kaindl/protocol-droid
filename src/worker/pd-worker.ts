@@ -5,6 +5,7 @@ import { env } from "@huggingface/transformers";
 import { MODEL_REMOTE_HOST, type WorkerRequest, type WorkerResponse } from "../core/worker-protocol";
 import { Diarizer } from "./diarize";
 import { Transcriber } from "./transcribe";
+import { Vad, VadStream } from "./vad";
 
 const scope = self as unknown as { postMessage(m: WorkerResponse, transfer?: Transferable[]): void; onmessage: ((e: { data: WorkerRequest }) => void) | null };
 const post = (m: WorkerResponse): void => scope.postMessage(m);
@@ -14,6 +15,10 @@ const memory = new Map<string, ArrayBuffer>();
 const cancelled = new Set<number>();
 const diarizer = new Diarizer();
 const transcriber = new Transcriber();
+const vad = new Vad();
+let liveVad: VadStream | null = null;
+/** Live-Aufträge laufen der Reihe nach, damit die Wahrscheinlichkeiten in der Reihenfolge der Blöcke entstehen. */
+let liveTail: Promise<void> = Promise.resolve();
 
 function configure(wasm: ArrayBuffer): void {
   // allowRemoteModels bleibt true, weil transformers.js „lokal UND remote aus“ als Konfigurationsfehler wirft; Treffer kommen aus dem
@@ -67,13 +72,34 @@ async function handle(msg: WorkerRequest): Promise<void> {
       post({ type: "diarized", id: msg.id, turns: r.turns, timingsMs: r.timingsMs });
       return;
     }
+    case "vad": {
+      const r = await vad.run(msg.pcm, (done, total) => post({ type: "progress", id: msg.id, stage: "vad", done, total }), () => cancelled.has(msg.id));
+      post({ type: "vad-result", id: msg.id, probs: r.probs, frameSec: r.frameSec });
+      return;
+    }
+    case "live-start":
+      liveTail = liveTail.then(async () => { liveVad = msg.options.vad ? await vad.stream() : null; });
+      await liveTail;
+      return;
+    case "live-feed": {
+      const pcm = msg.pcm;
+      liveTail = liveTail.then(async () => {
+        if (liveVad === null) return;
+        const probs = await liveVad.push(pcm);
+        if (probs.length > 0) post({ type: "live-speech", audioSec: liveVad.fed / 16000, speech: liveVad.judge(probs) });
+      });
+      await liveTail;
+      return;
+    }
+    case "live-stop":
+      liveTail = liveTail.then(() => { liveVad = null; });
+      await liveTail;
+      return;
     case "transcribe": {
       const r = await transcriber.run(msg.pcm, msg.options, (done, total) => post({ type: "progress", id: msg.id, stage: "asr", done, total }), () => cancelled.has(msg.id));
       post({ type: "transcribed", id: msg.id, segments: r.segments, timingsMs: r.timingsMs });
       return;
     }
-    default:
-      post({ type: "error", message: `not implemented: ${msg.type}` });
   }
 }
 

@@ -26,7 +26,8 @@ export interface TranscribeOptions {
 }
 
 // Aufgabe 11 ergänzt diese Optionen.
-export type LiveOptions = Record<string, never>;
+/** Aufgabe 10: nur die Sprachaktivität für die Qualitätsmessung der Aufnahme; Aufgabe 11 ergänzt den Live-Text. */
+export interface LiveOptions { vad: boolean }
 
 export type WorkerRequest =
   | { type: "init"; wasm: ArrayBuffer }
