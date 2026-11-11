@@ -78,6 +78,8 @@ Befehle, wie sie in der Befehlspalette stehen (mit dem Präfix „Protocol Droid
 
 Einstellungen → Protocol Droid. Die Gruppen zur Transkription und die Modellliste gibt es nur am Desktop; auf dem iPhone enthält die Gruppe *Transkription* nur einen Hinweis, „Transkription läuft am Desktop“.
 
+<a href="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/settings.png"><img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/thumbs/settings.png" width="380" alt="Der ganze Einstellungs-Tab in einem Bild: zuerst die Hilfe-Zeile, dann die Gruppen Recording, Transcription und While recording und die Modellliste mit Größe, Lizenz und Status je Modellmenge"></a><br><sub>Der ganze Tab (zum Vergrößern anklicken)</sub>
+
 | Einstellung | Wirkung | Vorgabe |
 |---|---|---|
 | Aufnahmeordner | Hier entsteht je Besprechung ein Unterordner mit Audio und Notiz | `Protocol Droid` |

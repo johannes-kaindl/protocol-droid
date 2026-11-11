@@ -78,6 +78,8 @@ Commands, as they appear in the command palette (prefixed with "Protocol Droid:"
 
 Settings → Protocol Droid. The transcription groups and the model list exist on the desktop only; on the iPhone the *Transcription* group holds one note, "Transcription runs on the desktop".
 
+<a href="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/settings.png"><img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/thumbs/settings.png" width="380" alt="The whole settings tab in one picture: the Help row first, then the groups Recording, Transcription and While recording and the model list with size, licence and status of each model set"></a><br><sub>The whole tab (click for full size)</sub>
+
 | Setting | What it does | Default |
 |---|---|---|
 | Recordings folder | One subfolder per meeting is created here, with the audio and the note | `Protocol Droid` |
