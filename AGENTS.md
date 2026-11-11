@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-11-03 (Abend): 0.2.0 veröffentlicht (Forgejo-Release mit den Modelldateien, Tag `0.2.0`), Plan 2 (Transkript) umgesetzt, Gate grün, GUI-Smoke 26 grün, Schluss-Review P6 behoben, Bibliothek-Gate 0 offen.** Bewusst kein GitHub und kein Store-Eintrag (Entscheidung Johannes; das erste Store-Release folgt nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14), Ablauf in `docs/internal/architecture.md` § Release. Als Nächstes: Plan 3 schreiben (Stufe 2 Verlaufsprotokoll, Personen); offen: Realtest mit echter Stimme und eine Stunde am iPhone (Johannes), M1-Messungen, Review-Reste (Cockpit-Tasks unter `_Tasks/`).
+**Stand 2026-11-11: 0.2.1 veröffentlicht (Forgejo-Release, GitHub privat gespiegelt über `release.mjs`: Branch, Tag und Release; ASSET_RELEASE bleibt 0.2.0), Scanner `eslint-plugin-obsidianmd` 0.5.1 mit 0 Befunden, Gate grün (305 Tests), GUI-Smoke 23 grün · 0 rot · 3 nichts gemessen (Prüfkorpus fehlt auf dem Rechner, Cockpit-Task), README mit Bildern (`npm run shots`, Vertrag `docs/images/README.md`).** Weiter kein Store-Eintrag (Entscheidung Johannes: erst nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14), Ablauf in `docs/internal/architecture.md` § Release. Als Nächstes: Plan 3 schreiben (Stufe 2 Verlaufsprotokoll, Personen); offen: Realtest mit echter Stimme und eine Stunde am iPhone (Johannes), M1-Messungen, Review-Reste (Cockpit-Tasks unter `_Tasks/`).
 
 ## Dach-Kontext (obsidian-plugins)
 
