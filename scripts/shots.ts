@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { cwd } from "node:process";
 
 import { parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, clearNotices, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, bereiteInstanzVor, clearNotices, pollUntil, requireUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
 import { boxOf, capture, setWindowSize, withMetrics, writeShot, type Rect } from "../../tools/obsidian-cdp/shot.js";
 import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
@@ -37,7 +37,7 @@ const CAPTURE_WIDTH = 1200;
 const THUMB_WIDTH = 380;
 const FENSTER_B = 1200;
 const FENSTER_H = 900;
-const HERO_H = 620;
+const HERO_H = 580;
 const PANEL_B = 600;
 
 const q = (s: unknown): string => JSON.stringify(s);
@@ -106,16 +106,17 @@ function setup(): void {
 /** Hub-Ansicht rechts öffnen, Seitenleiste auf `PANEL_B` Breite, Tab wählen; liefert die gemessene Breite der Ansicht (CSS-Pixel). */
 async function oeffnePanel(cdp: Cdp, tab: "recording" | "meetings"): Promise<number> {
   await cdp.evaluate(`await app.commands.executeCommandById(${q(`${PLUGIN_ID}:open`)}); return true;`);
-  await pollUntil(cdp, `return document.querySelector(".pd-panel") ? true : null;`, 10000, 250);
-  await cdp.evaluate(`
+  await requireUntil(cdp, `document.querySelector(".pd-panel")`, "Das Panel von Protocol Droid öffnete nicht", 10000, 250);
+  // Die Breite hält nicht beim ersten Setzen (die Seitenleiste legt sich beim Aufklappen und bei einer Änderung der Fenstermaße neu): jede Runde setzt sie erneut, bis zwei Messungen hintereinander gleich und breit genug sind.
+  const breit = await pollUntil(cdp, `
     const s = app.workspace.rightSplit; s.expand();
-    const l = app.workspace.getLeavesOfType("protocol-droid-view")[0]; if (l) app.workspace.revealLeaf(l);
+    const blatt = app.workspace.getLeavesOfType("protocol-droid-view")[0]; if (blatt) app.workspace.revealLeaf(blatt);
     s.size = ${PANEL_B};
     const el = document.querySelector(".mod-right-split"); if (el) el.style.width = "${PANEL_B}px";
     if (app.workspace.onResize) app.workspace.onResize();
-    return true;`);
-  // Die Seitenleiste fährt auf: die Breite ist erst stabil, wenn zwei Messungen hintereinander gleich sind.
-  await pollUntil(cdp, `const l = document.querySelector('.workspace-leaf-content[data-type="protocol-droid-view"]'); if (!l) return null; const w = Math.round(l.getBoundingClientRect().width); const gleich = window.__pdBreite === w && w >= ${PANEL_B - 20}; window.__pdBreite = w; return gleich ? true : null;`, 8000, 300);
+    const l = document.querySelector('.workspace-leaf-content[data-type="protocol-droid-view"]'); if (!l) return null;
+    const w = Math.round(l.getBoundingClientRect().width); const gleich = window.__pdBreite === w && w >= ${PANEL_B - 20}; window.__pdBreite = w; return gleich ? true : null;`, 10000, 400);
+  if (!breit) throw new Error(`Die Seitenleiste ließ sich nicht auf ${PANEL_B} px stellen`);
   const ok = await pollUntil(cdp, `const t = document.querySelector('.okit-hub-tab[data-tab="${tab}"]'); if (!t) return null; t.click(); return t.getAttribute("aria-selected") === "true" ? true : null;`, 8000, 250);
   if (!ok) throw new Error(`Tab ${tab} ließ sich nicht wählen`);
   await sleep(600);
@@ -149,7 +150,7 @@ const SHOTS: Motiv[] = [
       return withMetrics(cdp, FENSTER_B, 1300, async () => {
         await cdp.evaluate(`app.workspace.leftSplit.collapse(); return true;`);
         await oeffnePanel(cdp, "meetings");
-        await pollUntil(cdp, `return document.querySelectorAll(".pd-meeting").length >= ${BESPRECHUNGEN.length} ? true : null;`, 10000, 250);
+        await requireUntil(cdp, `document.querySelectorAll(".pd-meeting").length >= ${BESPRECHUNGEN.length}`, "Die Liste zeigt nicht alle Besprechungen", 10000, 250);
         await clearNotices(cdp);
         const box = await panelBox(cdp, 1300);
         return box === null ? null : { png: await capture(cdp, box, 2) };
@@ -164,10 +165,10 @@ const SHOTS: Motiv[] = [
         await oeffnePanel(cdp, "meetings");
         const ok = await pollUntil(cdp, `const b = document.querySelector(".pd-read"); if (!b) return null; b.click(); return true;`, 8000, 250);
         if (!ok) return null;
-        await pollUntil(cdp, `return document.querySelectorAll(".pd-tline").length >= ${DIALOG.length} ? true : null;`, 8000, 250);
+        await requireUntil(cdp, `document.querySelectorAll(".pd-tline").length >= ${DIALOG.length}`, "Das Transkript zeigt nicht alle Zeilen", 8000, 250);
         await clearNotices(cdp);
         await sleep(400);
-        const box = await boxOf(cdp, ".pd-transcript", 16);
+        const box = await boxOf(cdp, ".pd-transcript", 6);
         console.log(`      · Box ${JSON.stringify(box)}`);
         return box === null ? null : { png: await capture(cdp, box, 2) };
       });
@@ -242,7 +243,7 @@ const SHOTS: Motiv[] = [
 async function stoppeUndRaeume(cdp: Cdp): Promise<void> {
   const ordner = await cdp.evaluate<string | null>(`let f = null; const off = ${P}.session.subscribe((v) => { f = v.folder; }); off(); return f;`);
   await cdp.evaluate(`const s = ${P}.session; if (["recording","paused","interrupted"].includes(s.state())) await s.stop(); return true;`);
-  await pollUntil(cdp, `return ["done","idle","failed"].includes(${P}.session.state()) ? true : null;`, 30000, 250).catch(() => undefined);
+  await requireUntil(cdp, `["done","idle","failed"].includes(${P}.session.state())`, "Die Aufnahme ließ sich nicht beenden", 30000, 250).catch((e: unknown) => { console.log(`      ⚠ ${String(e)}`); });
   if (ordner) await cdp.evaluate(`try { await app.vault.adapter.rmdir(${q(ordner)}, true); } catch {} return true;`);
 }
 

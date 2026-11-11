@@ -11,6 +11,8 @@
 
 Protocol Droid records a meeting in short pieces straight to disk, shows the recording quality live, and recovers the recording if Obsidian or the device crashes. On the desktop it can then transcribe the recording locally and label who spoke. It runs on desktop and on iOS (`isDesktopOnly: false`); the core recording needs no other plugin.
 
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/hero.png" alt="The Obsidian window during a recording: the file explorer on the left, a note in the middle and on the right the Protocol Droid panel with the meeting title, the running time, the level bar and the line No issues detected under Recording quality" width="600">
+
 This is a development version (0.2.0 in preparation).
 
 ## Features
@@ -21,6 +23,8 @@ This is a development version (0.2.0 in preparation).
 - **Transcribe (desktop).** "Transcribe meeting" runs speech recognition and speaker separation locally and writes `transkript.json` next to the note; the Meetings tab shows it as time · person N · text. By default it starts by itself after a recording or import once the models are loaded.
 - **Live text (desktop, optional, off by default).** While recording, a rough text can appear phrase by phrase. It is volatile and never saved; the transcript stays the truth. On the measured computer it lags by 5 seconds or more with the processor models and makes the recording display stutter with the graphics models, so it is off; for live captions use the audio-ui plugin.
 - **iPhone.** Recording, import and recovery work; transcription is done on the desktop ("Transcription runs on the desktop").
+
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="The transcript of the Weekly sync meeting: one line per passage with the time, Person 1 or Person 2 and the text" width="300">
 
 ## Requirements
 

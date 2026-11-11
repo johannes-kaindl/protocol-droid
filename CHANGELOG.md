@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The size labels of the model rows come from the shared `format-bytes` module (one decimal below 100, for example "1.0 MB"; decimal separator by language).
+- The recording view reads `activeDocument` instead of `document`, so visibility changes are seen in pop-out windows too (store scanner 0.5.1, `prefer-active-doc`).
+
+### Fixed
+
+- The title of a meeting in the list looks like a link again (link colour, underline on hover) instead of an Obsidian button.
+
+### Documentation
+
+- README with the hero picture and pictures of the Meetings tab and the transcript (`docs/images/`, reproducible with `npm run shots`), a "Getting help" link to the issue trackers.
+
 ## [0.2.0] — 2026-11-03
 
 ### Added

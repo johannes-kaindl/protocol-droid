@@ -11,6 +11,8 @@
 
 Protocol Droid nimmt eine Besprechung in kurzen Stücken direkt auf die Platte auf, zeigt die Aufnahmequalität live an und stellt die Aufnahme wieder her, wenn Obsidian oder das Gerät abstürzt. Am Desktop kann es die Aufnahme danach lokal transkribieren und kennzeichnen, wer gesprochen hat. Es läuft am Desktop und auf iOS (`isDesktopOnly: false`); die Aufnahme selbst braucht kein weiteres Plugin.
 
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/hero.png" alt="Das Obsidian-Fenster während einer Aufnahme: links der Datei-Explorer, in der Mitte eine Notiz und rechts das Panel von Protocol Droid mit dem Titel der Besprechung, der laufenden Zeit, dem Pegelbalken und der Zeile No issues detected unter Recording quality" width="600">
+
 Dies ist eine Entwicklungsversion (0.2.0 in Vorbereitung).
 
 ## Funktionen
@@ -21,6 +23,8 @@ Dies ist eine Entwicklungsversion (0.2.0 in Vorbereitung).
 - **Transkribieren (Desktop).** „Besprechung transkribieren“ führt Spracherkennung und Sprechertrennung lokal aus und schreibt `transkript.json` neben die Notiz; der Tab „Besprechungen“ zeigt es als Zeit · Person N · Text. Standardmäßig startet es nach einer Aufnahme oder einem Import von selbst, sobald die Modelle geladen sind.
 - **Live-Text (Desktop, optional, standardmäßig aus).** Während der Aufnahme kann ein grober Text Phrase für Phrase erscheinen. Er ist flüchtig und wird nie gespeichert; das Transkript bleibt die Wahrheit. Auf dem gemessenen Rechner hinkt er mit den Prozessor-Modellen 5 Sekunden und mehr hinterher und lässt die Anzeige der Aufnahme mit den Grafik-Modellen ruckeln, deshalb ist er aus; für Live-Untertitel das Plugin audio-ui nutzen.
 - **iPhone.** Aufnahme, Import und Wiederherstellung funktionieren; transkribiert wird am Desktop („Transkription läuft am Desktop“).
+
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="Das Transkript der Besprechung Weekly sync: eine Zeile je Passage mit Zeit, Person 1 oder Person 2 und Text" width="300">
 
 ## Voraussetzungen
 
