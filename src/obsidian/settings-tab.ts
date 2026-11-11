@@ -4,6 +4,7 @@ import { helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
 import { refreshSettingsTab, renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
 import { confirmAction } from "../vendor/kit-obsidian/confirm";
 import { getLang } from "../vendor/code-kit/i18n";
+import { formatBytes } from "../vendor/code-kit/format-bytes";
 import { FolderSuggest } from "../vendor/kit-obsidian/folder-suggest";
 import { t, type StringKey } from "../i18n/strings";
 import { ASR_MODELS, type AssetSetId } from "../core/engine-manifest";
@@ -24,20 +25,6 @@ export interface SettingsHost {
   /** Meldet jede Änderung, die `workRunning` betreffen kann; Gibt die Abmeldung zurück. */
   subscribeWork?(fn: () => void): () => void;
 }
-
-/** Größe für die Anzeige, Basis 1000 (wie der Download-Server und Hugging Face sie nennen), eine Stelle unter 100. ÜBERGANG: ersetzt das Kit-`formatBytes` (code-kit `format-bytes`),
- *  sobald der Master es vendort; die Signatur ist dieselbe. */
-function formatSize(bytes: number, decimalSeparator: string): string {
-  if (!(bytes > 0) || !Number.isFinite(bytes)) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let u = 0;
-  let v = bytes;
-  while (v >= 1000 && u < units.length - 1) { v /= 1000; u++; }
-  let r = u > 0 && v < 100 ? Math.round(v * 10) / 10 : Math.round(v);
-  if (r >= 1000 && u < units.length - 1) { r = Math.round((v / 1000) * 10) / 10; u++; }
-  return `${String(r).replace(".", decimalSeparator)} ${units[u] ?? "B"}`;
-}
-
 
 type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
 
@@ -161,7 +148,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
   private sep(): string { return getLang() === "de" ? "," : "."; }
 
   private progressText(done: number, total: number): string {
-    return t("model.progress", formatSize(done, this.sep()), formatSize(total, this.sep()));
+    return t("model.progress", formatBytes(done, { decimalSeparator: this.sep() }), formatBytes(total, { decimalSeparator: this.sep() }));
   }
 
   private renderRoot(setting: Setting): void {
@@ -237,7 +224,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       return;
     }
     const bytes = missing.reduce((n, id) => n + setSizeBytes(id), 0);
-    setting.addButton((b) => b.setButtonText(t("model.needed.download", formatSize(bytes, this.sep()))).setCta().onClick(() => { void ctl.download(missing); }));
+    setting.addButton((b) => b.setButtonText(t("model.needed.download", formatBytes(bytes, { decimalSeparator: this.sep() }))).setCta().onClick(() => { void ctl.download(missing); }));
   }
 
   /** Eine Zeile je Modellmenge: Größe, Lizenz (WeSpeaker mit Namensnennung), Status, Laden / Fortsetzen / Abbrechen / Entfernen.
@@ -251,7 +238,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     const status = ctl.statusOf(id);
     const label = modelSetLabel(id);
     const purpose = id.startsWith("asr-") ? t("model.desc.asr") : t(`model.desc.${id}` as StringKey);
-    const facts = t("model.line", formatSize(setSizeBytes(id), this.sep()), setLicenseIds(id).join(", "));
+    const facts = t("model.line", formatBytes(setSizeBytes(id), { decimalSeparator: this.sep() }), setLicenseIds(id).join(", "));
     const attribution = id === "diarization" ? ` ${t("model.attribution.diarization")}` : "";
     setting.setName(label).setDesc(`${purpose} ${facts}.${attribution}`);
 
@@ -268,7 +255,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       if (action === "abort") setting.addButton((b) => b.setButtonText(t("model.abort")).onClick(() => { ctl.abort(); }));
       else if (action === "remove") setting.addButton((b) => b.setButtonText(t("model.remove")).onClick(() => { void this.confirmRemove(id, label); }));
       else {
-        const text = action === "resume" ? t("model.resume") : t("model.download", formatSize(setSizeBytes(id), this.sep()));
+        const text = action === "resume" ? t("model.resume") : t("model.download", formatBytes(setSizeBytes(id), { decimalSeparator: this.sep() }));
         setting.addButton((b) => b.setButtonText(text).setCta().onClick(() => { void ctl.download([id]); }));
       }
     }

@@ -129,8 +129,8 @@
 .pd-meetings-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--size-4-2); }
 .pd-meeting { display: flex; flex-direction: column; gap: var(--size-4-1); padding: var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
 .pd-meeting-main { display: flex; flex-direction: column; gap: var(--size-2-1); min-width: 0; }
-.pd-meeting-title { align-self: flex-start; max-width: 100%; height: auto; min-height: var(--size-4-6); display: inline-flex; align-items: center; padding: 0; background: none; box-shadow: none; border: none; color: var(--link-color); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.pd-meeting-title:hover { color: var(--link-color-hover); text-decoration: underline; }
+.pd-meetings .pd-meeting-title { align-self: flex-start; max-width: 100%; height: auto; min-height: var(--size-4-6); display: inline-flex; align-items: center; padding: 0; background: none; box-shadow: none; border: none; color: var(--link-color); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.pd-meetings .pd-meeting-title:hover { color: var(--link-color-hover); text-decoration: underline; }
 .pd-meeting-facts { font-size: var(--font-ui-smaller); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .pd-meeting-error { padding: var(--size-4-1) var(--size-4-2); border: 1px solid var(--text-error); border-radius: var(--radius-s); color: var(--text-error); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .pd-empty { padding: var(--size-4-3); color: var(--text-muted); text-align: center; }

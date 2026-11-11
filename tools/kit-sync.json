@@ -29,7 +29,8 @@
         "speech-regions",
         "error-message",
         "asr-chunks",
-        "loopback"
+        "loopback",
+        "format-bytes"
       ]
     },
     {
