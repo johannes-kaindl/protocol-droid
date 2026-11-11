@@ -24,7 +24,8 @@ This is a development version (0.2.0 in preparation).
 - **Live text (desktop, optional, off by default).** While recording, a rough text can appear phrase by phrase. It is volatile and never saved; the transcript stays the truth. On the measured computer it lags by 5 seconds or more with the processor models and makes the recording display stutter with the graphics models, so it is off; for live captions use the audio-ui plugin.
 - **iPhone.** Recording, import and recovery work; transcription is done on the desktop ("Transcription runs on the desktop").
 
-<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="The transcript of the Weekly sync meeting: one line per passage with the time, Person 1 or Person 2 and the text" width="300">
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/meetings.png" alt="The Meetings tab with three meetings, newest first: Weekly sync with the stage Transcribed and the buttons Transcribe again and Read transcript, Design review and an imported Planning workshop with the stage Recorded and the button Transcribe" width="400">
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="The transcript of the Weekly sync meeting: one line per passage with the time, Person 1 or Person 2 and the text" width="500">
 
 ## Requirements
 

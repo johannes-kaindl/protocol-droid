@@ -24,7 +24,8 @@ Dies ist eine Entwicklungsversion (0.2.0 in Vorbereitung).
 - **Live-Text (Desktop, optional, standardmäßig aus).** Während der Aufnahme kann ein grober Text Phrase für Phrase erscheinen. Er ist flüchtig und wird nie gespeichert; das Transkript bleibt die Wahrheit. Auf dem gemessenen Rechner hinkt er mit den Prozessor-Modellen 5 Sekunden und mehr hinterher und lässt die Anzeige der Aufnahme mit den Grafik-Modellen ruckeln, deshalb ist er aus; für Live-Untertitel das Plugin audio-ui nutzen.
 - **iPhone.** Aufnahme, Import und Wiederherstellung funktionieren; transkribiert wird am Desktop („Transkription läuft am Desktop“).
 
-<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="Das Transkript der Besprechung Weekly sync: eine Zeile je Passage mit Zeit, Person 1 oder Person 2 und Text" width="300">
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/meetings.png" alt="Der Tab Meetings mit drei Besprechungen, neueste zuerst: Weekly sync mit der Stufe Transcribed und den Knöpfen Transcribe again und Read transcript, Design review und ein importierter Planning workshop mit der Stufe Recorded und dem Knopf Transcribe" width="400">
+<img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/transcript.png" alt="Das Transkript der Besprechung Weekly sync: eine Zeile je Passage mit Zeit, Person 1 oder Person 2 und Text" width="500">
 
 ## Voraussetzungen
 
