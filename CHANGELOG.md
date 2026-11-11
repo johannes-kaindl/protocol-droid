@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-11-11
+
 ### Changed
 
 - The size labels of the model rows come from the shared `format-bytes` module (one decimal below 100, for example "1.0 MB"; decimal separator by language).
