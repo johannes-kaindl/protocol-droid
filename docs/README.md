@@ -262,4 +262,4 @@ The button carries the reason as a tooltip, and a line above the list shows it:
 
 ## Getting help
 
-Still stuck? [Open an issue](https://git.jkaindl.de/jkaindl/protocol-droid/issues) with your Obsidian version, the plugin version (Settings → Community plugins) and what you expected to happen.
+Still stuck? [Open an issue](https://github.com/johannes-kaindl/protocol-droid/issues) (or on [Forgejo](https://git.jkaindl.de/jkaindl/protocol-droid/issues)) with your Obsidian version, the plugin version (Settings → Community plugins) and what you expected to happen. The plugin's settings also carry a **Report an issue** button.

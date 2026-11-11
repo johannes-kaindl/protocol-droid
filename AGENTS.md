@@ -58,6 +58,11 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - **Der GUI-Smoke lädt nicht alle Modelle selbst:** er lädt vorab Laufzeit, Sprechertrennung und `asr-base` und holt die Sprachfindung über den Klick der Zeile „Modelle für die Transkription“, damit der Nutzerweg trägt (P6 K1); Ausschnitt 150 s aus K1, kürzere trennen keine zwei Personen (Cockpit-Task).
 - **Vorgaben nach Messung stehen nur für den M5** (`DEFAULT_DIARIZE`, `DEFAULT_ASR_MODEL`, `MAX_STAGE1_MIN`, Live-Modell); der M1 ist offen (`docs/internal/decisions.md`, Cockpit-Task).
 
+## UI-Abweichungen
+
+- **model-bar** — Grund: Das Modell-Dropdown liegt im Einstellungs-Tab (Wahl des Spracherkennungsmodells, `src/obsidian/settings-tab.ts`), nicht in einer Ansicht, die Anfragen an ein LLM schickt; die Kit-Modellzeile (`buildModelBar`) ist der Baustein für Ansichten mit LLM-Anfrage, protocol-droid schickt keine (Spracherkennung läuft lokal im Worker). Gemessen 2026-11-11 als Fehlalarm von `tools/ui_adoption_check.py` (Indikatoren `.models` und `addDropdown` in derselben Datei)
+  — gilt-solange: `src/obsidian/settings-tab.ts` enthaelt-nicht `buildModelBar`
+
 ## Context index
 
 - Vor einer Änderung an Vendoring-Pins oder -Zielen: `../tools/kit-sync/README.md`.

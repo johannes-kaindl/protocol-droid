@@ -27,7 +27,7 @@ describe("ProtocolDroidPlugin", () => {
   beforeEach(() => {
     // Testumgebung ist node: die vier Browser-Globale, die onload anfasst
     vi.stubGlobal("window", { MediaRecorder: class {}, setInterval, clearInterval });
-    vi.stubGlobal("document", { visibilityState: "visible" });
+    vi.stubGlobal("activeDocument", { visibilityState: "visible" });
   });
   afterEach(() => {
     vi.unstubAllGlobals();

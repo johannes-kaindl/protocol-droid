@@ -190,11 +190,11 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.addSettingTab(tab);
     this.unbinders.push(tab.watchModels());
 
-    this.registerDomEvent(document, "visibilitychange", () => {
-      void this.session?.handleVisibility(document.visibilityState === "visible");
+    this.registerDomEvent(activeDocument, "visibilitychange", () => {
+      void this.session?.handleVisibility(activeDocument.visibilityState === "visible");
     });
     // iOS: Rückkehr aus dem Hintergrund meldet nicht immer `visibilitychange`; `pageshow` fängt den Rest (Plan 1b, B2).
-    this.registerDomEvent(window, "pageshow", () => { void this.session?.handleVisibility(document.visibilityState === "visible"); });
+    this.registerDomEvent(window, "pageshow", () => { void this.session?.handleVisibility(activeDocument.visibilityState === "visible"); });
     this.app.workspace.onLayoutReady(() => {
       void this.refreshUnfinished().then((found) => {
         if (found.length > 0) new Notice(t("notice.unfinished"));
