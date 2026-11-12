@@ -1,6 +1,7 @@
 {
   "source": "code-kit",
-  "version": "0.51.0",
-  "sha": "e3085dd",
-  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, diarization.ts, diarization-score.ts, audio-mime.ts, elapsed.ts, speech-regions.ts, error-message.ts, asr-chunks.ts, loopback.ts, format-bytes.ts, recorder.ts, asset-store.ts, cache-download.ts, decode-audio.ts, clipboard.ts, network-guard.ts"
+  "version": "0.64.0",
+  "sha": "0c413c8",
+  "vendored": "pcm.ts, audio-quality.ts, chunk-journal.ts, rel-path.ts, marker-zone.ts, i18n.ts, busy-guard.ts, filename-template.ts, local-stamp.ts, diarization.ts, diarization-score.ts, audio-mime.ts, elapsed.ts, speech-regions.ts, error-message.ts, asr-chunks.ts, loopback.ts, format-bytes.ts, audio-duration.ts, repeat-collapse.ts, recorder.ts, asset-store.ts, cache-download.ts, decode-audio.ts, clipboard.ts, network-guard.ts",
+  "license": "AGPL-3.0-or-later"
 }

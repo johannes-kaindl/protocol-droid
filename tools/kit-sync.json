@@ -4,7 +4,7 @@
       "ref": "0.75.0"
     },
     "code-kit": {
-      "ref": "0.51.0"
+      "ref": "0.64.0"
     }
   },
   "targets": [
@@ -30,7 +30,9 @@
         "error-message",
         "asr-chunks",
         "loopback",
-        "format-bytes"
+        "format-bytes",
+        "audio-duration",
+        "repeat-collapse"
       ]
     },
     {

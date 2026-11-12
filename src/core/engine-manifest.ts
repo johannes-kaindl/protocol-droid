@@ -15,7 +15,14 @@ export const ENGINE_CACHE_NAME = "protocol-droid-engines";
 /** Vorgabe der Sprechertrennung nach der Messung (Plan 2, Aufgabe 4; Bericht im Cockpit-Log, Urteil in docs/internal/decisions.md).
  *  Schnellste Konfiguration, die auf dem M5 alle Auslöser erfüllt (Quote ≥ 0,85, K5 ≤ 60 min, K6 ohne Absturz): Schritt 2,5 s,
  *  Embeddings auf webgpu. VORLÄUFIG: der M1 ist nicht gemessen; Messung und Bestätigung stehen als offene Task im Cockpit. */
-export const DEFAULT_DIARIZE: DiarizeOptions = { stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING };
+/** Unter `SHORT_CLUSTER_BELOW` Einbettungen (rund 9 Minuten) gilt `SHORT_MIN_CLUSTER_SIZE` statt der 12 aus `PYANNOTE_31_CLUSTERING`: mit 12 verliert eine Aufnahme von 60 s ihre zweite Person (Messreihe 2026-11-12, `docs/internal/decisions.md`). */
+export const SHORT_CLUSTER_BELOW = 300;
+export const SHORT_MIN_CLUSTER_SIZE = 6;
+export const DEFAULT_DIARIZE: DiarizeOptions = {
+  stepSec: 2.5,
+  embeddingDevice: "webgpu",
+  clustering: { ...PYANNOTE_31_CLUSTERING, shortBelow: SHORT_CLUSTER_BELOW, shortMinClusterSize: SHORT_MIN_CLUSTER_SIZE },
+};
 
 /** Ein Spracherkennungsmodell, wie es die Oberfläche und der Stufe-1-Lauf kennen. `dtype` je ONNX-Teil bestimmt, welche Datei transformers.js lädt
  *  (`q8` → `_quantized`, `q4`, `q4f16`, `fp32` → ohne Suffix) und muss zu den Dateien der Menge in `scripts/build-assets.mjs` passen. */

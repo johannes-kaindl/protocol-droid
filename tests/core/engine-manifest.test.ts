@@ -77,7 +77,8 @@ describe("engine-manifest", () => {
   });
 
   it("DEFAULT_DIARIZE ist die gemessene Vorgabe: Schritt 2,5 s, Embeddings auf webgpu, pyannote-Clustering", () => {
-    expect(DEFAULT_DIARIZE).toEqual({ stepSec: 2.5, embeddingDevice: "webgpu", clustering: PYANNOTE_31_CLUSTERING });
+    expect(DEFAULT_DIARIZE).toEqual({ stepSec: 2.5, embeddingDevice: "webgpu", clustering: { ...PYANNOTE_31_CLUSTERING, shortBelow: 300, shortMinClusterSize: 6 } });
+    expect(DEFAULT_DIARIZE.clustering.minClusterSize).toBe(12); // lange Aufnahmen (K5/K6) sind mit 12 gemessen
   });
 
   it("die Vorgabe-Modelle gehören zu ihrem Gerät: webgpu mit large-v3-turbo, sonst wasm mit base", () => {

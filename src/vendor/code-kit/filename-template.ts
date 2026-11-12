@@ -1,4 +1,4 @@
-// vendored from code-kit@0.51.0, src/ts/pure/filename-template.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.64.0, src/ts/pure/filename-template.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konfigurierbares Dateinamen-Schema: `{platzhalter}` auflösen, das Ergebnis auf
  *  dateisystem- und Obsidian-sichere Zeichen bringen, und über eine Fallback-Kette
  *  absichern, dass kein leerer Dateiname entsteht. Obsidian-frei (PROF-OBS-03/04) und
@@ -75,8 +75,16 @@
  *  `[]` Wikilink). Byte-identisch aus allen drei Quellfassungen — siehe ⚠️ im Modulkopf. */
 const INVALID = /[\\/:*?"<>|#^[\]]/g;
 
-/** Steuerzeichen U+0000–U+001F und U+007F: nie Teil eines Dateinamens, in jeder `onInvalid`-Stellung entfernt. */
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+/** Steuerzeichen U+0000–U+001F und U+007F: nie Teil eines Dateinamens, in jeder `onInvalid`-Stellung entfernt.
+ *  Bewusst kein Regex-Literal: `no-control-regex` (Kernregel in js.configs.recommended und im obsidianmd-Preset) lehnt Steuerzeichen im Muster ab, und jeder Konsument, der dieses Modul vendort, lintet es mit. */
+function stripControl(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c > 0x1f && c !== 0x7f) out += ch;
+  }
+  return out;
+}
 
 /** Tab, Zeilenumbruch, Seitenvorschub und Wagenrücklauf trennen Wörter: sie werden zu einem Leerzeichen (danach zieht der Leerraum zusammen), nicht gelöscht. */
 const WHITESPACE_CONTROL = /[\t\n\v\f\r]/g;
@@ -138,9 +146,7 @@ export function sanitizeFilename(
   opts: Pick<FilenameOptions, "onInvalid"> = {},
 ): string {
   const mode = opts.onInvalid;
-  return (s || "")
-    .replace(WHITESPACE_CONTROL, " ")
-    .replace(CONTROL, "")
+  return stripControl((s || "").replace(WHITESPACE_CONTROL, " "))
     .replace(INVALID, mode === "strip" ? "" : mode === "space" ? " " : "_")
     .replace(/\s+/g, " ")
     .trim();

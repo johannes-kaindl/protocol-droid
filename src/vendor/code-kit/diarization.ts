@@ -1,4 +1,4 @@
-// vendored from code-kit@0.51.0, src/ts/pure/diarization.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.64.0, src/ts/pure/diarization.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by its first consumer protocol-droid (Plan 2: speaker diarization in the renderer).
 // The pure parts of a pyannote-3.1-style pipeline: windowing, powerset decoding of the segmentation model, the choice of
 // speech ranges to embed, agglomerative clustering with centroid linkage, reconstruction of speaker turns from overlapping
@@ -114,6 +114,11 @@ export interface ClusterOptions {
   /** Upper bound of embeddings that enter the agglomeration (evenly subsampled); the rest is assigned to the nearest
    *  centroid afterwards. Default 3000 (a 3000² float32 distance matrix is 36 MB). */
   maxEmbeddings?: number;
+  /** With fewer embeddings than this, `shortMinClusterSize` replaces `minClusterSize` (never raises it). Both must be set. Short recordings have few
+   *  embeddings per person: protocol-droid measured (2026-11-12, K1 to K3, step 2.5 s, 58 excerpts of 60 to 900 s) that 12 loses the second person
+   *  in 60 s excerpts (4 of 4) and one of three or four speakers up to 300 s, while 6 was never worse than 12 and 4 split a speaker over 900 s. */
+  shortBelow?: number;
+  shortMinClusterSize?: number;
 }
 
 export const PYANNOTE_31_CLUSTERING: ClusterOptions = { threshold: 0.7045654963945799, minClusterSize: 12 };
@@ -151,7 +156,8 @@ export function clusterEmbeddings(embeddings: readonly Float32Array[], o: Cluste
 
   // --- agglomeration over the sample (centroid linkage, squared Euclidean distances) ---
   const forced = o.numSpeakers !== undefined ? Math.max(1, Math.floor(o.numSpeakers)) : undefined;
-  const minSize = Math.max(1, o.minClusterSize);
+  const short = o.shortBelow !== undefined && o.shortMinClusterSize !== undefined && n < o.shortBelow;
+  const minSize = Math.max(1, short ? Math.min(o.minClusterSize, o.shortMinClusterSize ?? o.minClusterSize) : o.minClusterSize);
   const agglomerate = (thr2: number): { lab: Int32Array; size: Int32Array; active: Uint8Array } => {
     const cent: Float32Array[] = sample.map((i) => Float32Array.from(X[i] ?? new Float32Array(dim)));
     const size = new Int32Array(m).fill(1);

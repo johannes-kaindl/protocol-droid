@@ -27,6 +27,24 @@ const sleepTick = async (): Promise<void> => { for (let i = 0; i < 6; i++) await
 /** Sprache in den Schritten 10..39 (960 ms), sonst Stille. */
 const oneBurst = (f: number): number => (f >= 10 && f < 40 ? 0.95 : 0);
 
+describe("LiveStream: Whisper-Schleife", () => {
+  const run = async (text: string): Promise<string> => {
+    const out: WorkerResponse[] = [];
+    const s = new LiveStream(fakeVad(oneBurst), { run: async () => text }, (m) => out.push(m), { cutter: { padFrames: 0, minSpeechFrames: 1 } });
+    for (let i = 0; i < 80; i++) { await s.feed(block(1)); await sleepTick(); }
+    const t = out.find((m): m is Extract<WorkerResponse, { type: "live-text" }> => m.type === "live-text");
+    return t?.text ?? "";
+  };
+  it("faltet eine Satzschleife (der Befund aus L1: zwanzigmal derselbe Satz) auf ein Vorkommen", async () => {
+    const loop = Array.from({ length: 20 }, () => "Die Welt ist nicht so kreativ.").join(" ");
+    expect(await run(`Vorher. ${loop}`)).toBe("Vorher. Die Welt ist nicht so kreativ.");
+  });
+  it("Gegenprobe: ein zweimal gesagter Satz und gewöhnlicher Text bleiben, wie sie sind", async () => {
+    expect(await run("Das ist wichtig. Das ist wichtig.")).toBe("Das ist wichtig. Das ist wichtig.");
+    expect(await run("ja ja ja")).toBe("ja ja ja");
+  });
+});
+
 describe("LiveStream", () => {
   it("meldet pro Phrase Text, Phrasenzeiten und Fertigzeit aus der Audio-Uhr, nicht aus der Wanduhr", async () => {
     const out: WorkerResponse[] = [];

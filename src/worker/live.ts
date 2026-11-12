@@ -5,6 +5,7 @@
 import { DEFAULT_CUTTER, LIVE_SAMPLE_RATE, LIVE_STEP, LIVE_FRAME_SEC, PhraseCutter, SampleBuffer, type Phrase, type PhraseCutterOptions } from "../core/live-phrases";
 import type { WorkerResponse } from "../core/worker-protocol";
 import { errorMessage } from "../vendor/code-kit/error-message";
+import { collapseRepeatedRuns } from "../vendor/code-kit/repeat-collapse";
 
 export interface VadLike {
   push(pcm: Float32Array): Promise<number[]>;
@@ -107,7 +108,8 @@ export class LiveStream {
         this.running = true;
         let text = "";
         try {
-          text = (await asr.run(job.pcm)).trim();
+          // Whisper fällt bei einer Phrase gelegentlich in eine Schleife (L1: ein Satz zwanzigmal, 218 Wörter): auf ein Vorkommen falten.
+          text = collapseRepeatedRuns((await asr.run(job.pcm)).trim()).text;
         } catch (e) {
           this.running = false;
           this.fail(e);

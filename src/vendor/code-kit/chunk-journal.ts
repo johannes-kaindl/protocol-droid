@@ -1,4 +1,4 @@
-// vendored from code-kit@0.51.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.64.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
@@ -12,7 +12,7 @@
 // A segment is one continuous encoder run (a pause that stops the encoder starts a new one, maybe with another mime type).
 
 import { sniffMime } from "./audio-mime";
-import { isPathSegment } from "./rel-path";
+import { baseName, isPathSegment } from "./rel-path";
 
 /** The storage the journal needs; the shape of Obsidian's `DataAdapter`. `list` returns FULL store paths (not bare names). `""` is the store root. */
 export interface BinaryStore {
@@ -73,7 +73,6 @@ function join(dir: string, name: string): string {
   const base = dir.replace(/\/+$/, "");
   return base === "" ? name : `${base}/${name}`;
 }
-const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const journalPath = (dir: string): string => join(dir, JOURNAL_DIR);
 const partFile = (segment: number, seq: number): string => `${segment}-${seq}.part`;
 

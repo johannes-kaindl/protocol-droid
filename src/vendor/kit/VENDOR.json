@@ -2,5 +2,6 @@
   "source": "obsidian-kit",
   "version": "0.75.0",
   "sha": "db768c9",
-  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts (obsidian-kit@0.78.0, c5961de)"
+  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts (obsidian-kit@0.78.0, c5961de)",
+  "license": "AGPL-3.0-or-later"
 }
