@@ -124,9 +124,10 @@ const dateien = (cdp: Cdp, dir: string): Promise<{ files: string[]; folders: str
 /* ── Plan 2: Import, Stufe 1, Hub-Tab „Besprechungen“, Modellzeilen, Live-Text, Worker ohne Netz ─────────────────────────────── */
 
 const CORPUS = process.env.PD_CORPUS_DIR ?? join(homedir(), ".cache/protocol-droid-corpus/v1");
-/** Ausschnitt aus K1: 150 s ab Sekunde 130, beide Personen je rund 71 s (aus der Wahrheitsdatei). 60 s mit je rund 29 s ergaben in zwei Läufen nur einen Sprecher: die Gruppierung verlangt mindestens 12 Einbettungen je Person (`minClusterSize`, bei Schritt 2,5 s rund 30 s zusammenhängend), siehe Cockpit-Task zu kurzen Aufnahmen. */
-const K1_AB = 130;
-const K1_LAENGE = 150;
+/** Ausschnitt aus K1: 60 s ab Sekunde 315, beide Personen je rund 29 s (aus der Wahrheitsdatei). Das ist der Fall der kurzen Aufnahme: mit `minClusterSize` 12 fand die Sprechertrennung
+ *  hier nur einen Sprecher (Smoke 2026-11-03 und Messreihe 2026-11-12, 4 von 4 Ausschnitten); seit `clusteringFor` (6 unter 300 Einbettungen) trennt sie zwei (Punkt `transkript-hat-zwei-sprecher`). */
+const K1_AB = 315;
+const K1_LAENGE = 60;
 /** Vorab geladen wird bewusst OHNE `vad`: die Sprachfindung kommt über den Nutzerweg („Fehlendes laden“ in den Einstellungen), Review P6 K1. */
 const SMOKE_MODELLE = ["runtime", "diarization", "asr-base"] as const;
 
@@ -273,7 +274,7 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
       if (link) json = JSON.parse(await cdp.evaluate<string>(`return await app.vault.adapter.read(${q(link)});`)) as TranskriptJson;
       const text = (json?.segments ?? []).map((x) => x.text).join(" ").toLowerCase();
       const truth = JSON.parse(readFileSync(join(CORPUS, "K1.truth.json"), "utf8")) as { segments: { start: number; text: string }[] };
-      const woerter = truth.segments.filter((x) => x.start >= K1_AB && x.start < K1_AB + 100).flatMap((x) => x.text.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/)).filter((w) => w.length > 4);
+      const woerter = truth.segments.filter((x) => x.start >= K1_AB && x.start < K1_AB + K1_LAENGE).flatMap((x) => x.text.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/)).filter((w) => w.length > 4);
       const treffer = woerter.filter((w) => text.includes(w)).length;
       const anteil = woerter.length > 0 ? treffer / woerter.length : 0;
       const notices = await cdp.evaluate<string[]>(`return Array.from(document.querySelectorAll(".notice")).map((e) => e.textContent ?? "");`);

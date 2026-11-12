@@ -66,7 +66,7 @@ The defaults were chosen by measurement, not by taste: speaker separation at a s
 
 Three caveats are why the plugin says "provisional". Only one machine was measured; the M1 Mac is still to do, and a recording of 90 minutes is the longest length that ran without a crash, which is why longer ones are refused. The test corpus is synthetic, assembled from single utterances (VoxPopuli, CC0) with little overlap between speakers and steady noise, so real meetings, with people talking over each other, will score worse. And each number is a single run, without spread for the time. Raising the 90-minute limit needs a run of 120 minutes on both machines first.
 
-One more measured limit: the speaker separation needs a stretch of about 30 seconds of one voice before it counts a second person, so very short test recordings show one speaker.
+One more measured limit: the speaker separation needs about 15 seconds of one voice in recordings up to roughly nine minutes (about 30 seconds in longer ones) before it counts another person, so a person who says only a few sentences is not separated.
 
 ## Licences
 

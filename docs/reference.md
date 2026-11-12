@@ -162,7 +162,7 @@ Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `dat
 | Longest transcribed recording | 90 minutes (the longest measured); a note with `duration_min` above 180 is refused before the audio is read |
 | Audio for transcription | decoded to mono, 16 kHz |
 | Import formats | `m4a`, `mp3`, `wav`, `webm`, `ogg`; no length limit at import (the transcription limit applies later) |
-| Speaker separation | step 2.5 s, embeddings on the graphics card; about 30 seconds of one voice at a stretch are needed to count as a speaker |
+| Speaker separation | step 2.5 s, embeddings on the graphics card; about 15 seconds of one voice (recordings up to roughly nine minutes) or 30 seconds (longer ones) are needed to count as a speaker |
 | Download timeout | 15 minutes per file |
 | Live text shown | the last 1200 characters |
 | Minimum Obsidian | 1.11.4 |

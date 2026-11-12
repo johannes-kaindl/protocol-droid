@@ -220,9 +220,9 @@ The button carries the reason as a tooltip, and a line above the list shows it:
 
 ### The transcript shows only one person
 
-**Cause:** in short recordings the speaker separation needs about 30 seconds of one voice at a stretch. In measurements with synthetic recordings of 60 seconds it found one speaker, at 150 seconds two.
+**Cause:** the speaker separation only counts a person who speaks long enough: about 15 seconds in total in recordings up to roughly nine minutes, about 30 seconds in longer ones. In measurements with synthetic recordings (two people, 27 to 29 seconds each) it found both people in 60-second excerpts; a person who says only a few sentences stays unseparated.
 
-**Fix:** none needed for normal meetings; for a very short test, record longer.
+**Fix:** none needed for normal meetings; for a very short test, let each person speak for at least 20 seconds. If you know the number of speakers, set `speaker_count` in the note's front matter.
 
 ### "No speech was recognised in this recording." or "The transcript could not be read."
 
