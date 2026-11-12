@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Platform, makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { Notice, Platform, makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { t } from "../src/i18n/strings";
 import { RecordingSession } from "../src/obsidian/recording-session";
 import { getLang, setLang } from "../src/vendor/code-kit/i18n";
 import ProtocolDroidPlugin from "../src/main";
@@ -48,6 +49,28 @@ describe("ProtocolDroidPlugin", () => {
     const plugin = await loaded();
     const deps = (plugin.session as unknown as { deps: { recorderDeps: { createWorkletModuleUrl?: unknown } } }).deps.recorderDeps;
     expect(typeof deps.createWorkletModuleUrl).toBe("function");
+  });
+
+  it("der 16-kHz-Kontext der Modell-VAD fällt auf den Standardkontext zurück, statt die Aufnahme scheitern zu lassen (P6 k3)", async () => {
+    const plugin = await loaded();
+    const live = (plugin.session as unknown as { deps: { liveVad: { createAudioContext(): unknown } } }).deps.liveVad;
+    const seen: unknown[] = [];
+    class Ctx { constructor(opts?: { sampleRate: number }) { seen.push(opts); } }
+    class PickyCtx { constructor(opts?: { sampleRate: number }) { seen.push(opts); if (opts !== undefined) throw new Error("NotSupportedError"); } }
+    const g = globalThis as unknown as { AudioContext?: unknown };
+    const old = g.AudioContext;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      g.AudioContext = Ctx;
+      expect(live.createAudioContext()).toBeInstanceOf(Ctx);
+      expect(seen).toEqual([{ sampleRate: 16000 }]);
+      seen.length = 0;
+      g.AudioContext = PickyCtx;
+      expect(live.createAudioContext()).toBeInstanceOf(PickyCtx);
+      expect(seen).toEqual([{ sampleRate: 16000 }, undefined]);
+    } finally {
+      g.AudioContext = old;
+    }
   });
 
   it("onunload wirft nicht", async () => {
@@ -190,6 +213,23 @@ describe("ProtocolDroidPlugin", () => {
       (Platform as { isMobile: boolean }).isMobile = true;
       try { phone.auto.maybeAutoTranscribe("x.md"); } finally { (Platform as { isMobile: boolean }).isMobile = false; }
       expect(phone.start).not.toHaveBeenCalled();
+    });
+
+    it("startet die Automatik wegen Aufnahme oder anderem Lauf nicht, sagt sie es (kein stilles Verwerfen)", async () => {
+      const rec = await ready();
+      vi.spyOn(rec.plugin.session!, "state").mockReturnValue("recording");
+      const before = Notice.instances.length;
+      rec.auto.maybeAutoTranscribe("x.md");
+      const shown = Notice.instances.slice(before).map((n) => String(n.message));
+      expect(rec.start).not.toHaveBeenCalled();
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toContain(t("meetings.blocked.recording"));
+      // Gegenprobe: mit freier Bahn startet sie und zeigt nichts
+      const free = await ready();
+      const n0 = Notice.instances.length;
+      free.auto.maybeAutoTranscribe("x.md");
+      expect(free.start).toHaveBeenCalledOnce();
+      expect(Notice.instances.length).toBe(n0);
     });
 
     it("nach dem Speichern einer Aufnahme (Zustand done) startet die Automatik, nicht bei anderen Zustandswechseln", async () => {

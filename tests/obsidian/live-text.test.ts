@@ -87,6 +87,19 @@ describe("live-text", () => {
     expect(text.state()).toMatchObject({ text: "Eins.", pending: false });
   });
 
+  it("Fortsetzen derselben Aufnahme (resume) behält den Text, eine neue Aufnahme nicht (P6 k2)", async () => {
+    const e = streamSetup();
+    e.vad.start();
+    await flush();
+    e.phrase(phrase("Vor der Unterbrechung.", 0, 1, 2));
+    e.vad.stop();
+    e.vad.start({ resume: true });
+    expect(e.text.state().text).toBe("Vor der Unterbrechung.");
+    e.vad.stop();
+    e.vad.start({ resume: false });
+    expect(e.text.state().text).toBe("");
+  });
+
   it("jede Aufnahme beginnt leer; der Text bleibt nach dem Ende bis zur nächsten stehen", async () => {
     const e = streamSetup();
     e.vad.start();

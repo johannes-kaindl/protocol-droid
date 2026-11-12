@@ -25,6 +25,7 @@ import { ModelsController } from "./obsidian/models-controller";
 import { TranscribeJobs } from "./obsidian/transcribe-jobs";
 import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host";
 import { transcribeBlock } from "./core/meetings-list";
+import { blockText } from "./obsidian/meetings-panel";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
@@ -145,7 +146,16 @@ export default class ProtocolDroidPlugin extends Plugin {
         text: this.liveText,
         engine: () => this.engine,
         now: () => Date.now(),
-        createContext: () => new AudioContext({ sampleRate: 16000 }),
+        // 16 kHz für den PCM-Abgriff; lehnt der Browser die Rate ab (P6 k3), gibt es den Standardkontext: die Aufnahme läuft weiter, der Abgriff meldet seine echte Rate,
+        // `recording-session` füttert die VAD nur mit 16 kHz, also bleibt das Energie-Gate zuständig.
+        createContext: () => {
+          try {
+            return new AudioContext({ sampleRate: 16000 });
+          } catch (e) {
+            console.warn("protocol-droid: a 16 kHz audio context could not be created, using the default rate (the energy gate stays in charge)", e);
+            return new AudioContext();
+          }
+        },
       }),
       updateFrontmatter: (path, patch) => notes.updateFrontmatter(path, patch),
       wakeLock: async () => {
@@ -272,7 +282,12 @@ export default class ProtocolDroidPlugin extends Plugin {
   /** „Automatisch transkribieren“: nur am Desktop, nur mit Einstellung, nur wenn nichts im Weg steht (Modelle geladen, keine Aufnahme, kein anderer Lauf). Still, sonst. */
   private maybeAutoTranscribe(notePath: string): void {
     if (Platform.isMobile || !this.settings.autoTranscribe || this.engine === null) return;
-    if (transcribeBlock(transcribeContext({ settings: () => this.settings, models: this.models, jobs: this.jobs, sessionState: () => this.session?.state() ?? "idle" })) !== null) return;
+    const block = transcribeBlock(transcribeContext({ settings: () => this.settings, models: this.models, jobs: this.jobs, sessionState: () => this.session?.state() ?? "idle" }));
+    if (block !== null) {
+      // Nicht still verwerfen (P6 k1): sagen, warum die Automatik nicht startet; „Transkribieren“ in der Liste bleibt möglich.
+      new Notice(t("notice.autoNotStarted", blockText(block)), 10000);
+      return;
+    }
     this.jobs.start(notePath);
   }
 

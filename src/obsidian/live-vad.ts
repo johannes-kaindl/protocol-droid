@@ -27,13 +27,13 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
   return {
     enabled: () => env.enabled(),
     createAudioContext: () => env.createContext(),
-    start() {
+    start(opts) {
       const mine = ++generation;
       verdict = null;
       sentSamples = 0;
       const engine = env.engine();
       const text = env.text !== undefined && env.text.enabled() ? env.text : null;
-      text?.begin();
+      text?.begin({ keep: opts?.resume === true });
       if (engine === null) return;
       const onSpeech = (m: Extract<WorkerResponse, { type: "live-speech" }>): void => {
         verdict = { speech: m.speech, at: env.now() };

@@ -37,8 +37,8 @@ export interface LiveText {
   enabled(): boolean;
   /** Menge, die vor dem Start geladen sein muss, und die Optionen für `live-start`; `null`, wenn das Modell unbekannt ist. */
   asr(): { set: AssetSetId; options: LiveOptions } | null;
-  /** Neue Aufnahme: der Text beginnt leer. */
-  begin(): void;
+  /** Neue Aufnahme: der Text beginnt leer. Mit `keep` (Fortsetzen derselben Aufnahme nach einer Unterbrechung) bleiben die fertigen Phrasen stehen, Pause und Fehler werden zurückgesetzt. */
+  begin(opts?: { keep: boolean }): void;
   /** Ende der Aufnahme: nichts läuft mehr, der Text bleibt bis zur nächsten stehen. */
   end(): void;
   handleSpeech(m: Extract<WorkerResponse, { type: "live-speech" }>): void;
@@ -78,9 +78,11 @@ export function createLiveText(env: LiveTextEnv): LiveText {
       if (m === undefined || device === undefined) return null;
       return { set: m.id, options: { vad: true, model: m.id, device, language: env.language(), modelId: m.modelId, dtype: m.dtype } };
     },
-    begin() {
-      phrases.length = 0;
-      text = "";
+    begin(opts) {
+      if (opts?.keep !== true) {
+        phrases.length = 0;
+        text = "";
+      }
       pending = false;
       paused = false;
       reason = null;

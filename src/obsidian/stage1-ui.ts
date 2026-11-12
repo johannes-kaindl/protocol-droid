@@ -6,6 +6,7 @@ import type { JobState } from "./transcribe-jobs";
 import type { ProtocolDroidSettings } from "../main";
 import type { SessionModel } from "../core/session-machine";
 import type { vaultNotes } from "./vault-notes";
+import { writeNewFile } from "./write-new-file";
 
 /** Alles, was der Befehl „Besprechung transkribieren“ vom Plugin braucht. */
 export interface Stage1Env {
@@ -32,7 +33,7 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
     readText: async (p) => ((await adapter.exists(p)) ? adapter.read(p) : null),
     readBinary: (p) => adapter.readBinary(p),
     list: async (folder) => (await adapter.list(folder)).files.map((f) => f.slice(f.lastIndexOf("/") + 1)),
-    writeText: (p, text) => adapter.write(p, text),
+    writeText: (p, text) => writeNewFile(adapter, p, text),
     frontmatter: (n) => ({ ...(app.metadataCache.getCache(n.path)?.frontmatter ?? {}) }),
     patchFrontmatter: (n, patch) => env.notes.updateFrontmatter(n.path, patch),
     resolveLink: (link, from) => app.metadataCache.getFirstLinkpathDest(link, from.path)?.path ?? null,
@@ -44,7 +45,7 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
   };
 }
 
-/** Fortschrittstext der Stufe. Die Stufe `asr` zählt Fenster von 30 s (`window-progress.ts`); vor der ersten Meldung (`total` 0) steht nur das Wort der Stufe. */
+/** Fortschrittstext der Stufe. Die Stufe `asr` zählt Fenster von 30 s (code-kit `trackGenerateWindows`); vor der ersten Meldung (`total` 0) steht nur das Wort der Stufe. */
 export function stage1ProgressText(p: Stage1Progress | null): string {
   if (p === null) return t("stage1.working.decode");
   if (p.stage === "asr" && p.total === 0) return t("stage1.working.asrOpen");

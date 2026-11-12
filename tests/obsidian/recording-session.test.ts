@@ -597,6 +597,37 @@ describe("RecordingSession", () => {
     expect(e.last().model.state).toBe("interrupted");
   });
 
+  it("Stopp beim Fortsetzen hängt nicht hinter der offenen Berechtigungsabfrage (Segment ≥ 1)", async () => {
+    let calls = 0;
+    const first = new FakeStream();
+    let answerSecond!: (s: FakeStream) => void;
+    const e = setup({
+      getUserMedia: () => {
+        calls++;
+        return calls === 1 ? Promise.resolve(first) : new Promise((res) => { answerSecond = (s) => res(s); });
+      },
+    });
+    await START(e);
+    (e.recorders[0] as FakeRecorder).emit(1, 2);
+    await settle();
+    first.track.end(); // Mikrofon weg: Unterbrechung
+    await settle();
+    expect(e.last().model.state).toBe("interrupted");
+    void e.session.resume(); // Abfrage 2 bleibt offen
+    await settle();
+    expect(e.last().model.state).toBe("starting");
+    await e.session.stop(); // darf nicht auf die Antwort warten
+    await settle();
+    expect(e.last().model.state).toBe("done");
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+    const late = new FakeStream();
+    answerSecond(late); // die späte Antwort öffnet nichts mehr
+    await settle();
+    expect(e.last().model.state).not.toBe("recording");
+    expect(late.track.readyState).toBe("ended"); // das spät geöffnete Mikrofon ist wieder zu
+    expect(arr(e.store.files.get(`${e.folder}/aufnahme.webm`))).toEqual([1, 2]);
+  });
+
   it("ein Schreibfehler im Nachlauf des Stopps wird nicht als „gespeichert“ gemeldet (I2)", async () => {
     const e = setup();
     await START(e);
@@ -829,6 +860,27 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
   });
 
   describe("Reste aus Plan 1", () => {
+    it("activeFolder gilt schon, während Ordner und Notiz angelegt werden (vor dem Journal)", async () => {
+      const e = setup();
+      let release!: () => void;
+      e.createGate.wait = new Promise<void>((r) => { release = r; });
+      const started = START(e);
+      await settle(); // die Notiz wird gerade angelegt, das Journal gibt es noch nicht
+      expect(e.session.activeFolder()).toBe(e.folder);
+      expect(e.session.isActive(e.folder)).toBe(true);
+      release();
+      await started;
+      await settle();
+      expect(e.session.activeFolder()).toBe(e.folder);
+    });
+
+    it("Gegenprobe: scheitert das Anlegen, ist activeFolder danach wieder frei", async () => {
+      const e = setup();
+      e.deps.createNote = async () => { throw new Error("vault closed"); };
+      await START(e);
+      expect(e.session.activeFolder()).toBeNull();
+    });
+
     it("entladen während createMeeting räumt leeres journal und leere notiz auf", async () => {
       const e = setup();
       let release!: () => void;
@@ -1044,18 +1096,19 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
   describe("Modell-VAD in der Aufnahme (Aufgabe 10)", () => {
     function fakeVad(enabled: boolean, verdict: { speech: boolean; ageMs: number } | null, now: () => number) {
       const calls = { start: 0, stop: 0, contexts: 0 };
+      const starts: (boolean | undefined)[] = [];
       const unavailable: string[] = [];
       const ctx = new FakeCtx();
       const vad = {
         unavailable: (reason: string) => { unavailable.push(reason); },
         enabled: () => enabled,
         createAudioContext: () => { calls.contexts++; return ctx as unknown as AudioContext; },
-        start: () => { calls.start++; },
+        start: (opts?: { resume: boolean }) => { calls.start++; starts.push(opts?.resume); },
         feed: () => undefined,
         stop: () => { calls.stop++; },
         verdict: () => (verdict === null ? null : { speech: verdict.speech, at: now() - verdict.ageMs }),
       };
-      return { vad, calls, ctx, unavailable };
+      return { vad, calls, ctx, unavailable, starts };
     }
     const speakingAfterFrames = async (e: ReturnType<typeof setup>): Promise<boolean | undefined> => {
       await START(e);
@@ -1074,6 +1127,22 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       expect(f.calls.start).toBe(1);
       expect(f.calls.contexts).toBe(1); // der 16-kHz-Kontext kommt vom Baustein der VAD
       expect(e.audioContexts.n).toBe(0);
+    });
+
+    it("der erste Start ist keine Fortsetzung, das Öffnen nach einer Unterbrechung schon (Live-Text bleibt stehen, P6 k2)", async () => {
+      const h: { e: ReturnType<typeof setup> | null } = { e: null };
+      const now = (): number => h.e?.deps.now().getTime() ?? 0;
+      const f = fakeVad(true, { speech: true, ageMs: 50 }, now);
+      const e = setup({ vad: f.vad });
+      h.e = e;
+      await START(e);
+      (e.recorders[0] as FakeRecorder).emit(1);
+      await settle();
+      (e.streams[0] as FakeStream).track.end(); // Unterbrechung
+      await settle();
+      await e.session.resume();
+      await settle();
+      expect(f.starts).toEqual([false, true]);
     });
 
     it("veraltete vad-entscheidung fällt auf das energie-gate zurück", async () => {

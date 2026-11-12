@@ -100,7 +100,8 @@ export interface SessionSettings {
 export interface LiveVad {
   enabled(): boolean;
   createAudioContext(): AudioContext;
-  start(): void;
+  /** `resume`: Fortsetzen nach einer Unterbrechung (Segment ≥ 1), der Live-Text derselben Aufnahme bleibt stehen (P6 k2). */
+  start(opts?: { resume: boolean }): void;
   feed(block: Float32Array): void;
   /** Der PCM-Abgriff kam nicht zustande (kein AudioWorklet, Frist, Ablehnung): die Aufnahme läuft ohne Modell-Urteil weiter, der Live-Text meldet die Pause. */
   unavailable?(reason: string): void;
@@ -140,6 +141,8 @@ export class RecordingSession {
   private journal: Journal | null = null;
   private cycle: Cycle | null = null;
   private folder: string | null = null;
+  /** `true`, solange `createMeeting` läuft: Ordner und Notiz existieren schon, das Journal noch nicht. */
+  private creating = false;
   private note: NoteRef | null = null;
   private warning: string | null = null;
   private title = "";
@@ -218,7 +221,8 @@ export class RecordingSession {
 
   /** Ordner der Aufnahme, deren Journal diese Sitzung gerade hält (sonst `null`): `recoverAll` darf ihn nicht anfassen. */
   activeFolder(): string | null {
-    return this.journal !== null ? this.folder : null;
+    // Auch während des Anlegens: der Ordner steht dann schon im Vault, das Journal noch nicht, und `recover` darf ihn nicht für eine unfertige Aufnahme halten.
+    return this.journal !== null || this.creating ? this.folder : null;
   }
 
   /** Gehört `folder` (wie ihn `findUnfinished` meldet) zur laufenden Aufnahme? Vergleicht normalisiert: Wurzel „/“, doppelte Schrägstriche und NFC/NFD machen aus demselben Ordner sonst zwei Namen. */
@@ -324,11 +328,14 @@ export class RecordingSession {
   }
 
   private dispatch(input: SessionInput): Promise<void> {
+    // Stopp, während das Mikrofon beim Fortsetzen (Segment ≥ 1) noch auf die Berechtigung wartet: die Teile der früheren Segmente sind sicher, Abschließen und Zusammensetzen
+    // dürfen nicht hinter dem offenen `getUserMedia` in der Warteschlange stehen. Die späte Antwort wird als verirrter Rekorder verworfen (`current()` in `openRecorder`).
+    const overtakes = input.type === "stop" && this.model.state === "starting" && this.model.segment >= 1;
     const step = reduceSession(this.model, input);
     if (step.model === this.model && step.effects.length === 0) return Promise.resolve();
     this.model = step.model;
     this.publish();
-    return this.enqueue(step.effects);
+    return overtakes ? this.runEffects(step.effects) : this.enqueue(step.effects);
   }
 
   /** Aus einem Effekt heraus: reduzieren und die Folgeeffekte gleich ausführen (über die Warteschlange liefe es in eine Selbstsperre). */
@@ -398,7 +405,7 @@ export class RecordingSession {
       getUserMedia: async (c) => { const st = await base.getUserMedia(c); opened.stream = st; return st; },
       ...(vad !== null ? { createAudioContext: () => vad.createAudioContext() } : {}),
     };
-    if (vad !== null) { vad.start(); this.activeVad = vad; }
+    if (vad !== null) { vad.start({ resume: !first }); this.activeVad = vad; }
     const r = await startRecorder(
       {
         deviceId: s.deviceId,
@@ -468,6 +475,15 @@ export class RecordingSession {
   /** Ordner, Notiz und Journal erst anlegen, wenn das Mikrofon wirklich läuft (Review Focus 1). Nie in einen bestehenden Ordner schreiben.
    *  Jeder Schritt trägt sein Ergebnis sofort ein, damit `abandonMeeting` auch einen halb fertigen Anfang aufräumt. */
   private async createMeeting(): Promise<void> {
+    this.creating = true;
+    try {
+      await this.createMeetingFolderAndJournal();
+    } finally {
+      this.creating = false;
+    }
+  }
+
+  private async createMeetingFolderAndJournal(): Promise<void> {
     const { store } = this.deps;
     const made = await createMeetingFolder(
       this.deps,

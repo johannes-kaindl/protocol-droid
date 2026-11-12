@@ -199,9 +199,10 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Status-Indikator der Zeile: Klasse, Icon UND Wort (nie nur Farbe). */
+  /** Status-Indikator der Zeile: Klasse, Icon UND Wort (nie nur Farbe). Ohne `role="status"`: die Zeilen werden bei jedem Ereignis komplett neu gezeichnet, nie an Ort und Stelle
+   *  geändert, und eine neu eingefügte Live-Region sagt ein Bildschirmleser je Zeile neu an (P6 k7, ungemessen; Begründung in `docs/internal/decisions.md`). */
   private statusSpan(parent: HTMLElement, look: ReturnType<typeof modelStatusLook>, extra = ""): HTMLElement {
-    const span = parent.createSpan({ cls: `pd-status ${look.cls} ${extra}`.trim(), attr: { role: "status" } });
+    const span = parent.createSpan({ cls: `pd-status ${look.cls} ${extra}`.trim() });
     setIcon(span.createSpan({ cls: "pd-status-icon" }), look.icon);
     span.createSpan({ cls: "pd-status-text", text: t(look.key) });
     return span;
