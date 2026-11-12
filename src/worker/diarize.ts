@@ -13,6 +13,7 @@ import {
   type SegmentationWindow,
   type SpeakerTurn,
 } from "../vendor/code-kit/diarization";
+import { clusteringFor } from "../core/diarize-clustering";
 
 export const SEGMENTATION_MODEL = "onnx-community/pyannote-segmentation-3.0";
 export const EMBEDDING_MODEL = "onnx-community/wespeaker-voxceleb-resnet34-LM";
@@ -115,7 +116,8 @@ export class Diarizer {
     // 3. Clustering und Rekonstruktion
     const tCl = performance.now();
     progress("clustering", 0, 1);
-    const clusterLabels = clusterEmbeddings(embeddings, o.clustering);
+    // Kurze Aufnahmen haben zu wenige Einbettungen für die Mindestgröße 12 (Task „Sprechertrennung bei kurzen Aufnahmen“, gemessen in `diarize-clustering.ts`).
+    const clusterLabels = clusterEmbeddings(embeddings, clusteringFor(o.clustering, embeddings.length));
     const labels: (number | null)[][] = windows.map(() => [null, null, null]);
     requests.forEach((r, i) => {
       const row = labels[r.window];
