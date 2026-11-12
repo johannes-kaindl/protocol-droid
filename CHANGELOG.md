@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-11-12
+
 ### Added
 
 - The progress of the transcription counts the 30-second windows ("Transcribing … 3/7") and fills the bar; before, the step showed no progress.
