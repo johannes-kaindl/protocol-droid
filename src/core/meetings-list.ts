@@ -83,9 +83,9 @@ export interface JobProgressLike { stage: "decode" | "vad" | "diarization" | "as
 
 export interface JobProgressView { stage: JobProgressLike["stage"] | null; fraction: number | null }
 
-/** Anteil für die Fortschrittsanzeige. Die Stufe `asr` meldet heute keinen belastbaren Fortschritt (offene Task im Cockpit): unbestimmt, nur das Wort der Stufe. */
+/** Anteil für die Fortschrittsanzeige. Alle Stufen mit Zähler (`vad`, `diarization`, `asr`: ein Fenster von 30 s je Schritt) zeigen einen Anteil, sobald `total` bekannt ist; sonst unbestimmt. */
 export function jobProgressView(p: JobProgressLike | null): JobProgressView {
   if (p === null) return { stage: null, fraction: null };
-  const determinate = (p.stage === "diarization" || p.stage === "vad") && p.total > 0;
+  const determinate = (p.stage === "diarization" || p.stage === "vad" || p.stage === "asr") && p.total > 0;
   return { stage: p.stage, fraction: determinate ? Math.min(1, Math.max(0, p.done / p.total)) : null };
 }

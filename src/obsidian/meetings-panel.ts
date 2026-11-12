@@ -103,7 +103,7 @@ export class MeetingsPanel implements HubPanel<"meetings"> {
     const view = jobProgressView(job.progress);
     const title = this.host.rows().find((r) => r.path === job.path)?.title ?? job.path;
     if (this.jobTitle.textContent !== title) this.jobTitle.setText(title);
-    // Die Stufe asr meldet keinen Fortschritt: nur das Wort der Stufe, keine erfundene Zahl (`stage1ProgressText`).
+    // Fortschritt je Stufe aus gezählten Schritten, nie geschätzt (`stage1ProgressText`).
     const text = stage1ProgressText(job.progress);
     if (this.jobText.textContent !== text) this.jobText.setText(text);
     if (view.fraction === null) {

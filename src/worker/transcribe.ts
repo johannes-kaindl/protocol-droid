@@ -5,6 +5,7 @@ import { pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/
 import type { TranscribeOptions } from "../core/worker-protocol";
 import { asrChunkCount, asrChunksToSegments, type AsrChunk } from "../vendor/code-kit/asr-chunks";
 import type { TimedText } from "../vendor/code-kit/diarization";
+import { trackWindows } from "./window-progress";
 
 const SAMPLE_RATE = 16000;
 export const CHUNK_SEC = 30;
@@ -45,20 +46,22 @@ export class Transcriber {
     const t1 = performance.now();
     const durationSec = pcm.length / SAMPLE_RATE;
     const total = asrChunkCount(durationSec, CHUNK_SEC, STRIDE_SEC);
-    let done = 0;
     const options: Record<string, unknown> = {
       chunk_length_s: CHUNK_SEC,
       stride_length_s: STRIDE_SEC,
       return_timestamps: true,
       task: "transcribe",
-      chunk_callback: (): void => {
-        if (isCancelled()) throw new Error("cancelled");
-        done = Math.min(total, done + 1);
-        onProgress(done, total);
-      },
     };
     if (o.language !== "auto") options["language"] = LANGUAGE_NAME[o.language];
-    const result = await (pipe as unknown as (a: Float32Array, opts: Record<string, unknown>) => Promise<unknown>)(pcm, options);
+    // `chunk_callback` feuert in transformers.js 4.3.2 nie; gezählt werden die Aufrufe von `model.generate`, einer je Fenster (`window-progress.ts`).
+    onProgress(0, total);
+    const untrack = trackWindows((pipe as unknown as { model?: Partial<{ generate(a: unknown): Promise<unknown> }> }).model, total, onProgress, isCancelled);
+    let result: unknown;
+    try {
+      result = await (pipe as unknown as (a: Float32Array, opts: Record<string, unknown>) => Promise<unknown>)(pcm, options);
+    } finally {
+      untrack?.();
+    }
     const r = (Array.isArray(result) ? result[0] : result) as { chunks?: AsrChunk[] } | undefined;
     const t2 = performance.now();
     return {

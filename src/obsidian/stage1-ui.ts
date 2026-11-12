@@ -44,10 +44,10 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
   };
 }
 
-/** Fortschrittstext der Stufe. Die Stufe `asr` meldet keinen belastbaren Fortschritt (offene Task im Cockpit): nur das Wort der Stufe, keine Zahl. */
+/** Fortschrittstext der Stufe. Die Stufe `asr` zählt Fenster von 30 s (`window-progress.ts`); vor der ersten Meldung (`total` 0) steht nur das Wort der Stufe. */
 export function stage1ProgressText(p: Stage1Progress | null): string {
   if (p === null) return t("stage1.working.decode");
-  if (p.stage === "asr") return t("stage1.working.asrOpen");
+  if (p.stage === "asr" && p.total === 0) return t("stage1.working.asrOpen");
   return t(`stage1.working.${p.stage}` as StringKey, p.done, p.total);
 }
 

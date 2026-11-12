@@ -102,7 +102,13 @@ describe("Panel Besprechungen", () => {
     expect(h.imports).toEqual(["vault", "file"]);
   });
 
-  it("Fortschritt: unbestimmt für asr (Wort der Stufe, kein Prozentwert), mit Abbruch", () => {
+  it("Fortschritt: asr mit Zähler zeigt Fenster und Anteil", () => {
+    const { el } = mount(host({ rows: () => [row("A")], job: () => ({ path: "PD/A/A.md", progress: { stage: "asr", done: 1, total: 4 } }) }));
+    expect(texts(el, ".pd-job-text")[0]).toBe(t("stage1.working.asr", 1, 4));
+    expect(el.querySelectorAll(".pd-job-bar")[0].getAttribute("value")).toBe("0.25");
+  });
+
+  it("Fortschritt: asr ohne Zähler unbestimmt (Wort der Stufe), mit Zähler als Anteil, mit Abbruch", () => {
     const abort = vi.fn();
     const { el } = mount(host({ rows: () => [row("A")], job: () => ({ path: "PD/A/A.md", progress: { stage: "asr", done: 0, total: 0 } }), abort }));
     expect(texts(el, ".pd-job-text")[0]).toBe(t("stage1.working.asrOpen"));

@@ -55,9 +55,10 @@ describe("transcribeBlock", () => {
 });
 
 describe("jobProgressView", () => {
-  it("die Stufe asr hat keinen Anteil, nur das Wort der Stufe (kein erfundener Prozentwert)", () => {
+  it("die Stufe asr zeigt einen Anteil aus gezählten Fenstern, vor der ersten Meldung (total 0) unbestimmt", () => {
     expect(jobProgressView({ stage: "asr", done: 0, total: 0 })).toEqual({ stage: "asr", fraction: null });
-    expect(jobProgressView({ stage: "asr", done: 3, total: 10 })).toEqual({ stage: "asr", fraction: null });
+    expect(jobProgressView({ stage: "asr", done: 3, total: 10 })).toEqual({ stage: "asr", fraction: 0.3 });
+    expect(jobProgressView({ stage: "asr", done: 12, total: 10 })).toEqual({ stage: "asr", fraction: 1 });
   });
   it("Sprechertrennung und Sprachfindung zeigen einen Anteil", () => {
     expect(jobProgressView({ stage: "diarization", done: 5, total: 20 })).toEqual({ stage: "diarization", fraction: 0.25 });
