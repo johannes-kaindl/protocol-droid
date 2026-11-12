@@ -13,7 +13,7 @@ Protocol Droid nimmt eine Besprechung in kurzen Stücken direkt auf die Platte a
 
 <img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/hero.png" alt="Das Obsidian-Fenster während einer Aufnahme: links der Datei-Explorer, in der Mitte eine Notiz und rechts das Panel von Protocol Droid mit dem Titel der Besprechung, der laufenden Zeit, dem Pegelbalken und der Zeile No issues detected unter Recording quality" width="600">
 
-Dies ist eine Entwicklungsversion (0.2.0 in Vorbereitung).
+Dies ist eine Entwicklungsversion (0.3.0); sie ist noch nicht im Community-Store.
 
 ## Funktionen
 

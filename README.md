@@ -13,7 +13,7 @@ Protocol Droid records a meeting in short pieces straight to disk, shows the rec
 
 <img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/hero.png" alt="The Obsidian window during a recording: the file explorer on the left, a note in the middle and on the right the Protocol Droid panel with the meeting title, the running time, the level bar and the line No issues detected under Recording quality" width="600">
 
-This is a development version (0.2.0 in preparation).
+This is a development version (0.3.0); it is not in the community store yet.
 
 ## Features
 
