@@ -12,28 +12,12 @@
 //
 // Lädt alle Dateien vollständig (0.2.0: rund 1,6 GB), ohne Token.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { ladeManifest } from "./asset-manifest.mjs";
 
-const manifestSrc = await readFile("src/core/engine-manifest.ts", "utf8");
-const generatedSrc = await readFile("src/core/engine-manifest.generated.ts", "utf8");
-
-const constant = (name) => {
-  const m = manifestSrc.match(new RegExp(`export const ${name} = "([^"]+)"`));
-  if (!m) throw new Error(`${name} nicht in src/core/engine-manifest.ts gefunden`);
-  return m[1];
-};
-
-const tag = process.argv[2] ?? constant("ASSET_RELEASE");
-const base = `${constant("RELEASE_BASE_URL")}/${encodeURIComponent(tag)}`;
-
-// Das generierte Manifest ist ein JSON-Objekt hinter `= ` und vor dem schließenden `;`.
-const start = generatedSrc.indexOf("= {");
-if (start < 0) throw new Error("ASSET_SETS nicht in src/core/engine-manifest.generated.ts gefunden");
-const sets = JSON.parse(generatedSrc.slice(start + 2).trim().replace(/;$/, ""));
-
-const files = new Map();
-for (const list of Object.values(sets)) for (const f of list) files.set(f.fileName, f);
-if (files.size === 0) throw new Error("Manifest ohne Dateien");
+const manifest = await ladeManifest();
+const tag = process.argv[2] ?? manifest.assetRelease;
+const base = `${manifest.releaseBaseUrl}/${encodeURIComponent(tag)}`;
+const files = manifest.dateien;
 
 console.log(`Release ${tag}: ${files.size} Dateien aus ${base}`);
 const bad = [];

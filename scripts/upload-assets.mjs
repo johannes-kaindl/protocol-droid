@@ -12,10 +12,14 @@
 //   npm run assets            # erzeugt dist-assets/
 //   node scripts/upload-assets.mjs 0.4.0
 //
+// Vor dem ersten Hochladen prüft es (k5 des Schluss-Reviews P6): der Tag ist `ASSET_RELEASE`, und `dist-assets/` stimmt Datei für Datei (Name, Größe, SHA-256) mit dem
+// generierten Manifest überein. Ein veralteter Worker im Ordner oder ein Tag neben `ASSET_RELEASE` bricht mit Exit 1 ab, bevor etwas hochgeladen oder ersetzt wird.
+//
 // Der Token kommt aus ~/.forgejo-token und wird nie ausgegeben.
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ladeManifest, pruefeOrdner } from "./asset-manifest.mjs";
 
 const API = "https://git.jkaindl.de/api/v1";
 const OWNER = "jkaindl";
@@ -27,6 +31,18 @@ if (!tag) {
   console.error("Aufruf: node scripts/upload-assets.mjs <tag>   (z. B. 0.4.0)");
   process.exit(2);
 }
+
+const manifest = await ladeManifest();
+if (tag !== manifest.assetRelease) {
+  console.error(`Tag ${tag} ist nicht ASSET_RELEASE (${manifest.assetRelease}): das Plugin lädt die Assets von dort. Erst ASSET_RELEASE in src/core/engine-manifest.ts setzen oder den richtigen Tag nennen.`);
+  process.exit(1);
+}
+const abweichungen = await pruefeOrdner(DIR, manifest.dateien).catch((e) => [`${DIR}/: ${e instanceof Error ? e.message : String(e)} — vorher \`npm run assets\``]);
+if (abweichungen.length > 0) {
+  console.error(`${DIR}/ weicht vom Manifest ab (vorher \`npm run assets\`):\n  ${abweichungen.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`Vorprüfung: ${manifest.dateien.size} Dateien gleich dem Manifest, Tag ${tag} = ASSET_RELEASE`);
 
 const token = (await readFile(join(homedir(), ".forgejo-token"), "utf8")).trim();
 const auth = { Authorization: `token ${token}` };
