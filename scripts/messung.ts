@@ -28,7 +28,7 @@
  * Stufe 1 gesamt (Aufgabe 9, Spec §13): trägt, wenn K5 auf dem M1 in ≤ 60 min fertig ist und K6 nicht abstürzt. Trägt sie nicht, gilt der Spec-Rückfall „längere Rechenzeit in
  *   Kauf nehmen oder audio-ui empfehlen“, ohne Halt.
  *
- * Live-Text trägt auf einem Gerät, wenn über alle Phrasen von L1 das 90. Perzentil von (Text bereit − Phrasenende), gemessen auf der Audio-Uhr des Workers, ≤ 3,0 s ist und die
+ * Live-Text trägt auf einem Gerät, wenn über alle Phrasen von L1 das 90. Perzentil von (Text bereit − Phrasenende), gemessen auf der Audio-Uhr der Aufnahme (an den Worker gelieferte Samples / 16000, `arrivedSec`), ≤ 3,0 s ist und die
  *   Aufnahme keine Aussetzer hat (Dauer der .m4a laut ffprobe ≥ angezeigte Aufnahmezeit − 0,5 s, kein Frame-Abstand über 500 ms).
  *
  * Gültig ist ein Lauf, wenn: die Korpusdateien die Prüfsummen aus SHA256SUMS tragen; die Zweitinstanz im Vordergrund läuft und das Netzteil angeschlossen ist (pmset -g batt im
@@ -42,7 +42,7 @@
  * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`),
  * `mikrofon` (Aufgabe 10, Schritt 5; künstliches Mikrofon aus einer Korpusdatei über EXTRA_ARGS, `--datei C10`, `--verarbeitung browser,off`),
  * `live` (Aufgabe 11; künstliches Mikrofon aus `L1.wav` über EXTRA_ARGS wie bei `mikrofon`; `--modell asr-base,asr-small`, `--datei L1`; je Modell eine Aufnahme mit Live-Text, 90. Perzentil
- * von (Text bereit − Phrasenende) auf der Audio-Uhr des Workers, Aussetzer laut Vertrag über `ffprobe` und Frame-Abstände, WER des Live-Textes nur berichtet),
+ * von (Text bereit − Phrasenende) auf der Audio-Uhr der Aufnahme (`arrivedSec`; die Uhr des Workers, `readyAudioSec`, steht still, solange die Erkennung ihn blockiert, und bleibt nur Vergleichswert), Aussetzer laut Vertrag über `ffprobe` und Frame-Abstände, WER des Live-Textes nur berichtet),
  * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
