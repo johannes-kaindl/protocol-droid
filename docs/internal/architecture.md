@@ -32,9 +32,9 @@ Spec §3: jede Stufe ist eine Datei und lässt sich aus ihrer Vorstufe neu erzeu
 
 ## Release
 
-Ein Release fährt der Master (CORE-AGENT-14), nur nach Forgejo, kein GitHub und kein Store (Entscheidung Johannes, `decisions.md`).
+Ein Release fährt der Master (CORE-AGENT-14): Forgejo ist `origin`, GitHub (privat) bekommt Branch, Tag und Release nur über den Dual-Push von `release.mjs` (seit 0.2.1; bis 0.2.0 `--no-github`); kein Store-Eintrag (Entscheidung Johannes, `decisions.md`).
 
-1. `npm run gate`, dann `npm run release -- <version> --no-github` (Dach `../tools/release/`; Probe mit `--dry-run`, null Warnungen).
+1. `npm run gate`, dann `npm run release -- <version>` (Dach `../tools/release/`; Probe mit `--dry-run`, null Warnungen).
 2. **Nur wenn sich Assets geändert haben** (der Worker-Hash oder ein Modell, sichtbar am Diff von `engine-manifest.generated.ts`): vor dem Release `ASSET_RELEASE` in `src/core/engine-manifest.ts` auf die neue Version setzen, nach dem Release `npm run assets` und `node scripts/upload-assets.mjs <ASSET_RELEASE>`. Sonst bleibt `ASSET_RELEASE` auf dem Release, an dem die Assets hängen; dieses Release darf deshalb nie gelöscht werden.
 3. `node scripts/verify-assets.mjs` lädt jede Datei des Manifests anonym über die URL des Plugins und vergleicht Größe und SHA-256 (0.2.0: 32 von 32, rund 1,6 GB Download).
 4. `npm run deploy` mit `OBSIDIAN_PLUGIN_DIR` auf den Plugin-Ordner von Pallas; Obsidian lädt die neue Fassung beim nächsten Start oder nach Aus- und Einschalten des Plugins.
