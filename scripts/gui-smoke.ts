@@ -55,6 +55,7 @@ const PUNKTE = [
   "audio-hat-dauer",
   "app-wechsel-bucht-unterbrechung",
   "aufnahme-ist-dekodierbar",
+  "umbenennen-mitten-in-aufnahme",
   "frontmatter-uhrzeit-ist-text",
   "import-legt-besprechung-an",
   "stufe1-schreibt-transkript",
@@ -125,7 +126,7 @@ const dateien = (cdp: Cdp, dir: string): Promise<{ files: string[]; folders: str
 
 const CORPUS = process.env.PD_CORPUS_DIR ?? join(homedir(), ".cache/protocol-droid-corpus/v1");
 /** Ausschnitt aus K1: 60 s ab Sekunde 315, beide Personen je rund 29 s (aus der Wahrheitsdatei). Das ist der Fall der kurzen Aufnahme: mit `minClusterSize` 12 fand die Sprechertrennung
- *  hier nur einen Sprecher (Smoke 2026-11-03 und Messreihe 2026-11-12, 4 von 4 Ausschnitten); seit `clusteringFor` (6 unter 300 Einbettungen) trennt sie zwei (Punkt `transkript-hat-zwei-sprecher`). */
+ *  hier nur einen Sprecher (Smoke 2026-11-03 und Messreihe 2026-11-12, 4 von 4 Ausschnitten); seit `DEFAULT_DIARIZE.clustering.shortBelow` (6 unter 300 Einbettungen) trennt sie zwei (Punkt `transkript-hat-zwei-sprecher`). */
 const K1_AB = 315;
 const K1_LAENGE = 60;
 /** Vorab geladen wird bewusst OHNE `vad`: die Sprachfindung kommt über den Nutzerweg („Fehlendes laden“ in den Einstellungen), Review P6 K1. */
@@ -157,6 +158,8 @@ async function waehleTab(cdp: Cdp, id: "recording" | "meetings"): Promise<{ ok: 
     await pollUntil(cdp, `const r = document.querySelector(${q(sel)}).getBoundingClientRect(); const k = Math.round(r.left) + "," + Math.round(r.top); const gleich = window.__pdLage === k; window.__pdLage = k; return gleich;`, 5000, 300);
     // Welche Ereignisse kommen am Tab an (Fangphase am Dokument)? Unterscheidet „Klick kommt nicht an“ (CDP/Fokus) von „Handler ignoriert ihn“ (Produkt).
     await cdp.evaluate(`window.__pdEreignisse = []; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) document.addEventListener(t, (e) => { const el = e.target; if (el instanceof Element && el.closest(".okit-hub-tab")) window.__pdEreignisse.push(t); }, { capture: true, once: false }); return true;`);
+    // Der erste Klick kommt nicht an (kein einziges Ereignis am Tab, 5 von 5 Läufen am 2026-11-03, 2 von 2 am 2026-11-12). Zwei Mausbewegungen auf den Tab vor dem Klick änderten daran nichts (2026-11-12,
+    // n=1: Versuch 1 blieb leer, Versuch 2 traf); die Wiederholung bleibt, bis die Ursache gefunden ist (Cockpit-Task).
     klick.push(await clickReal(cdp, `document.querySelector(${q(sel)})`));
     const ok = (await pollUntil<boolean>(cdp, `return document.querySelector(${q(sel)})?.getAttribute("aria-selected") === "true";`, 3000, 250)) !== null;
     if (ok) return { ok, versuche: v, klick, getroffen };
@@ -634,6 +637,41 @@ async function main(): Promise<void> {
       catch (e) { return { fehler: String(e) }; }`);
     record("aufnahme-ist-dekodierbar", dek !== null && dek.fehler === undefined && dek.dur !== undefined && Math.abs(dek.dur - sekAnzeige) <= 1,
       `decodeAudioData: ${q(dek)}, angezeigte Zeit ${zeitAnzeige} (${sekAnzeige} s; vor dem Stopp ${a3.time})`);
+
+    /* ── 5b · Aufnahmeordner mitten in der Aufnahme umbenennen (Task „Umbenennen des Aufnahmeordners“, P4/B3) ─────── */
+    console.log("5b · Ordner umbenennen mitten in der Aufnahme");
+    await befehl(cdp, "toggle-recording");
+    const laeuftR = await pollUntil<boolean>(cdp, `return document.querySelector(".pd-status-text")?.textContent === "Recording";`, 20000, 250);
+    const ordnerR = await sitzungsOrdner(cdp);
+    await sleep(5000);
+    const neuR = ordnerR === null ? null : `${ordnerR} umbenannt`;
+    const renameFehler = ordnerR === null || neuR === null ? "kein Ordner" : await cdp.evaluate<string>(`
+      try { const f = app.vault.getAbstractFileByPath(${q(ordnerR)}); if (!f) return "Ordner nicht gefunden"; await app.fileManager.renameFile(f, ${q(neuR)}); return ""; }
+      catch (e) { return String(e); }`);
+    await sleep(6000);
+    const aR = await lese(cdp);
+    // Gemessen 2026-11-12 (n=1): das Journal schreibt in den alten Pfad, die Aufnahme endet als „Failed“. Entscheidend ist, ob nichts verloren geht: läuft sie noch, stoppen wir sie; sonst bieten
+    // wir die Wiederherstellung an. Danach muss die Audiodatei im umbenannten Ordner liegen und der alte Ordner wegR sein.
+    let wegR = "";
+    if (aR.status === "Recording") {
+      await clickReal(cdp, `document.querySelector(".pd-primary")`);
+      await pollUntil<boolean>(cdp, `const t = document.querySelector(".pd-status-text")?.textContent; return t === "Saved" || t === "Failed";`, 30000, 250);
+      wegR = "Stopp";
+    } else {
+      const angebotenR = await pollUntil<boolean>(cdp, `const c = app.commands.commands[${q(`${PLUGIN_ID}:recover`)}]; return Boolean(c && c.checkCallback && c.checkCallback(true));`, 10000, 250);
+      if (angebotenR !== null) { await befehl(cdp, "recover"); wegR = "Wiederherstellen"; } else wegR = "keine Wiederherstellung angeboten";
+      await sleep(4000);
+    }
+    const aNachR = await lese(cdp);
+    const dAlt = ordnerR ? await dateien(cdp, ordnerR) : null;
+    const dNeu = neuR ? await dateien(cdp, neuR) : null;
+    const audioNeu = dNeu?.files.find((f) => AUDIO_DATEI.test(f)) ?? null;
+    const audioAlt = dAlt?.files.find((f) => AUDIO_DATEI.test(f)) ?? null;
+    const bytesNeu = audioNeu ? await cdp.evaluate<number>(`return (await app.vault.adapter.stat(${q(audioNeu)}))?.size ?? 0;`) : 0;
+    const teileNeu = neuR ? await dateien(cdp, `${neuR}/.recording-parts`) : null;
+    // Soll: kein Datenverlust, also eine Audiodatei im umbenannten Ordner (nicht im alten), nicht leer.
+    record("umbenennen-mitten-in-aufnahme", laeuftR !== null && renameFehler === "" && audioNeu !== null && bytesNeu > 0 && audioAlt === null,
+      `Umbenennen ${q(renameFehler || "ok")}, Status 6 s danach ${q(aR.status)} ${aR.time}, Weg ${wegR}, am Ende ${q(aNachR.status)} (${q(aNachR.error)}), Audio im neuen Ordner ${q(audioNeu)} ${bytesNeu} B, im alten ${q(audioAlt)} (alter Ordner ${dAlt === null ? "wegR" : q(dAlt.files)}), Teile-Ordner neu ${teileNeu === null ? "wegR" : q(teileNeu.files.length)}`);
 
     /* ── 6 · App-Wechsel (iPhone): Seite verdeckt, Track stumm, Rückkehr ───────────────────────────────────────── */
     console.log("6 · App-Wechsel");

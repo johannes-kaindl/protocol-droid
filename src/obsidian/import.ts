@@ -4,6 +4,7 @@ import { planImport } from "../core/import-plan";
 import { buildRecordingLog, RECORDING_LOG_FILE } from "../core/recording-log";
 import { errorMessage } from "../vendor/code-kit/error-message";
 import { mimeForFileName } from "../vendor/code-kit/audio-mime";
+import { importVerdict, sizeVerdict, type ImportLimit } from "../core/import-limit";
 
 /** Import fertiger Audiodateien (Plan 2, Aufgabe 8): aus dem Vault oder vom Gerät. Importiert `obsidian` nicht; alles Äußere kommt über `ImportDeps`.
  *  Die Quelle wird nur gelesen, nie verschoben oder gelöscht. Vor dem Anlegen wird die Datei probedekodiert: was sich nicht dekodieren lässt, legt nichts an
@@ -14,7 +15,9 @@ export type ImportSource =
 
 export interface ImportDeps {
   readBinary(path: string): Promise<ArrayBuffer>;
-  stat(path: string): Promise<{ mtime: number } | null>;
+  stat(path: string): Promise<{ mtime: number; size?: number } | null>;
+  /** Längen- und Größengrenze je Plattform; die Datei wird vor dem Lesen und vor dem Dekodieren gegen sie geprüft (`core/import-limit.ts`). */
+  limit: ImportLimit;
   /** `decodeToMono(…, 16000, …)`. Darf den übergebenen Puffer verbrauchen. */
   decode(bytes: ArrayBuffer): Promise<PcmBuffer>;
   /** Derselbe Weg wie die Aufnahme (`createMeetingFolder`): Ordner und Notiz, nie in einen bestehenden Ordner; `frontmatter` bekommt den endgültigen Ordner. */
@@ -25,7 +28,7 @@ export interface ImportDeps {
   writeText(path: string, text: string): Promise<void>;
 }
 
-export type ImportError = "unsupported" | "undecodable" | "write-failed";
+export type ImportError = "unsupported" | "undecodable" | "write-failed" | "too-large" | "too-long";
 export type ImportResult = { notePath: string } | { error: ImportError; detail: string };
 
 export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<ImportResult> {
@@ -40,6 +43,8 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
       const st = await deps.stat(src.path);
       if (st === null) return { error: "undecodable", detail: `${src.path}: file not found` };
       modified = new Date(st.mtime);
+      const tooBig = st.size === undefined ? null : sizeVerdict(st.size, deps.limit);
+      if (tooBig !== null) return { ...tooBig, detail: `${name}: ${tooBig.detail}` };
       bytes = await deps.readBinary(src.path);
     } catch (e) {
       return { error: "undecodable", detail: `${src.path}: ${errorMessage(e)}` };
@@ -48,6 +53,9 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
 
   const plan = planImport(name, modified);
   if ("error" in plan) return { error: "unsupported", detail: plan.ext === "" ? name : `.${plan.ext}` };
+
+  const verdict = importVerdict(bytes, deps.limit);
+  if (verdict !== null) return { ...verdict, detail: `${name}: ${verdict.detail}` };
 
   // Probedekodieren auf einer Kopie: das Dekodieren darf den Puffer verbrauchen, geschrieben wird das Original.
   let pcm: PcmBuffer;

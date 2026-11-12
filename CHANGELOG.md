@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The progress of the transcription counts the 30-second windows ("Transcribing … 3/7") and fills the bar; before, the step showed no progress.
+- A notice says why automatic transcription did not start (recording running, another transcription running, models missing).
+- Import refuses a file that is too large or too long before reading or decoding it (provisional limits: desktop 180 minutes and 500 MB, iPhone 90 minutes and 250 MB).
+
+### Changed
+
+- The speaker separation finds the second person in short recordings: below about nine minutes a group needs 6 instead of 12 voice samples (60-second recordings with two people were shown with one speaker before).
+- The live text folds a loop of the speech model (the same sentence twenty times) into one occurrence.
+- The live text stays when a recording continues after an interruption.
+- The transcript file is written under a temporary name and renamed, so an interrupted write leaves no half file.
+- The model rows in the settings no longer announce a status to screen readers on every redraw.
+
+### Fixed
+
+- Stopping while the microphone permission prompt is open after an interruption no longer waits for the answer.
+- A recording folder that is being created is no longer offered as an unfinished recording.
+- A 16 kHz audio context that the browser refuses falls back to the default one instead of stopping the recording.
+
 ## [0.2.1] — 2026-11-11
 
 ### Changed

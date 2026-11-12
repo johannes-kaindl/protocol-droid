@@ -67,9 +67,9 @@ Each entry starts with what you see — the wording is the plugin's own English 
 
 > Writing the recording failed. What was recorded so far is kept: saved as a file or, if not, as parts that can be recovered.
 
-**Cause:** a piece of the recording could not be written to disk (disk full, folder not writable).
+**Cause:** a piece of the recording could not be written to disk (disk full, folder not writable), or the meeting folder was renamed or moved while recording. In a measurement the recording stopped about five seconds after the rename; the pieces up to then were kept and recovery put them into the renamed folder, but what was recorded after the rename is lost.
 
-**Fix:** free some space or fix the folder, then run **Recover unfinished recordings** from the command palette if parts are left over (see the entry "Unfinished recording found").
+**Fix:** free some space or fix the folder (do not rename the meeting folder while recording), then run **Recover unfinished recordings** from the command palette if parts are left over (see the entry "Unfinished recording found").
 
 ### The recording contained no audio
 
@@ -245,6 +245,14 @@ The button carries the reason as a tooltip, and a line above the list shows it:
 **Cause:** the file could not be decoded. Nothing was created in your vault.
 
 **Fix:** try another copy or convert it.
+
+### The file is too large or too long to import
+
+> The file is too large to import safely, nothing was created and the file was not touched. … / The recording is too long to import safely, …
+
+**Cause:** decoding a very long recording needs several gigabytes of memory and could make the app quit. The plugin reads the length from the file header (WAV, M4A with a duration) or, if the format does not state it, the size, and refuses before reading or decoding. The limits are 180 minutes and 500 MB on the desktop, 90 minutes and 250 MB on the iPhone (provisional).
+
+**Fix:** split the recording or convert it to a smaller file (for example M4A at 48 kbit/s) and import again. The original is never changed.
 
 ### The import failed while writing
 

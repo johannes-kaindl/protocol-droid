@@ -44,7 +44,7 @@ The command palette shows them with the prefix "Protocol Droid:". The ribbon ico
 Behaviour worth knowing:
 
 - **Microphone processing** *Off* takes effect only while the speech detection runs (desktop, speech detection model downloaded). Otherwise the browser's processing stays on.
-- **Transcribe automatically** fires after a recording is saved and after an import; it does nothing on the iPhone, without models, during a recording, or while another transcription runs.
+- **Transcribe automatically** fires after a recording is saved and after an import; it does nothing on the iPhone. Without models, during a recording, or while another transcription runs it does not start and a notice says why; start the transcription from the list later.
 - **Live text** needs the desktop, the setting, the speech detection set and the `Base` model downloaded. The live model is fixed to `asr-base` (`liveModel` in `data.json`, no row in the settings).
 - Not in the settings: `knownRoots` (folders in which recordings began, so an unfinished one is found after a folder change; pruned after a recovery) and `assetBaseUrl` (development and measurement only; honoured for the loopback address only).
 
@@ -151,7 +151,7 @@ The level bar spans −60 dBFS (empty) to 0 dBFS (full) and reads "Level {n} dBF
 
 Recording states, always with icon and word: *Ready* (`mic`), *Starting …* and *Saving …* (`loader`), *Recording* (`circle-check`, or `alert-triangle` while a finding is active), *Paused* and *Interrupted* (`alert-triangle`), *Saved* (`circle-check`), *Failed* (`circle-x`). The status bar item shows "Recording", "Paused" or "Interrupted" with the elapsed time and is hidden otherwise.
 
-Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `date time · {n} min · Imported`. A transcription shows these steps: "Reading the audio …", "Finding speech …", "Telling the speakers apart … {done}/{total}", "Transcribing … {done}/{total}" (for this step the plugin shows "Transcribing … (no progress is shown for this step)"), "Saving the transcript …".
+Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `date time · {n} min · Imported`. A transcription shows these steps: "Reading the audio …", "Finding speech …", "Telling the speakers apart … {done}/{total}", "Transcribing … {done}/{total}" (one step per window of 30 seconds, counted, not estimated; the first message reads "Transcribing …" without numbers), "Saving the transcript …".
 
 ## Limits and fixed values
 
@@ -161,7 +161,8 @@ Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `dat
 | Piece length written to disk | 5 seconds |
 | Longest transcribed recording | 90 minutes (the longest measured); a note with `duration_min` above 180 is refused before the audio is read |
 | Audio for transcription | decoded to mono, 16 kHz |
-| Import formats | `m4a`, `mp3`, `wav`, `webm`, `ogg`; no length limit at import (the transcription limit applies later) |
+| Import formats | `m4a`, `mp3`, `wav`, `webm`, `ogg` |
+| Import limits (provisional, not yet measured on a device) | on the desktop 180 minutes and 500 MB, on the iPhone 90 minutes and 250 MB; the length is read from the file header (WAV, M4A with a duration), otherwise only the size counts; a larger file is refused before it is read |
 | Speaker separation | step 2.5 s, embeddings on the graphics card; about 15 seconds of one voice (recordings up to roughly nine minutes) or 30 seconds (longer ones) are needed to count as a speaker |
 | Download timeout | 15 minutes per file |
 | Live text shown | the last 1200 characters |

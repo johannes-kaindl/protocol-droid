@@ -1,7 +1,8 @@
-import { FuzzySuggestModal, Notice, TFile, type App } from "obsidian";
+import { FuzzySuggestModal, Notice, Platform, TFile, type App } from "obsidian";
 import { decodeToMono } from "../vendor/code-kit/decode-audio";
 import { meetingBody } from "../core/meeting";
 import { IMPORT_EXTENSIONS, isImportExtension } from "../core/import-plan";
+import { DESKTOP_IMPORT_LIMIT, MOBILE_IMPORT_LIMIT, sizeVerdict, type ImportLimit } from "../core/import-limit";
 import { t } from "../i18n/strings";
 import { importAudio, type ImportDeps, type ImportResult, type ImportSource } from "./import";
 import { createMeetingFolder } from "./meeting-folder";
@@ -47,14 +48,20 @@ export interface ImportEnv {
   rootFolder(): string;
 }
 
+/** Die Grenze der Plattform (am iPhone enger). */
+function platformLimit(): ImportLimit {
+  return Platform.isMobile ? MOBILE_IMPORT_LIMIT : DESKTOP_IMPORT_LIMIT;
+}
+
 function importDeps(env: ImportEnv): ImportDeps {
   const { app, store, notes } = env;
   return {
     readBinary: (path) => app.vault.adapter.readBinary(path),
     stat: async (path) => {
       const st = await app.vault.adapter.stat(path);
-      return st === null ? null : { mtime: st.mtime };
+      return st === null ? null : { mtime: st.mtime, size: st.size };
     },
+    limit: platformLimit(),
     decode: (bytes) => decodeToMono(bytes, 16000, (c, n, r) => new OfflineAudioContext(c, n, r)),
     async createMeeting(base, frontmatter) {
       const made = await createMeetingFolder({ store, createNote: (p, fm, body) => notes.createNote(p, fm, body) }, env.rootFolder(), base, frontmatter, meetingBody());
@@ -96,6 +103,12 @@ export function importFromVault(env: ImportEnv, open: (notePath: string) => void
 export async function importFromDevice(env: ImportEnv, open: (notePath: string) => void): Promise<void> {
   const file = await pickDeviceFile();
   if (file === null) return;
+  // Die Größe kennt das Auswahlobjekt, bevor die Datei in den Speicher gelesen wird.
+  const tooBig = sizeVerdict(file.size, platformLimit());
+  if (tooBig !== null) {
+    new Notice(importErrorText({ ...tooBig, detail: `${file.name}: ${tooBig.detail}` }), 10000);
+    return;
+  }
   const bytes = await file.arrayBuffer();
   await runImport(env, { kind: "file", name: file.name, modified: new Date(file.lastModified), bytes }, file.name, open);
 }

@@ -4,11 +4,12 @@ import { parseRecordingLog } from "../../src/core/recording-log";
 import { importableFiles, importErrorText } from "../../src/obsidian/import-ui";
 import { createMeetingFolder } from "../../src/obsidian/meeting-folder";
 import type { BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
+import { DESKTOP_IMPORT_LIMIT, type ImportLimit } from "../../src/core/import-limit";
 
 const bytes = (...v: number[]): ArrayBuffer => new Uint8Array(v).buffer;
 const MODIFIED = new Date(2026, 10, 3, 9, 15).getTime();
 
-function setup(over: { decode?: ImportDeps["decode"]; failWrite?: RegExp; existing?: string[]; vaultFile?: boolean } = {}) {
+function setup(over: { decode?: ImportDeps["decode"]; failWrite?: RegExp; existing?: string[]; vaultFile?: boolean; limit?: ImportLimit; size?: number; content?: ArrayBuffer } = {}) {
   const files = new Map<string, ArrayBuffer>();
   const dirs = new Set<string>(over.existing ?? []);
   const notes = new Map<string, Record<string, unknown>>();
@@ -22,12 +23,13 @@ function setup(over: { decode?: ImportDeps["decode"]; failWrite?: RegExp; existi
     remove: async (p) => { files.delete(p); },
     rmdir: async (p) => { for (const k of [...files.keys()]) if (k.startsWith(`${p}/`)) files.delete(k); dirs.delete(p); },
   };
-  const source = bytes(1, 2, 3, 4);
+  const source = over.content ?? bytes(1, 2, 3, 4);
   files.set("Eingang/Vorstand.m4a", source.slice(0));
   const decode = over.decode ?? (async (b: ArrayBuffer) => { new Uint8Array(b).fill(0); return { samples: new Float32Array(16000 * 90), sampleRate: 16000 }; }); // 90 s, verbraucht den Puffer
   const deps: ImportDeps = {
     readBinary: (p) => store.readBinary(p),
-    stat: async (p) => (files.has(p) ? { mtime: MODIFIED } : null),
+    stat: async (p) => (files.has(p) ? { mtime: MODIFIED, ...(over.size === undefined ? {} : { size: over.size }) } : null),
+    limit: over.limit ?? DESKTOP_IMPORT_LIMIT,
     decode,
     async createMeeting(base, frontmatter) {
       const made = await createMeetingFolder(
@@ -139,5 +141,53 @@ describe("import-ui Helfer", () => {
 
   it("importErrorText nennt das Detail", () => {
     expect(importErrorText({ error: "undecodable", detail: "x.m4a: kaputt" })).toContain("x.m4a: kaputt");
+  });
+});
+
+/** Eine WAV mit echten Datenbytes; die Byterate ist klein gewählt (8 B/s), damit eine "lange" Datei im Test wenige KB groß bleibt. */
+function wavBytes(seconds: number, byteRate = 8): ArrayBuffer {
+  const data = Math.round(seconds * byteRate);
+  const head = new Uint8Array(44);
+  const dv = new DataView(head.buffer);
+  head.set([..."RIFF"].map((c) => c.charCodeAt(0)), 0);
+  dv.setUint32(4, 36 + data, true);
+  head.set([..."WAVEfmt "].map((c) => c.charCodeAt(0)), 8);
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true); dv.setUint32(28, byteRate, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  head.set([..."data"].map((c) => c.charCodeAt(0)), 36);
+  dv.setUint32(40, data, true);
+  const out = new Uint8Array(44 + data);
+  out.set(head, 0);
+  return out.buffer;
+}
+
+describe("importAudio: Längen- und Größengrenze vor dem Dekodieren", () => {
+  const limit: ImportLimit = { maxMin: 90, maxBytes: 1000 };
+
+  it("eine zu lange WAV wird abgelehnt, ohne dass dekodiert oder etwas angelegt wird", async () => {
+    const decode = vi.fn(async () => ({ samples: new Float32Array(16000), sampleRate: 16000 }));
+    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000 }, content: wavBytes(91 * 60), decode });
+    const r = await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps);
+    expect(r).toMatchObject({ error: "too-long" });
+    expect((r as { detail: string }).detail).toContain("91 min > 90 min");
+    expect(decode).not.toHaveBeenCalled();
+    expect([...e.files.keys()]).toEqual(["Eingang/Vorstand.m4a"]); // nur die Quelle, unberührt
+    expect(e.notes.size).toBe(0);
+  });
+  it("Gegenprobe: dieselbe Datei knapp unter der Grenze wird importiert", async () => {
+    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000 }, content: wavBytes(89 * 60) });
+    expect(await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps)).toHaveProperty("notePath");
+  });
+  it("eine zu große Datei wird nach stat abgelehnt, bevor sie gelesen wird", async () => {
+    const e = setup({ limit, size: 5000 });
+    const read = vi.spyOn(e.deps, "readBinary");
+    const r = await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps);
+    expect(r).toMatchObject({ error: "too-large" });
+    expect(read).not.toHaveBeenCalled();
+  });
+  it("ohne Dauer im Container (hier nur vier Bytes) entscheidet allein die Größe; eine Datei vom Gerät wird ebenso geprüft", async () => {
+    const e = setup({ limit: { maxMin: 90, maxBytes: 3 } });
+    const r = await importAudio({ kind: "file", name: "x.mp3", modified: new Date(MODIFIED), bytes: bytes(1, 2, 3, 4) }, e.deps);
+    expect(r).toMatchObject({ error: "too-large" });
+    expect(importErrorText(r as Extract<typeof r, { error: string }>)).toMatch(/nichts angelegt|nothing was created/);
   });
 });
