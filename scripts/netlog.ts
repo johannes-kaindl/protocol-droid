@@ -6,6 +6,8 @@ export interface NetEintrag { sitzung: string; art: string; url: string; methode
 
 export class NetLog {
   readonly eintraege: NetEintrag[] = [];
+  /** Schritte, die eine Sitzung ablehnte (Befund, kein Abbruch). */
+  readonly fehler: string[] = [];
   readonly sitzungen = new Map<string, string>(); // sessionId → "page" | "worker:<url>"
   private constructor(private readonly cdp: Cdp) {}
 
@@ -31,10 +33,19 @@ export class NetLog {
       const params = p as { sessionId?: string; targetInfo?: { type?: string; url?: string } };
       const neu = String(params.sessionId ?? "");
       this.sitzungen.set(neu, `${params.targetInfo?.type ?? "?"}:${params.targetInfo?.url ?? ""}`);
+      // Jeder Schritt einzeln und tolerant: eine Sitzung, die `Network` oder verschachteltes Auto-Attach nicht kennt (Meldung „wasn't found“, gemessen 2026-11-12),
+      // darf weder das Skript per unbehandelter Ablehnung beenden noch den Worker angehalten lassen; fortgesetzt wird immer.
       void (async () => {
-        await this.cdp.send("Network.enable", {}, neu);
-        await this.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, neu);
-        await this.cdp.send("Runtime.runIfWaitingForDebugger", {}, neu);
+        const versuche: [string, Record<string, unknown>][] = [
+          ["Network.enable", {}],
+          ["Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }],
+          ["Runtime.runIfWaitingForDebugger", {}],
+        ];
+        for (const [methode, args] of versuche) {
+          await this.cdp.send(methode, args, neu).catch((e: unknown) => {
+            this.fehler.push(`${this.sitzungen.get(neu) ?? neu}: ${methode}: ${e instanceof Error ? e.message : String(e)}`);
+          });
+        }
       })();
     });
     for (const art of ["Network.webSocketCreated", "Network.webTransportCreated"]) {

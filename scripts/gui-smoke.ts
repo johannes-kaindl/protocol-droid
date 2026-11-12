@@ -59,6 +59,7 @@ const PUNKTE = [
   "import-legt-besprechung-an",
   "stufe1-schreibt-transkript",
   "transkript-hat-zwei-sprecher",
+  "asr-fortschritt-zaehlt",
   "notiz-zeigt-base-block",
   "hub-tab-besprechungen",
   "einstellungen-modellzeilen",
@@ -71,7 +72,7 @@ const PUNKTE = [
 
 /** Die neuen Punkte von Plan 2 (Import, Stufe 1, Hub-Tab, Modelle, Live-Text, Netz): hängen alle an `phaseBesprechungen`. */
 const PUNKTE_BESPRECHUNGEN = [
-  "import-legt-besprechung-an", "stufe1-schreibt-transkript", "transkript-hat-zwei-sprecher", "notiz-zeigt-base-block", "hub-tab-besprechungen",
+  "import-legt-besprechung-an", "stufe1-schreibt-transkript", "transkript-hat-zwei-sprecher", "asr-fortschritt-zaehlt", "notiz-zeigt-base-block", "hub-tab-besprechungen",
   "einstellungen-modellzeilen", "live-text-erscheint", "worker-ohne-netz",
 ] as const;
 
@@ -259,7 +260,10 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
     if (!quelle.mitKorpus) {
       unmeasured("stufe1-schreibt-transkript", quelle.grund);
       unmeasured("transkript-hat-zwei-sprecher", quelle.grund);
+      unmeasured("asr-fortschritt-zaehlt", quelle.grund);
     } else {
+      // Fortschrittstexte der Stufe mitschreiben (Hinweis oben rechts und Job-Karte): die Spracherkennung zählt Fenster von 30 s, Text „… n/m“.
+      await cdp.evaluate(`window.__pdTexte = []; window.__pdZeiger = window.setInterval(() => { for (const e of document.querySelectorAll(".notice, .pd-job-text")) { const x = (e.textContent ?? "").trim(); if (x && !window.__pdTexte.includes(x)) window.__pdTexte.push(x); } }, 200); return true;`);
       const fertig = await pollUntil<boolean>(cdp, `const f = app.vault.getFileByPath(${q(notePfad)}); return f && app.metadataCache.getFileCache(f)?.frontmatter?.pd_stage === "transcribed";`, 420000, 2000);
       const fm1 = await fm();
       const link = typeof fm1?.["transcript"] === "string" ? /\[\[(.+?)\]\]/.exec(fm1["transcript"])?.[1] ?? null : null;
@@ -276,6 +280,10 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
       record("stufe1-schreibt-transkript", fertig !== null && (json?.segments?.length ?? 0) > 0 && anteil >= 0.5,
         `pd_stage ${q(fm1?.["pd_stage"])}, Transkript ${q(link)}, ${json?.segments?.length ?? 0} Segmente, ${woerter.length} Wörter der Wahrheit, davon ${treffer} im Text (${anteil.toFixed(2)}), Meldungen ${q(notices.slice(0, 3))}`);
       sprecher = new Set((json?.segments ?? []).map((x) => x.speaker).filter((x) => x !== null)).size;
+      const texte = await cdp.evaluate<string[]>(`window.clearInterval(window.__pdZeiger); return window.__pdTexte ?? [];`);
+      const asrZaehler = texte.map((x) => /(\d+)\/(\d+)/.exec(x)).filter((m): m is RegExpExecArray => m !== null && /ranscri|transkri/i.test(m.input)).map((m) => `${m[1]}/${m[2]}`);
+      const verschieden = new Set(asrZaehler).size;
+      record("asr-fortschritt-zaehlt", verschieden >= 2, `Texte der Stufe asr mit Zähler: ${q(asrZaehler)} (verschiedene ${verschieden}); alle gesehenen Texte ${q(texte)}`);
     }
 
     /* ── Hub-Tab „Besprechungen“: Liste, Stufe mit Wort und Symbol, Transkript lesen ──────────────────────────── */
@@ -409,7 +417,7 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
     const pd = blob.filter((id) => namen.get(id) === "pd-worker");
     const vomWorker = netlog.eintraege.filter((e) => e.sitzung.startsWith("worker") && !e.url.startsWith("blob:") && !e.url.startsWith("data:"));
     if (pd.length === 0) unmeasured("worker-ohne-netz", `keine pd-worker-Sitzung erfasst (Worker-Sitzungen ${q([...namen.values()])}): Gegenstand nicht erreicht`);
-    else record("worker-ohne-netz", vomWorker.length === 0, `pd-worker-Sitzungen ${pd.length}, Anfragen aus Workern ${vomWorker.length} ${q(vomWorker.map((e) => e.url).slice(0, 4))}, Anfragen insgesamt im CDP-Protokoll ${netlog.eintraege.length}`);
+    else record("worker-ohne-netz", vomWorker.length === 0, `abgelehnte CDP-Schritte ${q(netlog.fehler.slice(0, 3))}, pd-worker-Sitzungen ${pd.length}, Anfragen aus Workern ${vomWorker.length} ${q(vomWorker.map((e) => e.url).slice(0, 4))}, Anfragen insgesamt im CDP-Protokoll ${netlog.eintraege.length}`);
   } finally {
     try { await cdp.evaluate(`try { ${P}?.engine?.dispose(); } catch {} return true;`); } catch { /* Fenster weg */ }
     netlog.close();
