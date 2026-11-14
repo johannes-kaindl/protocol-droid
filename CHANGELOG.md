@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-11-14
+
 ### Changed
 
 - The recording follows the meeting folder when it is renamed or moved while recording (before, the recording ended as failed after about five seconds and what came after the rename was missing).
