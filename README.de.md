@@ -31,6 +31,7 @@ Dies ist eine Entwicklungsversion (0.3.0); sie ist noch nicht im Community-Store
 
 - **Obsidian 1.11.4 oder neuer**, Desktop oder mobil (iOS). Aufnahme, Import und Wiederherstellung laufen auf beiden; Transkription und Live-Text gibt es nur am Desktop.
 - **Ein Mikrofon**, das Obsidian benutzen darf. Die erste Aufnahme fragt nach der Erlaubnis.
+- **Die Aufnahme ist nur auf macOS und iPhone gemessen.** Das Plugin nimmt `audio/mp4` (`.m4a`) auf und weicht auf WebM aus, wo die Plattform es nicht anbietet; auf Windows, Linux und Android sind weder die Formatwahl noch die Dauer der Datei gemessen, und Obsidian behandelt eine `.webm`-Datei als Video (Obsidian Sync überträgt sie nur, wenn die Video-Synchronisierung an ist).
 - **Für die Transkription (Desktop):** ein einmaliger Download der Modelle, den du in den Einstellungen bestätigst. Das Standardmodell der Spracherkennung braucht für die Geschwindigkeit eine Grafikkarte (WebGPU); ohne sie startet das Plugin mit dem kleineren Modell `Base`. Wie viel Platz jede Modellmenge braucht, steht in den Einstellungen und in der [Referenz](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/reference.md) (englisch).
 
 ## Installation

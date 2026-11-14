@@ -31,6 +31,7 @@ This is a development version (0.3.0); it is not in the community store yet.
 
 - **Obsidian 1.11.4 or newer**, desktop or mobile (iOS). Recording, import and recovery work on both; transcription and live text are desktop-only.
 - **A microphone** that Obsidian is allowed to use. The first recording asks for the permission.
+- **Recording is measured on macOS and iPhone only.** The plugin records `audio/mp4` (`.m4a`) and falls back to WebM where the platform does not offer it; on Windows, Linux and Android neither the choice of format nor the duration of the file has been measured yet, and Obsidian treats a `.webm` file as a video (Obsidian Sync only transfers it if video sync is on).
 - **For transcription (desktop):** a one-time download of the models you confirm in the settings. The default speech recognition model needs a graphics card (WebGPU) for speed; without one the plugin starts with the smaller `Base` model. How much space each model set takes is listed in the settings and in [Reference](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/reference.md).
 
 ## Install
