@@ -250,7 +250,7 @@ The button carries the reason as a tooltip, and a line above the list shows it:
 
 > The file is too large to import safely, nothing was created and the file was not touched. … / The recording is too long to import safely, …
 
-**Cause:** decoding a very long recording needs several gigabytes of memory and could make the app quit. The plugin reads the length from the file header (WAV, M4A with a duration) or, if the format does not state it, the size, and refuses before reading or decoding. The limits are 180 minutes and 500 MB on the desktop, 90 minutes and 250 MB on the iPhone (provisional).
+**Cause:** decoding a long recording needs a lot of memory (about 55 MB per minute of audio, measured on the desktop: 10 GB for 180 minutes) and could make the app quit. The plugin reads the length from the file header (WAV, M4A with a duration) or, if the format does not state it, uses the size as a stand-in, and refuses before decoding. The limits are 120 minutes (and 500 MB; 120 MB where the length is unknown) on the desktop, 30 minutes (250 MB; 30 MB) on the iPhone. The desktop figure is measured, the iPhone figure is provisional.
 
 **Fix:** split the recording or convert it to a smaller file (for example M4A at 48 kbit/s) and import again. The original is never changed.
 

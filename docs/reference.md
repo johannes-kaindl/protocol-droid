@@ -162,7 +162,7 @@ Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `dat
 | Longest transcribed recording | 90 minutes (the longest measured); a note with `duration_min` above 180 is refused before the audio is read |
 | Audio for transcription | decoded to mono, 16 kHz |
 | Import formats | `m4a`, `mp3`, `wav`, `webm`, `ogg` |
-| Import limits (provisional, not yet measured on a device) | on the desktop 180 minutes and 500 MB, on the iPhone 90 minutes and 250 MB; the length is read from the file header (WAV, M4A with a duration), otherwise only the size counts; a larger file is refused before it is read |
+| Import limits (desktop measured, iPhone provisional) | on the desktop 120 minutes and 500 MB, on the iPhone 30 minutes and 250 MB; the length is read from the file header (WAV, M4A with a duration); where the format does not state it, the size stands in for it (desktop 120 MB, iPhone 30 MB, about 128 kbit/s); a larger file is refused before it is decoded (and, over the hard size limit, before it is read). Decoding needs about 55 MB per minute of audio (desktop: 30 min 1.6 GB, 90 min 4.9 GB, 180 min 10 GB) |
 | Speaker separation | step 2.5 s, embeddings on the graphics card; about 15 seconds of one voice (recordings up to roughly nine minutes) or 30 seconds (longer ones) are needed to count as a speaker |
 | Download timeout | 15 minutes per file |
 | Live text shown | the last 1200 characters |

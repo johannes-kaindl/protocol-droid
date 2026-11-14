@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The recording follows the meeting folder when it is renamed or moved while recording (before, the recording ended as failed after about five seconds and what came after the rename was missing).
+- Import limits follow the measured memory of decoding (about 55 MB per minute of audio): desktop 120 minutes (was 180), iPhone 30 minutes (was 90, provisional); where a format does not state its length, a smaller size limit stands in for it.
+
+### Added
+
+- A button "Recover unfinished recordings" appears next to the error message after a failed recording.
+
 ## [0.3.0] — 2026-11-12
 
 ### Added

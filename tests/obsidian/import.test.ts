@@ -161,11 +161,11 @@ function wavBytes(seconds: number, byteRate = 8): ArrayBuffer {
 }
 
 describe("importAudio: Längen- und Größengrenze vor dem Dekodieren", () => {
-  const limit: ImportLimit = { maxMin: 90, maxBytes: 1000 };
+  const limit: ImportLimit = { maxMin: 90, maxBytes: 1000, maxBytesNoDuration: 1000 };
 
   it("eine zu lange WAV wird abgelehnt, ohne dass dekodiert oder etwas angelegt wird", async () => {
     const decode = vi.fn(async () => ({ samples: new Float32Array(16000), sampleRate: 16000 }));
-    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000 }, content: wavBytes(91 * 60), decode });
+    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000, maxBytesNoDuration: 1_000_000 }, content: wavBytes(91 * 60), decode });
     const r = await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps);
     expect(r).toMatchObject({ error: "too-long" });
     expect((r as { detail: string }).detail).toContain("91 min > 90 min");
@@ -174,7 +174,7 @@ describe("importAudio: Längen- und Größengrenze vor dem Dekodieren", () => {
     expect(e.notes.size).toBe(0);
   });
   it("Gegenprobe: dieselbe Datei knapp unter der Grenze wird importiert", async () => {
-    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000 }, content: wavBytes(89 * 60) });
+    const e = setup({ limit: { maxMin: 90, maxBytes: 1_000_000, maxBytesNoDuration: 1_000_000 }, content: wavBytes(89 * 60) });
     expect(await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps)).toHaveProperty("notePath");
   });
   it("eine zu große Datei wird nach stat abgelehnt, bevor sie gelesen wird", async () => {
@@ -185,7 +185,7 @@ describe("importAudio: Längen- und Größengrenze vor dem Dekodieren", () => {
     expect(read).not.toHaveBeenCalled();
   });
   it("ohne Dauer im Container (hier nur vier Bytes) entscheidet allein die Größe; eine Datei vom Gerät wird ebenso geprüft", async () => {
-    const e = setup({ limit: { maxMin: 90, maxBytes: 3 } });
+    const e = setup({ limit: { maxMin: 90, maxBytes: 3, maxBytesNoDuration: 3 } });
     const r = await importAudio({ kind: "file", name: "x.mp3", modified: new Date(MODIFIED), bytes: bytes(1, 2, 3, 4) }, e.deps);
     expect(r).toMatchObject({ error: "too-large" });
     expect(importErrorText(r as Extract<typeof r, { error: string }>)).toMatch(/nichts angelegt|nothing was created/);
