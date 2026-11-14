@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The transcript folds a repeated run of words that the model got stuck in (a loop) into one occurrence, as the live text already did.
 - A button "Recover unfinished recordings" appears next to the error message after a failed recording.
 
 ## [0.3.0] — 2026-11-12

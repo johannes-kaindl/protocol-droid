@@ -1,6 +1,7 @@
 import type { OfflineContextLike } from "../vendor/code-kit/decode-audio";
 import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../vendor/code-kit/diarization";
 import { filterBySpeech, speechRegions, type SpeechRegion } from "../vendor/code-kit/speech-regions";
+import { collapseRepeatedRuns } from "../vendor/code-kit/repeat-collapse";
 import { asrModel, DEFAULT_DIARIZE, type AssetSetId } from "../core/engine-manifest";
 import { parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
 import { qualityTimeline } from "../core/quality-timeline";
@@ -186,6 +187,8 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
       const lang = settings.meetingLanguage;
       const a = await deps.engine.transcribe(audio.pcm, { language: lang, device, modelId: model.modelId, dtype: model.dtype }, onWorker("asr"), signal);
       segments = speech !== null ? filterBySpeech(a.segments, speech) : a.segments;
+      // Whisper kann in eine Wortschleife fallen (K6, asr-base: 3 von 1207 Segmenten, eines mit 230 statt 46 Wörtern): eine hintereinander wiederholte Wortfolge wird zu einem Vorkommen, sonst bleibt der Text byte-gleich.
+      segments = segments.map((seg) => { const c = collapseRepeatedRuns(seg.text); return c.collapsed ? { ...seg, text: c.text } : seg; });
       Object.assign(timingsMs, Object.fromEntries(Object.entries(a.timingsMs).map(([k, v]) => [`asr.${k}`, v])));
     }
   } catch (e) {

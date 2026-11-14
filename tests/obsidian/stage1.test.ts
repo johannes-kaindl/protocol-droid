@@ -26,6 +26,7 @@ interface Over {
   vadProbs?: (i: number) => number;
   noVadSet?: boolean;
   maxMin?: number;
+  asrSegments?: { start: number; end: number; text: string }[];
 }
 
 function setup(over: Over = {}) {
@@ -40,7 +41,7 @@ function setup(over: Over = {}) {
   const transcribe = vi.fn(async (_pcm: Float32Array, _o: unknown, onProgress?: (p: never) => void) => {
     onProgress?.({ stage: "asr", done: 1, total: 1 } as never);
     if (over.engineError) throw new Error(over.engineError);
-    return { segments: [{ start: 0, end: 7, text: "Guten Morgen" }, { start: 9, end: 19, text: "Hallo zusammen" }], timingsMs: { totalMs: 9 } };
+    return { segments: over.asrSegments ?? [{ start: 0, end: 7, text: "Guten Morgen" }, { start: 9, end: 19, text: "Hallo zusammen" }], timingsMs: { totalMs: 9 } };
   });
   const vad = vi.fn(async (pcm: Float32Array) => ({ probs: Float32Array.from({ length: Math.ceil(pcm.length / 512) }, (_, i) => (over.vadProbs ? over.vadProbs(i) : 0.95)), frameSec: 0.032 }));
   const engine = {
@@ -90,6 +91,14 @@ describe("runStage1", () => {
     expect(e.patches).toEqual([{ transcript: `[[${FOLDER}/transkript.json]]`, language: "de", pd_stage: "transcribed" }]);
     expect(e.progress.map((p) => p.stage)).toEqual(expect.arrayContaining(["decode", "diarization", "asr", "write"]));
     expect(e.progress.at(-1)).toEqual({ stage: "write", done: 1, total: 1 });
+  });
+
+  it("eine Wortschleife des Modells wird im Transkript zu einem Vorkommen gefaltet, normaler Text bleibt byte-gleich", async () => {
+    const schleife = `Die Welt ist nicht so kreativ. ${"Die Welt ist nicht so kreativ. ".repeat(19)}`.trim();
+    const e = setup({ asrSegments: [{ start: 0, end: 7, text: schleife }, { start: 9, end: 19, text: "Ja ja, das stimmt   so." }] });
+    await e.run();
+    const t = parseTranscript(e.written.get(`${FOLDER}/transkript.json`) ?? "");
+    expect(t?.segments.map((s) => s.text)).toEqual(["Die Welt ist nicht so kreativ.", "Ja ja, das stimmt   so."]);
   });
 
   it("stufe 1 startet nicht während einer aufnahme", async () => {
