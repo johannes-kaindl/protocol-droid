@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { cwd } from "node:process";
 
 import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, clickReal, ladePluginNeu, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { Cdp, attachTo, bereiteInstanzVor, clearNotices, clickReal, ladePluginNeu, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
 import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 import { optOutPflicht } from "../../tools/obsidian-cdp/pflichtpunkte.js";
 import { capture, setWindowSize } from "../../tools/obsidian-cdp/shot.js";
@@ -147,7 +147,7 @@ function legeQuelleAn(basePath: string): { rel: string; mitKorpus: boolean; grun
   return { rel: "Quelle/signal.wav", mitKorpus: false, grund: `Prüfkorpus fehlt (${CORPUS}); PD_CORPUS_DIR setzen` };
 }
 
-/** Wählt einen Tab des Hubs: wartet, bis die Leiste sichtbar ist (eine Notiz kann die Ansicht verdecken), ihre Lage ruhig ist und der Klickpunkt auf dem Tab selbst liegt (kein Toast darüber), klickt echt und prüft
+/** Wählt einen Tab des Hubs: wartet, bis die Leiste sichtbar ist (eine Notiz kann die Ansicht verdecken) und ihre Lage ruhig ist, räumt die Meldungen (`clearNotices` der Brücke), klickt echt und prüft
  *  `aria-selected`. Ein Versuch, kein Wiederholen: schlägt er fehl, ist der Punkt rot und der Bericht nennt, was am Klickpunkt lag.
  *  Ursache des früheren „ersten Klicks kommt nicht an“ (Welle 34, n=2 von 2 mit Fangzuhörer an allen Zielen): nach dem Import steht ein Obsidian-Toast („Automatic transcription did not start …“) über dem Tab
  *  der rechten Seitenleiste; `pointerdown` bis `click` kamen an `div.notice-message` an, nicht am Tab. Der zweite Klick traf, weil der Toast nach einer Sekunde weg war. Das war der Treiber, nicht das Produkt. */
@@ -158,9 +158,8 @@ async function waehleTab(cdp: Cdp, id: "recording" | "meetings"): Promise<{ ok: 
   await pollUntil(cdp, `const b = document.querySelector(${q(sel)}); return Boolean(b) && b.getBoundingClientRect().width > 0;`, 10000, 250);
   // Die Seitenleiste fährt beim Öffnen auf; ein Klick mitten in der Bewegung trifft daneben: warten, bis die Lage zweimal gleich ist.
   await pollUntil(cdp, `const r = document.querySelector(${q(sel)}).getBoundingClientRect(); const k = Math.round(r.left) + "," + Math.round(r.top); const gleich = window.__pdLage === k; window.__pdLage = k; return gleich;`, 5000, 300);
-  // Der Klickpunkt liegt auf dem Tab (ein Toast oder eine Meldung darüber bekommt sonst den Klick); Toasts verschwinden von selbst, Frist 15 s.
-  const frei = await pollUntil<boolean>(cdp, `const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(h) && Boolean(h.closest(${q(sel)}));`, 15000, 250);
-  if (frei === null) getroffen.push(`Klickpunkt blieb 15 s verdeckt: ${await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return h ? h.tagName.toLowerCase() + "." + String(h.className).split(" ")[0] : "-";`)}`);
+  // Ein Toast über dem Tab bekäme den Klick (Ursache siehe oben): die Meldungen werden mit dem Baustein der Brücke geräumt, bevor geklickt wird.
+  await clearNotices(cdp);
   // Welche Ereignisse kommen an (Fangphase am Fenster, ALLE Ziele, nicht nur der Tab)? Unterscheidet „Klick kommt nirgends an“ von „kommt woanders an“ (etwas liegt darüber) und von „Handler ignoriert ihn“ (Produkt).
   await cdp.evaluate(`window.__pdEreignisse = [];
     if (!window.__pdZuhoerer) { window.__pdZuhoerer = true; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(t, (e) => { const el = e.target; const k = el instanceof Element ? el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.split(" ")[0] : "") : String(el); (window.__pdEreignisse ??= []).push(t + "@" + k + (e.isTrusted ? "" : "!synthetisch")); }, { capture: true }); }
@@ -168,7 +167,7 @@ async function waehleTab(cdp: Cdp, id: "recording" | "meetings"): Promise<{ ok: 
   klick.push(await clickReal(cdp, `document.querySelector(${q(sel)})`));
   const ok = (await pollUntil<boolean>(cdp, `return document.querySelector(${q(sel)})?.getAttribute("aria-selected") === "true";`, 3000, 250)) !== null;
   if (ok) return { ok, versuche: 1, klick, getroffen };
-  getroffen.push(await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); return "@" + Math.round(r.left) + "," + Math.round(r.top) + " sel=" + e.getAttribute("aria-selected") + " aktiv=" + (document.querySelector(".okit-hub-tab.is-active")?.getAttribute("data-tab") ?? "-") + " ereignisse=" + (window.__pdEreignisse ?? []).join(",") + " fokus=" + document.hasFocus() + " sichtbar=" + document.visibilityState + " aktiv=" + (document.activeElement?.tagName ?? "-") + " modale=" + document.querySelectorAll(".modal-container").length + " drueber=" + (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.className ?? "-");`));
+  getroffen.push(await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); return "@" + Math.round(r.left) + "," + Math.round(r.top) + " sel=" + e.getAttribute("aria-selected") + " aktiv=" + (document.querySelector(".okit-hub-tab.is-active")?.getAttribute("data-tab") ?? "-") + " ereignisse=" + (window.__pdEreignisse ?? []).join(",") + " fokus=" + document.hasFocus() + " sichtbar=" + document.visibilityState + " aktiv=" + (document.activeElement?.tagName ?? "-") + " modale=" + document.querySelectorAll(".modal-container").length + " notices=" + document.querySelectorAll(".notice").length;`));
   return { ok: false, versuche: 1, klick, getroffen };
 }
 
