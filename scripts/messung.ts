@@ -348,7 +348,8 @@ async function sprechertrennung(port: number, args: ReturnType<typeof parseArgs>
   const bilanz = createBilanz({ punkte: ["plugin-geladen", "laeufe-gueltig"] as const });
   const ergebnisse: Record<string, unknown>[] = [];
   try {
-    await requireVisible(cdp, { vordergrund: "nie" });
+    // Vertrag: Zweitinstanz im Vordergrund. `PD_VORDERGRUND=nehmen` holt das Fenster dafür nach vorn (Lock `--exclusive focus`); ohne den Schalter bleibt es, wie es ist, und die Lücken tragen ihren `visibilityState`.
+    await requireVisible(cdp, { vordergrund: process.env["PD_VORDERGRUND"] === "nehmen" ? "nehmen" : "nie" });
     const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
     const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
     requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
@@ -728,7 +729,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
       console.log(`▶ ${lauf}: ${truth.durationSec} s Aufnahme, Live-Text ${bereit.sichtbar ? "an" : "AUS (Modelle fehlen)"}`);
       await cdp.evaluate(`
         const p = ${P};
-        const M = window.__pdLive = { frames: 0, letzteQualitaet: null, letzterTakt: null, maxAbstandMs: 0, maxElapsedMs: 0, zustand: [], fehler: null, ende: null, folder: null, gestoppt: false };
+        const M = window.__pdLive = { frames: 0, letzteQualitaet: null, letzterTakt: null, maxAbstandMs: 0, maxElapsedMs: 0, zustand: [], fehler: null, ende: null, folder: null, gestoppt: false, t0: performance.now(), luecken: [], sichtbar: [], ersteNachricht: {} };
         window.__pdLiveUnsub = p.session.subscribe((v) => {
           if (v.model.error) M.fehler = v.model.error;
           if (M.zustand[M.zustand.length - 1] !== v.model.state) M.zustand.push(v.model.state);
@@ -738,7 +739,12 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
           if (v.model.state !== "recording" || !v.quality || v.quality === M.letzteQualitaet) return;
           M.letzteQualitaet = v.quality; M.frames++;
           const jetzt = performance.now();
-          if (M.letzterTakt !== null) M.maxAbstandMs = Math.max(M.maxAbstandMs, jetzt - M.letzterTakt);
+          if (M.letzterTakt !== null) {
+            const abstand = jetzt - M.letzterTakt;
+            M.maxAbstandMs = Math.max(M.maxAbstandMs, abstand);
+            // Jede Lücke über 500 ms mit Zeitpunkt relativ zu „Aufnahme gestartet“ (live-start geht in derselben Sekunde an den Worker) und dem Zustand der Seite.
+            if (abstand > 500) M.luecken.push({ imSek: Math.round((jetzt - M.t0) / 100) / 10, abstandMs: Math.round(abstand), sichtbar: document.visibilityState, fokus: document.hasFocus(), elapsedMs: v.model.elapsedMs });
+          }
           M.letzterTakt = jetzt;
         });
         // Diagnose: Nachrichten des Workers nach Art zählen (ein Strom, der nichts meldet, ist sonst nicht von einem stillen Strom zu unterscheiden).
@@ -746,6 +752,8 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         const alt = console.error; console.error = (...a) => { M.konsole.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ").slice(0, 300)); alt.apply(console, a); };
         M.konsoleAlt = alt;
         window.__pdLiveTimer = window.setInterval(() => {
+          const sek = Math.floor((performance.now() - M.t0) / 1000);
+          if (M.sichtbar.length <= sek) M.sichtbar.push(document.visibilityState === "visible" ? "v" : "h");
           const en = p.engine;
           if (en && !M.angehaengt.has(en)) {
             M.angehaengt.add(en);
@@ -754,7 +762,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
           const w = p.engine?.worker;
           if (!w || M.angehaengt.has(w)) return;
           M.angehaengt.add(w);
-          w.addEventListener("message", (e) => { const t = e.data?.type ?? "?"; M.nachrichten[t] = (M.nachrichten[t] ?? 0) + 1; if (t === "error" || t === "live-error") M.fehlerTexte.push(String(e.data.message).slice(0, 300)); });
+          w.addEventListener("message", (e) => { const t = e.data?.type ?? "?"; M.nachrichten[t] = (M.nachrichten[t] ?? 0) + 1; if (!(t in M.ersteNachricht)) M.ersteNachricht[t] = Math.round(performance.now() - M.t0); if (t === "error" || t === "live-error") M.fehlerTexte.push(String(e.data.message).slice(0, 300)); });
         }, 200);
         p.session.setDraft({ title: "Live ${datei} ${modell}", announced: false });
         await p.session.startFromDraft();
@@ -768,7 +776,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         if (!pending) break;
         await sleep(1000);
       }
-      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; nachrichten: Record<string, number>; fehlerTexte: string[]; aufrufe: Record<string, number>; konsole: string[]; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; arrivedSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
+      const m = await cdp.evaluate<{ frames: number; maxAbstandMs: number; maxElapsedMs: number; zustand: string[]; fehler: string | null; ende: string; folder: string | null; paused: boolean; luecken: { imSek: number; abstandMs: number; sichtbar: string; fokus: boolean; elapsedMs: number }[]; sichtbar: string[]; ersteNachricht: Record<string, number>; nachrichten: Record<string, number>; fehlerTexte: string[]; aufrufe: Record<string, number>; konsole: string[]; files: string[]; phrases: { text: string; startSec: number; endSec: number; readyAudioSec: number; arrivedSec: number; skipped: number }[]; elapsedAmEnde: number }>(`
         const p = ${P};
         await p.session.stop(); for (let i = 0; i < 100 && p.session.state() !== "done" && p.session.state() !== "failed"; i++) await new Promise((r) => setTimeout(r, 200));
         window.__pdLiveUnsub(); window.clearInterval(window.__pdLiveTimer); console.error = window.__pdLive.konsoleAlt; const M = window.__pdLive; M.ende = p.session.state(); M.angehaengt = undefined;
@@ -799,6 +807,7 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         verzoegerungenWorkerUhr,
         phrasen: m.phrases.length, verzoegerungP90Sek: p90, verzoegerungMedianSek: perzentil(verzoegerungen, 50), verzoegerungMaxSek: verzoegerungen.length > 0 ? Math.max(...verzoegerungen) : null,
         verzoegerungen, verworfenePhrasen: m.phrases[m.phrases.length - 1]?.skipped ?? 0, liveTextPausiert: m.paused,
+        luecken: m.luecken, sichtbarJeSekunde: m.sichtbar.join(""), sekundenVerdeckt: m.sichtbar.filter((x) => x === "h").length, ersteWorkerNachrichtMs: m.ersteNachricht,
         aussetzer: { ok: aussetzerOk, dauerLautFfprobeSek: dauerLaut, audioDateien, angezeigteAufnahmezeitSek: angezeigtSek, maxAbstandQualitaetsmeldungMs: Math.round(m.maxAbstandMs), meldungen: m.frames },
         wer: w?.wer ?? null, werDetail: w, phrasenListe: m.phrases, zustand: m.zustand, ende: m.ende, fehler: m.fehler, workerNachrichten: m.nachrichten, workerFehler: m.fehlerTexte, aufrufeEngine: m.aufrufe, konsoleFehler: m.konsole, kurzSek,
         validity: { korpusPruefsummen: korpusPruefung.ok, pmsetNetzteil: netzteil, pmset: pmset.split("\n").slice(0, 2).join(" | "), uptimeStart, uptimeEnde: sh("uptime", []), fremdeInstanzenStart: fremdeStart, modelleGeladen: bereit },
