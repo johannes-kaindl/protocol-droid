@@ -43,6 +43,7 @@
  * `mikrofon` (Aufgabe 10, Schritt 5; künstliches Mikrofon aus einer Korpusdatei über EXTRA_ARGS, `--datei C10`, `--verarbeitung browser,off`),
  * `live` (Aufgabe 11; künstliches Mikrofon aus `L1.wav` über EXTRA_ARGS wie bei `mikrofon`; `--modell asr-base,asr-small`, `--datei L1`; je Modell eine Aufnahme mit Live-Text, 90. Perzentil
  * von (Text bereit − Phrasenende) auf der Audio-Uhr der Aufnahme (`arrivedSec`; die Uhr des Workers, `readyAudioSec`, steht still, solange die Erkennung ihn blockiert, und bleibt nur Vergleichswert), Aussetzer laut Vertrag über `ffprobe` und Frame-Abstände, WER des Live-Textes nur berichtet),
+ * `importspeicher` (Welle 34; `--minuten 30|90|180`, ein Prozess je Länge): Spitzenspeicher des Import-Dekodierens (`decodeToMono`-Weg) für Stereo-AAC dieser Länge, RSS-Summe minus Ruhewert, Kontrollprobe auf Länge und Kanäle.
  * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
  * `$PD_MESS_DIR` (Vorgabe `~/.cache/protocol-droid-messung/`). Spätere Modi (`stufe1`, `live`) kommen mit ihren Aufgaben dazu.
 
@@ -61,7 +62,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cwd } from "node:process";
@@ -826,6 +827,83 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
   bilanz.abschluss();
 }
 
+/* ── Import: Speicherspitze von decodeToMono (Welle 34) ────────────────────────────────────────────────────────────────── */
+
+/** Eine Aufnahme von `--minuten` Minuten Stereo (AAC, 44,1 kHz, 128 kbit/s, ein Sinus) wird so dekodiert wie der Import es tut: Datei lesen, Probekopie, `decodeAudioData` auf einem
+ *  `OfflineAudioContext` mit 16 kHz, Mischen zu Mono. Die Summe der RSS aller Prozesse der Zweitinstanz wird jede halbe Sekunde gelesen (Spitze minus Ruhewert vor dem Lauf, Rezept wie
+ *  bei der Stufe 1). Ein Prozess je Länge (frischer Renderer; ein zweiter Durchlauf im selben Renderer erbte den Rest des ersten). Kontrollprobe (CORE-TEST-08): die dekodierte Länge
+ *  stimmt auf 1 % mit der erzeugten Dauer überein und der Puffer hat zwei Kanäle; sonst ist der Lauf ungültig. */
+async function importspeicher(port: number, args: ReturnType<typeof parseArgs>): Promise<void> {
+  const minuten = Number(args.value("minuten") ?? "30");
+  if (!Number.isFinite(minuten) || minuten <= 0) throw new Error("--minuten <Zahl> erwartet");
+  const bilanz = createBilanz({ punkte: ["plugin-geladen", "lauf-gueltig"] as const });
+  const cdp0 = await attachTo("workspace", port, REPO_NAME);
+  if (!cdp0) throw new Error(`Kein Obsidian-Hauptfenster auf Port ${port} für Vault „${REPO_NAME}“.`);
+  const cdp: Cdp = cdp0;
+  try {
+    await requireVisible(cdp, { vordergrund: "nie" });
+    const klar = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: REPO_NAME, sprache: "en" });
+    const vaultInfo = await cdp.evaluate<{ basePath: string; configDir: string; version: string }>(`return { basePath: app.vault.adapter.basePath, configDir: app.vault.configDir, version: navigator.userAgent };`);
+    requireEigenerBuild(join(vaultInfo.basePath, vaultInfo.configDir, "plugins", PLUGIN_ID, "main.js"), join(REPO_ROOT, "main.js"), () => undefined);
+    bilanz.record("plugin-geladen", await cdp.evaluate<boolean>(`return Boolean(${P});`), klar.hinweis);
+
+    const rel = `Quelle/import-${minuten}min.m4a`;
+    const abs = join(vaultInfo.basePath, rel);
+    mkdirSync(join(vaultInfo.basePath, "Quelle"), { recursive: true });
+    const gen = sh("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `sine=frequency=440:sample_rate=44100:duration=${Math.round(minuten * 60)}`, "-ac", "2", "-c:a", "aac", "-b:a", "128k", abs]);
+    if (gen.startsWith("FEHLER")) throw new Error(`ffmpeg: ${gen}`);
+    const dateiMb = statSync(abs).size / 1024 / 1024;
+    console.log(`▶ Import ${minuten} min Stereo, Datei ${dateiMb.toFixed(0)} MB`);
+
+    const ruhe = [rssSummeMb(), rssSummeMb(), rssSummeMb()].sort((a, b) => a - b)[1] ?? 0;
+    await cdp.evaluate(`
+      window.__pdDec = { fertig: false };
+      (async () => {
+        const t0 = performance.now();
+        try {
+          const bytes = await app.vault.adapter.readBinary(${q(rel)});
+          const kopie = bytes.slice(0); // Probekopie wie in importAudio
+          const d = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(kopie);
+          const kanaele = []; for (let i = 0; i < d.numberOfChannels; i++) kanaele.push(d.getChannelData(i));
+          const mono = new Float32Array(kanaele[0].length);
+          for (let i = 0; i < mono.length; i++) { let s = 0; for (const c of kanaele) s += c[i]; mono[i] = s / kanaele.length; }
+          window.__pdDec = { fertig: true, ms: Math.round(performance.now() - t0), samples: mono.length, rate: d.sampleRate, kanaele: d.numberOfChannels };
+        } catch (e) { window.__pdDec = { fertig: true, fehler: String(e), ms: Math.round(performance.now() - t0) }; }
+      })();
+      return true;`);
+    let spitze = ruhe;
+    const start = Date.now();
+    let letzteAusgabe = start;
+    for (;;) {
+      const rss = rssSummeMb(); if (rss > spitze) spitze = rss;
+      if (Date.now() - letzteAusgabe > 20_000) { letzteAusgabe = Date.now(); console.log(`   ${Math.round((Date.now() - start) / 1000)} s · RSS ${Math.round(rss)} MB`); }
+      const fertig = await cdp.evaluate<boolean>(`return window.__pdDec.fertig === true;`);
+      if (fertig) break;
+      if (Date.now() - start > 15 * 60_000) throw new Error("Dekodieren dauert über 15 min");
+      await sleep(500);
+    }
+    // Nach dem Ende noch zwei Sekunden lesen: die Spitze kann beim Freigeben der Kopien liegen.
+    for (let i = 0; i < 4; i++) { await sleep(500); const rss = rssSummeMb(); if (rss > spitze) spitze = rss; }
+    const r = await cdp.evaluate<{ ms: number; samples?: number; rate?: number; kanaele?: number; fehler?: string }>(`return window.__pdDec;`);
+    const erwartetSamples = minuten * 60 * 16000;
+    const gueltig = r.fehler === undefined && r.samples !== undefined && Math.abs(r.samples - erwartetSamples) / erwartetSamples < 0.01 && r.kanaele === 2 && r.rate === 16000;
+    const ergebnis = {
+      lauf: `importspeicher-${minuten}min`, minuten, dateiMb: Math.round(dateiMb), plugin: sh("git", ["rev-parse", "--short", "HEAD"]), gemessenUm: new Date().toISOString(),
+      obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version, gueltig, decodeMs: r.ms, samples: r.samples ?? null, rate: r.rate ?? null, kanaele: r.kanaele ?? null, fehler: r.fehler ?? null,
+      spitzeRssMb: Math.round(spitze), ruheRssMb: Math.round(ruhe), spitzeNettoMb: Math.round(spitze - ruhe),
+      rechnungMb: Math.round(((minuten * 60 * 16000 * 4 * 2) + (minuten * 60 * 16000 * 4)) / 1024 / 1024 + dateiMb * 2),
+      rechnung: "Stereo 16 kHz Float32 (128 KB/s) + Mono (64 KB/s) + Datei und Probekopie; die Werte im Code folgten dieser Rechnung",
+    };
+    writeFileSync(join(MESS_DIR, `${ergebnis.lauf}-${ergebnis.plugin}-${port}-${Date.now()}.json`), JSON.stringify(ergebnis, null, 1));
+    console.log(`  ${gueltig ? "gültig" : "UNGÜLTIG"} · Spitze netto ${ergebnis.spitzeNettoMb} MB (Rechnung ${ergebnis.rechnungMb} MB) · Dekodieren ${(r.ms / 1000).toFixed(1)} s${r.fehler ? ` · Fehler ${r.fehler}` : ""}`);
+    bilanz.record("lauf-gueltig", gueltig, `${minuten} min: Spitze netto ${ergebnis.spitzeNettoMb} MB, Rechnung ${ergebnis.rechnungMb} MB, Dekodieren ${(r.ms / 1000).toFixed(1)} s`);
+    rmSync(abs, { force: true });
+  } finally {
+    cdp.close();
+  }
+  bilanz.abschluss();
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const portArg = args.value("port");
@@ -838,7 +916,8 @@ async function main(): Promise<void> {
   if (modus === "stufe1") { await stufe1(port, args); return; }
   if (modus === "mikrofon") { await mikrofon(port, args); return; }
   if (modus === "live") { await live(port, args); return; }
-  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1, mikrofon, live).`);
+  if (modus === "importspeicher") { await importspeicher(port, args); return; }
+  throw new Error(`Unbekannter --modus „${modus}“ (bekannt: ladeprobe, sprechertrennung, stufe1, mikrofon, live, importspeicher).`);
 }
 
 runDriver(main);
