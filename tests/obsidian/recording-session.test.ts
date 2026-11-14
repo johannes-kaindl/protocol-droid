@@ -1208,3 +1208,75 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
     });
   });
 });
+
+describe("RecordingSession — Ordner wird während der Aufnahme umbenannt (Welle 34)", () => {
+  /** Obsidian benennt den Ordner samt Inhalt um (Notiz, Teile, Journal wandern mit); danach kommt das `rename`-Ereignis. */
+  function renameFolder(e: ReturnType<typeof setup>, from: string, to: string): void {
+    const re = (p: string): string => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+    const note = `${e.folder}/2026-11-02 1430 Sitzung.md`;
+    e.renameNote(note, re(note));
+    for (const [k, v] of [...e.mem.files]) { e.mem.files.delete(k); e.mem.files.set(re(k), v); }
+    for (const d of [...e.mem.dirs]) { e.mem.dirs.delete(d); e.mem.dirs.add(re(d)); }
+  }
+
+  it("die Aufnahme folgt dem umbenannten Ordner und endet gespeichert mit allem Audio", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1, 2);
+    await settle();
+    const neu = "Protocol Droid/Umbenannt";
+    renameFolder(e, e.folder, neu);
+    await e.session.onRename(e.folder, neu);
+    expect(e.session.activeFolder()).toBe(neu);
+    rec.emit(3);
+    rec.tail = new Blob([new Uint8Array([4])]);
+    await settle();
+    await e.session.stop();
+    await settle();
+    expect(e.last().model.state).toBe("done");
+    expect(e.last().model.error).toBeNull();
+    expect(arr(e.store.files.get(`${neu}/aufnahme.webm`))).toEqual([1, 2, 3, 4]);
+    const imAlten = [...e.mem.files.keys(), ...e.mem.dirs].filter((p) => p === e.folder || p.startsWith(`${e.folder}/`));
+    expect(imAlten).toEqual([]);
+    expect(e.notes.get(`${neu}/2026-11-02 1430 Sitzung.md`)?.frontmatter["audio"]).toEqual([`[[${neu}/aufnahme.webm]]`]);
+    expect(parseRecordingLog(new TextDecoder().decode(e.store.files.get(`${neu}/${RECORDING_LOG_FILE}`)))).not.toBeNull();
+  });
+
+  it("auch der Wurzelordner darüber darf umbenannt werden", async () => {
+    const e = setup();
+    await START(e);
+    const rec = e.recorders[0] as FakeRecorder;
+    rec.emit(1);
+    await settle();
+    const alt = "Protocol Droid";
+    const neu = "Besprechungen";
+    renameFolder(e, alt, neu);
+    await e.session.onRename(alt, neu);
+    expect(e.session.activeFolder()).toBe(`${neu}/2026-11-02 1430 Sitzung`);
+    rec.emit(2);
+    await settle();
+    await e.session.stop();
+    await settle();
+    expect(e.last().model.state).toBe("done");
+    expect(arr(e.store.files.get(`${neu}/2026-11-02 1430 Sitzung/aufnahme.webm`))).toEqual([1, 2]);
+  });
+
+  it("ein anderer Ordner oder eine Geschwisternotiz lässt die Aufnahme unberührt", async () => {
+    const e = setup();
+    await START(e);
+    await e.session.onRename("Protocol Droid/anderer", "Protocol Droid/noch-ein-anderer");
+    await e.session.onRename(`${e.folder}x`, `${e.folder}y`);
+    await e.session.onRename(`${e.folder}/2026-11-02 1430 Sitzung.md`, `${e.folder}/Neu.md`);
+    expect(e.session.activeFolder()).toBe(e.folder);
+    expect(e.last().warning).toBeNull();
+  });
+
+  it("findet das Ziel das Journal nicht, bleibt der alte Pfad und eine Meldung", async () => {
+    const e = setup();
+    await START(e);
+    await e.session.onRename(e.folder, "Protocol Droid/nirgends");
+    expect(e.session.activeFolder()).toBe(e.folder);
+    expect(e.last().warning).toMatch(/^folder-follow-failed: /);
+  });
+});

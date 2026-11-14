@@ -29,6 +29,7 @@ import { createMeetingFolder, type NoteRef } from "./meeting-folder";
 import { extensionForMime, mimeForFileName } from "../vendor/code-kit/audio-mime";
 import { errorMessage } from "../vendor/code-kit/error-message";
 import { canonVaultDir } from "../vendor/kit/vault-path";
+import { pathAfterRename } from "../vendor/code-kit/rel-path";
 import { audioFileName, logEvents, writeRecordingLog } from "./recovery";
 
 export { recoverAll } from "./recovery";
@@ -49,6 +50,7 @@ export type SessionErrorCode =
   | "note-update-failed"
   | "announce-failed"
   | "log-write-failed"
+  | "folder-follow-failed"
   | "busy";
 
 export const TIMESLICE_MS = 5000;
@@ -217,6 +219,28 @@ export class RecordingSession {
   async resume(): Promise<void> {
     if (this.model.state === "interrupted") this.epoch++;
     await this.dispatch({ type: "resume" });
+  }
+
+  /** Obsidians `rename`-Ereignis: wird der Besprechungsordner (oder ein Ordner darüber) während der Aufnahme umbenannt oder verschoben, wandert er samt
+   *  `.recording-parts` mit; das Journal schreibt ab dem nächsten Teil in den neuen Pfad (`Journal.rebase`, reiht sich hinter den laufenden Schreibvorgang ein).
+   *  Ein Teil, der genau zwischen Umbenennen und Ereignis geschrieben wird, scheitert weiter am alten Pfad (Fenster von Millisekunden, die Aufnahme endet dann als
+   *  „Failed“ mit wiederherstellbaren Teilen). Scheitert das Nachführen selbst, bleibt eine Meldung und der alte Pfad. */
+  async onRename(oldPath: string, newPath: string): Promise<void> {
+    const folder = this.folder;
+    if (folder === null) return;
+    const next = pathAfterRename(canonVaultDir(folder), canonVaultDir(oldPath), canonVaultDir(newPath));
+    if (next === null) return;
+    const j = this.journal;
+    if (j === null) {
+      this.folder = next; // Anlegen läuft noch oder die Aufnahme ist beim Zusammensetzen: der Ordner heißt jetzt so
+      return;
+    }
+    try {
+      await j.rebase(next);
+      this.folder = next;
+    } catch (e) {
+      this.setWarning(`folder-follow-failed: ${errorMessage(e)}`);
+    }
   }
 
   /** Ordner der Aufnahme, deren Journal diese Sitzung gerade hält (sonst `null`): `recoverAll` darf ihn nicht anfassen. */

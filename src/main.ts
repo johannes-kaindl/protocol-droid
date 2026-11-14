@@ -303,7 +303,10 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.registerEvent(this.app.metadataCache.on("changed", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
     this.registerEvent(this.app.vault.on("create", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
     this.registerEvent(this.app.vault.on("delete", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
-    this.registerEvent(this.app.vault.on("rename", () => { this.notifyMeetings(); }));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      void session.onRename(oldPath, file.path);
+      this.notifyMeetings();
+    }));
     this.unbinders.push(this.models.subscribe((e) => { if (e === "state") this.notifyMeetings(); }));
     this.unbinders.push(this.jobs.subscribe(() => { this.notifyMeetings(); }));
     let prev = "idle";

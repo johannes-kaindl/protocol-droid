@@ -147,26 +147,29 @@ function legeQuelleAn(basePath: string): { rel: string; mitKorpus: boolean; grun
   return { rel: "Quelle/signal.wav", mitKorpus: false, grund: `Prüfkorpus fehlt (${CORPUS}); PD_CORPUS_DIR setzen` };
 }
 
-/** Wählt einen Tab des Hubs: wartet, bis die Leiste sichtbar ist (eine Notiz kann die Ansicht verdecken), klickt echt und prüft `aria-selected`; bis zu drei Versuche, der Bericht nennt sie. */
+/** Wählt einen Tab des Hubs: wartet, bis die Leiste sichtbar ist (eine Notiz kann die Ansicht verdecken), ihre Lage ruhig ist und der Klickpunkt auf dem Tab selbst liegt (kein Toast darüber), klickt echt und prüft
+ *  `aria-selected`. Ein Versuch, kein Wiederholen: schlägt er fehl, ist der Punkt rot und der Bericht nennt, was am Klickpunkt lag.
+ *  Ursache des früheren „ersten Klicks kommt nicht an“ (Welle 34, n=2 von 2 mit Fangzuhörer an allen Zielen): nach dem Import steht ein Obsidian-Toast („Automatic transcription did not start …“) über dem Tab
+ *  der rechten Seitenleiste; `pointerdown` bis `click` kamen an `div.notice-message` an, nicht am Tab. Der zweite Klick traf, weil der Toast nach einer Sekunde weg war. Das war der Treiber, nicht das Produkt. */
 async function waehleTab(cdp: Cdp, id: "recording" | "meetings"): Promise<{ ok: boolean; versuche: number; klick: boolean[]; getroffen: string[] }> {
   const sel = `.okit-hub-tab[data-tab="${id}"]`;
   const klick: boolean[] = [];
   const getroffen: string[] = [];
-  for (let v = 1; v <= 3; v++) {
-    await pollUntil(cdp, `const b = document.querySelector(${q(sel)}); return Boolean(b) && b.getBoundingClientRect().width > 0;`, 10000, 250);
-    // Die Seitenleiste fährt beim Öffnen auf; ein Klick mitten in der Bewegung trifft daneben: warten, bis die Lage zweimal gleich ist.
-    await pollUntil(cdp, `const r = document.querySelector(${q(sel)}).getBoundingClientRect(); const k = Math.round(r.left) + "," + Math.round(r.top); const gleich = window.__pdLage === k; window.__pdLage = k; return gleich;`, 5000, 300);
-    // Welche Ereignisse kommen am Tab an (Fangphase am Dokument)? Unterscheidet „Klick kommt nicht an“ (CDP/Fokus) von „Handler ignoriert ihn“ (Produkt).
-    await cdp.evaluate(`window.__pdEreignisse = []; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) document.addEventListener(t, (e) => { const el = e.target; if (el instanceof Element && el.closest(".okit-hub-tab")) window.__pdEreignisse.push(t); }, { capture: true, once: false }); return true;`);
-    // Der erste Klick kommt nicht an (kein einziges Ereignis am Tab, 5 von 5 Läufen am 2026-11-03, 2 von 2 am 2026-11-12). Zwei Mausbewegungen auf den Tab vor dem Klick änderten daran nichts (2026-11-12,
-    // n=1: Versuch 1 blieb leer, Versuch 2 traf); die Wiederholung bleibt, bis die Ursache gefunden ist (Cockpit-Task).
-    klick.push(await clickReal(cdp, `document.querySelector(${q(sel)})`));
-    const ok = (await pollUntil<boolean>(cdp, `return document.querySelector(${q(sel)})?.getAttribute("aria-selected") === "true";`, 3000, 250)) !== null;
-    if (ok) return { ok, versuche: v, klick, getroffen };
-    getroffen.push(await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); return "@" + Math.round(r.left) + "," + Math.round(r.top) + " sel=" + e.getAttribute("aria-selected") + " aktiv=" + (document.querySelector(".okit-hub-tab.is-active")?.getAttribute("data-tab") ?? "-") + " ereignisse=" + (window.__pdEreignisse ?? []).join(",") + " fokus=" + document.hasFocus();`));
-    await sleep(1000);
-  }
-  return { ok: false, versuche: 3, klick, getroffen };
+  await pollUntil(cdp, `const b = document.querySelector(${q(sel)}); return Boolean(b) && b.getBoundingClientRect().width > 0;`, 10000, 250);
+  // Die Seitenleiste fährt beim Öffnen auf; ein Klick mitten in der Bewegung trifft daneben: warten, bis die Lage zweimal gleich ist.
+  await pollUntil(cdp, `const r = document.querySelector(${q(sel)}).getBoundingClientRect(); const k = Math.round(r.left) + "," + Math.round(r.top); const gleich = window.__pdLage === k; window.__pdLage = k; return gleich;`, 5000, 300);
+  // Der Klickpunkt liegt auf dem Tab (ein Toast oder eine Meldung darüber bekommt sonst den Klick); Toasts verschwinden von selbst, Frist 15 s.
+  const frei = await pollUntil<boolean>(cdp, `const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(h) && Boolean(h.closest(${q(sel)}));`, 15000, 250);
+  if (frei === null) getroffen.push(`Klickpunkt blieb 15 s verdeckt: ${await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return h ? h.tagName.toLowerCase() + "." + String(h.className).split(" ")[0] : "-";`)}`);
+  // Welche Ereignisse kommen an (Fangphase am Fenster, ALLE Ziele, nicht nur der Tab)? Unterscheidet „Klick kommt nirgends an“ von „kommt woanders an“ (etwas liegt darüber) und von „Handler ignoriert ihn“ (Produkt).
+  await cdp.evaluate(`window.__pdEreignisse = [];
+    if (!window.__pdZuhoerer) { window.__pdZuhoerer = true; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(t, (e) => { const el = e.target; const k = el instanceof Element ? el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.split(" ")[0] : "") : String(el); (window.__pdEreignisse ??= []).push(t + "@" + k + (e.isTrusted ? "" : "!synthetisch")); }, { capture: true }); }
+    return true;`);
+  klick.push(await clickReal(cdp, `document.querySelector(${q(sel)})`));
+  const ok = (await pollUntil<boolean>(cdp, `return document.querySelector(${q(sel)})?.getAttribute("aria-selected") === "true";`, 3000, 250)) !== null;
+  if (ok) return { ok, versuche: 1, klick, getroffen };
+  getroffen.push(await cdp.evaluate<string>(`const e = document.querySelector(${q(sel)}); const r = e.getBoundingClientRect(); return "@" + Math.round(r.left) + "," + Math.round(r.top) + " sel=" + e.getAttribute("aria-selected") + " aktiv=" + (document.querySelector(".okit-hub-tab.is-active")?.getAttribute("data-tab") ?? "-") + " ereignisse=" + (window.__pdEreignisse ?? []).join(",") + " fokus=" + document.hasFocus() + " sichtbar=" + document.visibilityState + " aktiv=" + (document.activeElement?.tagName ?? "-") + " modale=" + document.querySelectorAll(".modal-container").length + " drueber=" + (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.className ?? "-");`));
+  return { ok: false, versuche: 1, klick, getroffen };
 }
 
 interface BesprechungsKontext { basePath: string; warnungen: string[] }
@@ -650,10 +653,12 @@ async function main(): Promise<void> {
       catch (e) { return String(e); }`);
     await sleep(6000);
     const aR = await lese(cdp);
-    // Gemessen 2026-11-12 (n=1): das Journal schreibt in den alten Pfad, die Aufnahme endet als „Failed“. Entscheidend ist, ob nichts verloren geht: läuft sie noch, stoppen wir sie; sonst bieten
-    // wir die Wiederherstellung an. Danach muss die Audiodatei im umbenannten Ordner liegen und der alte Ordner wegR sein.
+    // Welle 34: die Aufnahme folgt dem Ordner (code-kit `Journal.rebase`, `RecordingSession.onRename`). Vorher (gemessen 2026-11-12, n=2) schrieb das Journal in den alten Pfad und die Aufnahme
+    // endete nach rund fünf Sekunden als „Failed“. Soll: sie läuft weiter, endet „Saved“, die Audiodatei liegt im umbenannten Ordner (nichts im alten) und ihre Dauer passt zur angezeigten Zeit.
     let wegR = "";
+    let zeitVorStoppR = "";
     if (aR.status === "Recording") {
+      zeitVorStoppR = (await lese(cdp)).time;
       await clickReal(cdp, `document.querySelector(".pd-primary")`);
       await pollUntil<boolean>(cdp, `const t = document.querySelector(".pd-status-text")?.textContent; return t === "Saved" || t === "Failed";`, 30000, 250);
       wegR = "Stopp";
@@ -669,9 +674,14 @@ async function main(): Promise<void> {
     const audioAlt = dAlt?.files.find((f) => AUDIO_DATEI.test(f)) ?? null;
     const bytesNeu = audioNeu ? await cdp.evaluate<number>(`return (await app.vault.adapter.stat(${q(audioNeu)}))?.size ?? 0;`) : 0;
     const teileNeu = neuR ? await dateien(cdp, `${neuR}/.recording-parts`) : null;
-    // Soll: kein Datenverlust, also eine Audiodatei im umbenannten Ordner (nicht im alten), nicht leer.
-    record("umbenennen-mitten-in-aufnahme", laeuftR !== null && renameFehler === "" && audioNeu !== null && bytesNeu > 0 && audioAlt === null,
-      `Umbenennen ${q(renameFehler || "ok")}, Status 6 s danach ${q(aR.status)} ${aR.time}, Weg ${wegR}, am Ende ${q(aNachR.status)} (${q(aNachR.error)}), Audio im neuen Ordner ${q(audioNeu)} ${bytesNeu} B, im alten ${q(audioAlt)} (alter Ordner ${dAlt === null ? "wegR" : q(dAlt.files)}), Teile-Ordner neu ${teileNeu === null ? "wegR" : q(teileNeu.files.length)}`);
+    const sekVorStoppR = zeitVorStoppR === "" ? null : Number(zeitVorStoppR.slice(0, 2)) * 60 + Number(zeitVorStoppR.slice(3, 5));
+    const dekR = audioNeu === null ? null : await cdp.evaluate<{ dur?: number; fehler?: string }>(`
+      try { const buf = await app.vault.adapter.readBinary(${q(audioNeu)}); const ab = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(buf); return { dur: ab.duration }; }
+      catch (e) { return { fehler: String(e) }; }`);
+    // Die Dauer liegt zwischen der Zeit vor dem Klick und dieser plus der Klick- und Nachlaufzeit (6 s); ohne das Folgen wäre sie rund 5 s (Zeit bis zum Umbenennen).
+    const dauerPasst = dekR !== null && dekR.dur !== undefined && sekVorStoppR !== null && dekR.dur >= sekVorStoppR - 1 && dekR.dur <= sekVorStoppR + 6;
+    record("umbenennen-mitten-in-aufnahme", laeuftR !== null && renameFehler === "" && aR.status === "Recording" && aNachR.status === "Saved" && audioNeu !== null && bytesNeu > 0 && audioAlt === null && dauerPasst,
+      `Umbenennen ${q(renameFehler || "ok")}, Status 6 s danach ${q(aR.status)} ${aR.time}, Weg ${wegR}, am Ende ${q(aNachR.status)} (${q(aNachR.error)}), Audio im neuen Ordner ${q(audioNeu)} ${bytesNeu} B, im alten ${q(audioAlt)} (alter Ordner ${dAlt === null ? "weg" : q(dAlt.files)}), Teile-Ordner neu ${teileNeu === null ? "weg" : q(teileNeu.files.length)}, Dauer ${q(dekR)} gegen Zeit vor dem Stopp ${q(zeitVorStoppR)}`);
 
     /* ── 6 · App-Wechsel (iPhone): Seite verdeckt, Track stumm, Rückkehr ───────────────────────────────────────── */
     console.log("6 · App-Wechsel");
