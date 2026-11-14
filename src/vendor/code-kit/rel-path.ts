@@ -1,4 +1,4 @@
-// vendored from code-kit@0.64.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.69.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The segment rules of a relative path that must stay inside a root (a vault, a sync folder, an export folder): no `..`
  *  that leaves it, no absolute path, no empty or `.` segment that makes two spellings of one file, no `\` that one platform
  *  reads as a separator and another as a name, no NUL. String logic only — it never touches a file system and never decodes
@@ -131,4 +131,12 @@ export function splitFileName(fileName: string): { stem: string; ext: string } {
   const name = fileName.slice(Math.max(fileName.lastIndexOf("/"), fileName.lastIndexOf("\\")) + 1);
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? { stem: name, ext: "" } : { stem: name.slice(0, dot), ext: name.slice(dot + 1).toLowerCase() };
+}
+
+/** Where `path` lies after the file or folder `from` was renamed or moved to `to` (the pair Obsidian's `rename` event delivers). `path` itself or any path
+ *  below it moves along (`"a/b/c"` after `a/b` → `a/x`: `"a/x/c"`); anything else, including a sibling that only shares the prefix (`"a/bc"`), returns `null`.
+ *  Plain string work on `/`-separated paths, no validation. */
+export function pathAfterRename(path: string, from: string, to: string): string | null {
+  if (path === from) return to;
+  return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
 }

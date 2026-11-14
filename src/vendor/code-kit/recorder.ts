@@ -1,4 +1,4 @@
-// vendored from code-kit@0.64.0, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.69.0, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Mikrofon aufnehmen — Mime-Aushandlung, Teile in Reihenfolge, Pegel-Frames (obsidian-frei).
  *
  *  Der Rekorder öffnet das Mikrofon, nimmt mit `MediaRecorder` in Zeitscheiben auf und liefert
@@ -54,17 +54,38 @@ export const DEFAULT_MIME_PREFERENCE: readonly string[] = [
   "audio/ogg;codecs=opus",
 ];
 
+/** The supported candidates of `preference`, one at a time, in its order. A candidate for which `isTypeSupported` throws counts as not
+ *  supported. Lazy on purpose: `negotiateMime` stops at the first hit and asks nothing further, as it always did. */
+function* supportedInOrder(isTypeSupported: (t: string) => boolean, preference: readonly string[]): Generator<string, void, undefined> {
+  for (const t of preference) {
+    let ok = false;
+    try { ok = isTypeSupported(t); } catch { ok = false; }
+    if (ok) yield t;
+  }
+}
+
 /** Der erste unterstützte Typ der Vorgabe-Liste, `null` wenn keiner geht. */
 export function negotiateMime(
   isTypeSupported: (t: string) => boolean,
   preference: readonly string[] = DEFAULT_MIME_PREFERENCE,
 ): string | null {
-  for (const t of preference) {
-    let ok = false;
-    try { ok = isTypeSupported(t); } catch { ok = false; }
-    if (ok) return t;
-  }
-  return null;
+  return supportedInOrder(isTypeSupported, preference).next().value ?? null;
+}
+
+/**
+ * ALL supported candidates of `preference`, in the order of the list (not in the order the browser would name them), without duplicates;
+ * `[]` when none is supported. A candidate for which `isTypeSupported` throws counts as not supported, the same rule as in
+ * {@link negotiateMime}, whose result is the first element of this list (or `null` for an empty one).
+ *
+ * Why a list: `MediaRecorder.isTypeSupported` sometimes says yes to a type the platform then refuses at `new MediaRecorder(stream, { mimeType })`
+ * (perlin-studio walks the supported ones until the constructor succeeds). A caller that has to fall back needs the next candidate, and
+ * `negotiateMime` only has the first. Example: `for (const mime of supportedMimes((t) => MediaRecorder.isTypeSupported(t), ["video/mp4", "video/webm"])) { try { return new MediaRecorder(stream, { mimeType: mime }); } catch { continue; } }`.
+ */
+export function supportedMimes(
+  isTypeSupported: (t: string) => boolean,
+  preference: readonly string[] = DEFAULT_MIME_PREFERENCE,
+): string[] {
+  return [...new Set(supportedInOrder(isTypeSupported, preference))];
 }
 
 export interface InputDevice { deviceId: string; label: string }

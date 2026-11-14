@@ -1,4 +1,4 @@
-// vendored from code-kit@0.64.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.69.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
@@ -57,6 +57,7 @@ export interface FinalizedSegment {
 }
 
 export interface Journal {
+  /** The recording folder the journal currently writes into; changes after {@link Journal.rebase}. */
   readonly dir: string;
   readonly manifest: Readonly<JournalManifest>;
   /** Starts a segment and returns its index (from 1). `offsetMs` (recording time at the start) is kept in the manifest; the caller books a matching `segment` event itself if it wants one. */
@@ -64,6 +65,11 @@ export interface Journal {
   /** Writes the part, then the manifest: after a crash the manifest never lists a part that is not on disk. */
   appendPart(segment: number, data: ArrayBuffer): Promise<void>;
   event(kind: JournalEventKind, offsetMs: number): Promise<void>;
+  /** The recording folder was renamed or moved to `newDir` (`""` = store root) while the journal is open: from the next write on, the
+   *  journal writes there. Queued behind the writes that are already running, so no write lands half in the old and half in the new
+   *  folder. Checks that `newDir` holds this journal's manifest (the folder moved WITH its `.recording-parts`) and throws otherwise,
+   *  keeping the old `dir`. */
+  rebase(newDir: string): Promise<void>;
   /** `fileFor` returns a file NAME relative to the recording folder. `[]` means the recording contained no audio data (no segment had
    *  a part; the journal is removed): callers must surface this as an error. */
   finalize(fileFor: (segment: number, mimeType: string) => string): Promise<FinalizedSegment[]>;
@@ -228,14 +234,14 @@ async function finalizeSegments(
 
 /** Starts a journal in the recording folder `dir` (`""` = store root). Throws if a journal is already there: an unfinished
  *  recording is recovered with {@link recoverJournal}, never clobbered. */
-export async function openJournal(store: BinaryStore, dir: string, now: () => Date): Promise<Journal> {
-  const jdir = journalPath(dir);
+export async function openJournal(store: BinaryStore, initialDir: string, now: () => Date): Promise<Journal> {
+  let dir = initialDir;
+  let jdir = journalPath(dir);
   if (await store.exists(jdir)) throw new Error(`chunk-journal: ${dir === "" ? "the store root" : dir} already holds an unfinished recording (${jdir}); recover it first`);
   if (dir !== "" && !(await store.exists(dir))) await store.mkdir(dir);
   await store.mkdir(jdir);
   const manifest: JournalManifest = { version: 1, startedAt: now().toISOString(), segments: [], events: [] };
-  const manifestPath = join(jdir, MANIFEST_FILE);
-  const saveManifest = (): Promise<void> => store.writeBinary(manifestPath, encodeManifest(manifest));
+  const saveManifest = (): Promise<void> => store.writeBinary(join(jdir, MANIFEST_FILE), encodeManifest(manifest));
   await saveManifest();
 
   // One write at a time: a caller that does not await `appendPart` must not interleave two manifest writes.
@@ -251,8 +257,17 @@ export async function openJournal(store: BinaryStore, dir: string, now: () => Da
   const currentSegment = (): number => manifest.segments[manifest.segments.length - 1]?.index ?? 0;
 
   return {
-    dir,
+    get dir(): string {
+      return dir;
+    },
     manifest,
+    rebase: (newDir) =>
+      serial(async () => {
+        const next = journalPath(newDir);
+        if (!(await store.exists(join(next, MANIFEST_FILE)))) throw new Error(`chunk-journal: ${newDir === "" ? "the store root" : newDir} does not hold this journal (${join(next, MANIFEST_FILE)} is missing)`);
+        dir = newDir;
+        jdir = next;
+      }),
     beginSegment: (mimeType, offsetMs) =>
       serial(async () => {
         const index = manifest.segments.length + 1;
