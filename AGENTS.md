@@ -28,7 +28,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - `npm run gate` lintet (Zero Warnings), prüft Typen, testet, prüft die Reinheit und baut; Pflicht vor jedem Commit.
 - `npm run lint`, `npm test`, `npm run check:pure`, `npm run build` einzeln; `npm run typecheck:test` prüft `tests/`.
 - `tools/sync-kit.sh` vendort neu, `tools/sync-kit.sh --check` vergleicht nur (Exit 1 bei Abweichung); Ablauf `../tools/kit-sync/README.md`.
-- `node scripts/upload-assets.mjs <tag>` lädt `dist-assets/` an das Forgejo-Release; `node scripts/verify-assets.mjs [tag]` lädt danach jede Datei des Manifests anonym und vergleicht Größe und SHA-256.
+- `npm run assets:upload <tag>` (Dach-Skript `../tools/release/upload-assets.mjs`) lädt `dist-assets/` an das Forgejo-Release; `npm run assets:verify [tag]` (`../tools/release/verify-assets.mjs`) lädt danach jede Datei des Manifests anonym und vergleicht Größe und SHA-256.
 - `npm run deploy` baut und kopiert `main.js`, `manifest.json`, `styles.css` nach `$OBSIDIAN_PLUGIN_DIR`.
 - `npm run smoke:gui -- --port <port>` fährt den GUI-Smoke gegen eine Zweitinstanz mit künstlichem Mikrofon (Rezept im Kopf von `scripts/gui-smoke.ts`; Aufruf über `../tools/obsidian-cdp/messlauf.sh` mit `EXTRA_ARGS`); `npm run fixture:smoke` erzeugt `fixtures/smoke/signal.wav` (nicht getrackt).
 - `python3 ../tools/treiber_check.py` und `python3 ../tools/template_drift_check.py` prüfen Treiber und Vorlagen-Dateien des Dachs.
