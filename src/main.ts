@@ -182,7 +182,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       importFile: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
       subscribe: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
     });
-    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings));
+    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings, () => { void this.recoverWithNotice(); }));
     this.bindMeetingChanges(session);
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);

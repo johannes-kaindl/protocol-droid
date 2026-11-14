@@ -3,7 +3,9 @@ import type { QualityKind } from "../../src/vendor/code-kit/audio-quality";
 import { setLang } from "../../src/vendor/code-kit/i18n";
 import { STRINGS, t } from "../../src/i18n/strings";
 import { formatElapsed } from "../../src/vendor/code-kit/elapsed";
-import { errorText, hintKey, levelFraction, statusLook } from "../../src/obsidian/recording-panel";
+import { RecordingPanel, errorText, hintKey, levelFraction, statusLook } from "../../src/obsidian/recording-panel";
+import { makeFakeEl } from "../vendor/kit/obsidian-mock";
+import type { RecordingSession, SessionView } from "../../src/obsidian/recording-session";
 import type { SessionState } from "../../src/core/session-machine";
 
 const KINDS: QualityKind[] = ["silent", "too-quiet", "noisy", "clipping", "no-speech"];
@@ -33,7 +35,7 @@ describe("recording-panel Formatierer", () => {
   });
 
   it("errorText übersetzt jeden Fehlercode, hängt das Detail an und fällt bei Unbekanntem zurück", () => {
-    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed", "announce-failed", "log-write-failed", "busy"]) {
+    for (const code of ["permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed", "announce-failed", "log-write-failed", "folder-follow-failed", "busy"]) {
       expect(errorText(code), code).toBe(t(`error.${code}` as never));
     }
     expect(errorText("write-failed: disk full")).toBe(`${t("error.write-failed")} (disk full)`);
@@ -59,5 +61,50 @@ describe("recording-panel Formatierer", () => {
     expect(statusLook("recording", true)).toEqual({ cls: "is-warning", icon: "alert-triangle" });
     expect(statusLook("failed", false).cls).toBe("is-error");
     expect(statusLook("starting", false).cls).toBe("is-checking");
+  });
+});
+
+describe("RecordingPanel — Knopf „Unfertige Aufnahmen wiederherstellen“", () => {
+  function mountWith(recover: (() => void) | undefined) {
+    let push!: (v: SessionView) => void;
+    const session = {
+      getDraft: () => ({ title: "", announced: false }),
+      setDraft: () => undefined,
+      subscribe: (fn: (v: SessionView) => void) => { push = fn; return () => undefined; },
+    } as unknown as RecordingSession;
+    const el = makeFakeEl();
+    new RecordingPanel(session, () => undefined, undefined, recover).mount(el);
+    const view = (state: SessionView["model"]["state"], error: string | null = null): SessionView => ({
+      model: { state, segment: 0, elapsedMs: 0, error } as SessionView["model"], quality: null, folder: null, notePath: null, warning: null,
+    });
+    return { el, push: (state: SessionView["model"]["state"], error?: string | null) => { push(view(state, error ?? null)); } };
+  }
+  const hidden = (el: ReturnType<typeof makeFakeEl>): boolean => String(el.querySelector(".pd-recover")?.className ?? "").includes("pd-hidden");
+
+  it("erscheint nur im Zustand „failed“ und ruft den Wirt", () => {
+    let calls = 0;
+    const { el, push } = mountWith(() => { calls++; });
+    push("idle");
+    expect(el.querySelector(".pd-recover")?.textContent).toBe(t("recording.recover"));
+    expect(hidden(el)).toBe(true);
+    push("recording");
+    expect(hidden(el)).toBe(true);
+    push("failed", "write-failed: disk full");
+    expect(hidden(el)).toBe(false);
+    el.querySelector(".pd-recover")?.click();
+    expect(calls).toBe(1);
+    push("idle");
+    expect(hidden(el)).toBe(true);
+  });
+
+  it("ohne Wirt gibt es den Knopf nicht", () => {
+    const { el, push } = mountWith(undefined);
+    push("failed");
+    expect(el.querySelector(".pd-recover")).toBeNull();
+  });
+
+  it("der Text steht in DE und EN", () => {
+    expect(STRINGS.en["recording.recover"]).toBeTruthy();
+    expect(STRINGS.de["recording.recover"]).toBeTruthy();
   });
 });

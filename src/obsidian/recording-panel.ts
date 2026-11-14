@@ -14,7 +14,7 @@ export function hintKey(kind: QualityKind): StringKey {
 
 const ERROR_CODES = [
   "permission-denied", "no-device", "unsupported", "start-failed", "write-failed", "no-audio", "finalize-failed", "note-update-failed",
-  "announce-failed", "log-write-failed", "busy",
+  "announce-failed", "log-write-failed", "folder-follow-failed", "busy",
 ] as const;
 
 /** Übersetzt `model.error` (`"<code>"` oder `"<code>: <Detail>"`, siehe SessionErrorCode) in Nutzertext; das Detail hängt in Klammern an. */
@@ -127,6 +127,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
   private shownNote: string | null = null;
   private primary!: HTMLButtonElement;
   private secondary!: HTMLButtonElement;
+  private recoverBtn: HTMLButtonElement | null = null;
   private shownIcon = "";
   private shownHints = "";
   private last: SessionView | null = null;
@@ -143,6 +144,8 @@ export class RecordingPanel implements HubPanel<"recording"> {
     private readonly session: RecordingSession,
     private readonly openNote: (path: string) => void = () => undefined,
     private readonly live?: LivePanelDeps,
+    /** Stellt unfertige Aufnahmen wieder her (Befehl „Unfertige Aufnahmen wiederherstellen“). Fehlt es, gibt es keinen Knopf. */
+    private readonly recover?: () => void,
   ) {}
 
   mount(container: HTMLElement): void {
@@ -189,6 +192,11 @@ export class RecordingPanel implements HubPanel<"recording"> {
     });
 
     this.errorEl = root.createDiv({ cls: "pd-error", attr: { role: "alert" } });
+    if (this.recover !== undefined) {
+      // Nach einem Fehler liegen die Teile der Aufnahme noch im Ordner: der Weg zurück steht neben der Meldung, nicht nur in der Befehlspalette (Reste aus Plan 1).
+      this.recoverBtn = root.createEl("button", { cls: "pd-recover pd-hidden", text: t("recording.recover") });
+      this.recoverBtn.addEventListener("click", () => { this.recover?.(); });
+    }
     root.createEl("h4", { cls: "pd-hints-heading", text: t("recording.hintsHeading") });
     this.hintsEl = root.createEl("ul", { cls: "pd-hints" });
 
@@ -306,6 +314,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
     const err = errorText(m.error ?? v.warning);
     this.errorEl.setText(err ?? "");
     this.errorEl.toggleClass("pd-hidden", err === null);
+    this.recoverBtn?.toggleClass("pd-hidden", m.state !== "failed");
 
     const hintKeys = findings.map(hintKey);
     const sig = hintKeys.join("|");
