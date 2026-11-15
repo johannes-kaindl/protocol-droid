@@ -49,6 +49,8 @@ export type WorkerRequest =
   | { type: "vad"; id: number; pcm: Float32Array }
   | { type: "transcribe"; id: number; pcm: Float32Array; options: TranscribeOptions }
   | { type: "live-start"; options: LiveOptions }
+  /** Lädt das Live-Modell vor, ohne einen Strom zu starten (Panel geöffnet, Schalter eingeschaltet): die erste Phrase wartet dann nicht auf das Aufwärmen. */
+  | { type: "live-warm"; options: LiveOptions }
   | { type: "live-feed"; pcm: Float32Array }
   | { type: "live-stop" }
   | { type: "cancel"; id: number };

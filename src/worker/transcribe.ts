@@ -3,7 +3,7 @@
 // gelesen (`chunk_length_s`, `stride_length_s`); die Zeiten liegen danach auf der Achse des ganzen Audios.
 import { pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/transformers";
 import type { TranscribeOptions } from "../core/worker-protocol";
-import { asrChunkCount, asrChunksToSegments, trackGenerateWindows, type AsrChunk } from "../vendor/code-kit/asr-chunks";
+import { asrChunkCount, asrChunksToSegments, tolerateEmptyDecode, trackGenerateWindows, type AsrChunk } from "../vendor/code-kit/asr-chunks";
 import type { TimedText } from "../vendor/code-kit/diarization";
 
 const SAMPLE_RATE = 16000;
@@ -23,7 +23,10 @@ export class Transcriber {
     if (this.pipe === null || this.key !== key) {
       await this.pipe?.dispose();
       this.pipe = null;
-      this.pipe = await pipeline("automatic-speech-recognition", o.modelId, { device: o.device, dtype: o.dtype });
+      const pipe = await pipeline("automatic-speech-recognition", o.modelId, { device: o.device, dtype: o.dtype });
+      // Ein Fenster mit Zeitstempel-Paar ohne Text lässt `_decode_asr` an `decode([])` scheitern (K5 mit asr-base): leeres Token-Array = leerer Text (code-kit `tolerateEmptyDecode`).
+      tolerateEmptyDecode((pipe as unknown as { tokenizer?: Parameters<typeof tolerateEmptyDecode>[0] }).tokenizer);
+      this.pipe = pipe;
       this.key = key;
     }
     return this.pipe;

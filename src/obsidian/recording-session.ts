@@ -105,6 +105,8 @@ export interface LiveVad {
   /** `resume`: Fortsetzen nach einer Unterbrechung (Segment ≥ 1), der Live-Text derselben Aufnahme bleibt stehen (P6 k2). */
   start(opts?: { resume: boolean }): void;
   feed(block: Float32Array): void;
+  /** Lädt das Live-Modell vor dem Aufnahmestart vor (Panel geöffnet, Live-Text eingeschaltet); ohne Live-Text geschieht nichts. */
+  warm?(): void;
   /** Der PCM-Abgriff kam nicht zustande (kein AudioWorklet, Frist, Ablehnung): die Aufnahme läuft ohne Modell-Urteil weiter, der Live-Text meldet die Pause. */
   unavailable?(reason: string): void;
   stop(): void;

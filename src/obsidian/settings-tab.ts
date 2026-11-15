@@ -24,6 +24,8 @@ export interface SettingsHost {
   workRunning?(): boolean;
   /** Meldet jede Änderung, die `workRunning` betreffen kann; Gibt die Abmeldung zurück. */
   subscribeWork?(fn: () => void): () => void;
+  /** Lädt das Live-Modell vor, wenn der Live-Text eingeschaltet wird (die erste Phrase wartet dann nicht auf das Aufwärmen). */
+  warmLiveText?(): void;
 }
 
 type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
@@ -100,6 +102,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     if (key === "keepScreenOn" || key === "autoTranscribe" || key === "modelVad" || key === "liveText") {
       this.host.settings[key] = Boolean(value);
       await this.host.saveSettings();
+      if (key === "liveText" && value === true) this.host.warmLiveText?.();
     }
   }
 

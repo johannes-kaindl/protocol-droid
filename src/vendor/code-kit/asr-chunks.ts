@@ -1,4 +1,4 @@
-// vendored from code-kit@0.69.0, src/ts/pure/asr-chunks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.73.0, src/ts/pure/asr-chunks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), lifted out of protocol-droid's worker (`chunkCount`, `chunksToSegments`): the pure arithmetic around Whisper's
 // long-form mode of transformers.js (`chunk_length_s` / `stride_length_s` and `return_timestamps: true`). The pipeline itself stays with the caller.
 import type { TimedText } from "./diarization";
@@ -47,6 +47,26 @@ export function trackGenerateWindows(
   };
   return () => {
     model.generate = original;
+  };
+}
+
+/** Anything with a `decode` method, such as `pipeline.tokenizer` of transformers.js. */
+export interface DecodeLike {
+  decode(ids: unknown, args?: unknown): string;
+}
+
+/** Hooks `tokenizer.decode`: an EMPTY ARRAY of token ids decodes to `""` instead of reaching the original; everything else is passed through
+ *  unchanged (same `this`, same arguments). Returns the undo function, or `null` when the tokenizer has no `decode` (library changed: no guard,
+ *  nothing broken) — the same shape as {@link trackGenerateWindows}. Why (reported by protocol-droid, 2026-11-15, reproduced there in Node with
+ *  the real tokenizer, not measured in code-kit): transformers.js 4.3.2 calls `decode([])` in `_decode_asr` (`tokenization_whisper.js:200`) when a
+ *  Whisper window holds a pair of timestamps without text between them (tokens `[50364, 50374]`), and `decode` throws "token_ids must be a
+ *  non-empty array of integers"; a 60-minute recording then failed as a whole. A typed array or a tensor is not an array and is passed through. */
+export function tolerateEmptyDecode(tokenizer: Partial<DecodeLike> | undefined): (() => void) | null {
+  if (tokenizer === undefined || typeof tokenizer.decode !== "function") return null;
+  const original = tokenizer.decode;
+  tokenizer.decode = (ids: unknown, args?: unknown): string => (Array.isArray(ids) && ids.length === 0 ? "" : original.call(tokenizer, ids, args));
+  return () => {
+    tokenizer.decode = original;
   };
 }
 

@@ -12,7 +12,7 @@ export interface LiveVadEnv {
   useVerdict?(): boolean;
   /** Live-Text; fehlt er oder ist er aus, ist der Strom nur das Sprachurteil. */
   text?: LiveText;
-  engine(): Pick<EngineHost, "ensure" | "liveStart" | "liveFeed" | "liveStop"> | null;
+  engine(): Pick<EngineHost, "ensure" | "liveStart" | "liveFeed" | "liveStop"> & Partial<Pick<EngineHost, "liveWarm">> | null;
   /** Uhr in ms; dieselbe wie die der Sitzung (`deps.now().getTime()`). */
   now(): number;
   createContext(): AudioContext;
@@ -62,6 +62,12 @@ export function createLiveVad(env: LiveVadEnv): LiveVad {
         text?.fail(e);
         console.error("protocol-droid: model VAD could not start, the energy gate stays in charge", e);
       });
+    },
+    warm() {
+      const asr = env.text !== undefined && env.text.enabled() ? env.text.asr() : null;
+      const engine = env.engine();
+      if (asr === null || engine?.liveWarm === undefined) return;
+      engine.liveWarm(asr.set, asr.options).catch((e: unknown) => { console.warn("protocol-droid: live model warm-up skipped", e); });
     },
     unavailable(reason) {
       env.text?.fail(new Error(reason));

@@ -41,7 +41,7 @@
  *
  * Modi (`--modus`): `ladeprobe` (Aufgabe 3), `sprechertrennung` (Aufgabe 4; `--konfig all|<schritt>-<gerät>[,…]`, `--korpus K1,K2,...`, `--zusatz`),
  * `mikrofon` (Aufgabe 10, Schritt 5; künstliches Mikrofon aus einer Korpusdatei über EXTRA_ARGS, `--datei C10`, `--verarbeitung browser,off`),
- * `live` (Aufgabe 11; künstliches Mikrofon aus `L1.wav` über EXTRA_ARGS wie bei `mikrofon`; `--modell asr-base,asr-small`, `--datei L1`; je Modell eine Aufnahme mit Live-Text, 90. Perzentil
+ * `live` (Aufgabe 11; künstliches Mikrofon aus `L1.wav` über EXTRA_ARGS wie bei `mikrofon`; `--modell asr-base,asr-small`, `--datei L1`, `--aufwaermen <Sek>` (Vorgabe 20: Schalter an, Panel-Aufwärmen, dann Wartezeit vor dem Aufnahmestart; 0 = ohne); je Modell eine Aufnahme mit Live-Text, 90. Perzentil
  * von (Text bereit − Phrasenende) auf der Audio-Uhr der Aufnahme (`arrivedSec`; die Uhr des Workers, `readyAudioSec`, steht still, solange die Erkennung ihn blockiert, und bleibt nur Vergleichswert), Aussetzer laut Vertrag über `ffprobe` und Frame-Abstände, WER des Live-Textes nur berichtet),
  * `importspeicher` (Welle 34; `--minuten 30|90|180`, ein Prozess je Länge): Spitzenspeicher des Import-Dekodierens (`decodeToMono`-Weg) für Stereo-AAC dieser Länge, RSS-Summe minus Ruhewert, Kontrollprobe auf Länge und Kanäle.
  * `stufe1` (Aufgabe 9; Matrix: `--asr asr-small:wasm,asr-small-webgpu:webgpu` auf `--korpus K1` mit WER und Echtzeitfaktor; voll: `--voll --asr <id>:<gerät> --korpus K5,K6`). Ausgabe je Lauf als JSON unter
@@ -682,6 +682,9 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
   const modelle = (args.value("modell") ?? "asr-base,asr-small").split(",").filter(Boolean);
   /** Diagnose: kürzere Aufnahme als die Datei; so ein Lauf ist nie gültig. */
   const kurzSek = args.value("sekunden") !== undefined ? Number(args.value("sekunden")) : null;
+  /** Aufwärmen wie beim Nutzer: Schalter ist an, das Panel wird geöffnet (`warmLiveText`), erst nach dieser Wartezeit beginnt die Aufnahme. 0 = ohne Aufwärmen (Vergleichslauf zum Stand vor der Änderung). */
+  const aufwaermSek = args.value("aufwaermen") !== undefined ? Number(args.value("aufwaermen")) : 20;
+  if (!Number.isFinite(aufwaermSek) || aufwaermSek < 0) throw new Error("--aufwaermen <Sekunden ≥ 0> erwartet");
   for (const m of modelle) if (!ASR_MODELS.some((a) => a.id === m)) throw new Error(`Unbekanntes --modell „${m}“ (bekannt: ${ASR_MODELS.map((a) => a.id).join(", ")})`);
   const truth = JSON.parse(readFileSync(join(CORPUS, `${datei}.truth.json`), "utf8")) as Truth & { language?: string; lang?: string };
   const sprache = (truth.lang ?? truth.language ?? "de") === "en" ? "en" : "de";
@@ -728,6 +731,17 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
         return { sichtbar: p.liveText.state().visible === true, vad: p.vadComplete === true };
       `);
       console.log(`▶ ${lauf}: ${truth.durationSec} s Aufnahme, Live-Text ${bereit.sichtbar ? "an" : "AUS (Modelle fehlen)"}`);
+      // Aufwärmen vor dem Aufnahmestart (Kontrollprobe: `liveWarm` wurde gerufen und ist ohne Fehler zurückgekehrt; sonst ist der Lauf kein Lauf mit Aufwärmen).
+      const aufwaermen = await cdp.evaluate<{ gerufen: number; fehler: string | null }>(`
+        const p = ${P};
+        const W = { gerufen: 0, fehler: null };
+        const en = p.engine;
+        const f = en.liveWarm.bind(en);
+        en.liveWarm = (...a) => { W.gerufen++; return f(...a).catch((e) => { W.fehler = String(e?.message ?? e); throw e; }); };
+        if (${aufwaermSek} > 0) { p.warmLiveText(); await new Promise((r) => setTimeout(r, ${aufwaermSek * 1000})); }
+        en.liveWarm = f;
+        return W;
+      `);
       await cdp.evaluate(`
         const p = ${P};
         const M = window.__pdLive = { frames: 0, letzteQualitaet: null, letzterTakt: null, maxAbstandMs: 0, maxElapsedMs: 0, zustand: [], fehler: null, ende: null, folder: null, gestoppt: false, t0: performance.now(), luecken: [], sichtbar: [], ersteNachricht: {} };
@@ -799,10 +813,13 @@ async function live(port: number, args: ReturnType<typeof parseArgs>): Promise<v
       // Das Mikrofon spielt die Datei nach dem Ende von vorn: nur Phrasen, die innerhalb der Dauer der Datei beginnen, gehören zur WER.
       const hypothese = m.phrases.filter((x) => x.startSec < truth.durationSec).map((x) => x.text).join(" ");
       const w = hypothese !== "" ? wer(referenz, hypothese) : null;
-      const gueltig = m.fehler === null && m.ende === "done" && m.frames > 0 && bereit.sichtbar && bereit.vad && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0 && m.phrases.length > 0 && kurzSek === null;
+      // Kontrollproben (CORE-TEST-08): das Mikrofon hat die Datei `datei` gespielt (Dauer der Aufnahme ≥ Dauer der Datei, WER weit unter dem, was das Tonsignal des Smokes ergibt: 0,98), und das Aufwärmen lief, wenn es verlangt war.
+      const mikrofonOk = kurzSek !== null || (dauerLaut !== null && dauerLaut >= truth.durationSec - 2 && w !== null && w.wer <= 0.6);
+      const aufwaermenOk = aufwaermSek === 0 || (aufwaermen.gerufen === 1 && aufwaermen.fehler === null);
+      const gueltig = mikrofonOk && aufwaermenOk && m.fehler === null && m.ende === "done" && m.frames > 0 && bereit.sichtbar && bereit.vad && korpusPruefung.ok && netzteil && fremdeStart.length === 0 && fremdeInstanzen(port).length === 0 && m.phrases.length > 0 && kurzSek === null;
       const traegt = gueltig && !m.paused && p90 !== null && p90 <= 3.0 && aussetzerOk;
       const ergebnis = {
-        lauf, korpus: datei, modell, geraet: (ASR_MODELS.find((a) => a.id === modell)?.devices[0]) ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
+        lauf, korpus: datei, aufwaermSek, aufwaermen, mikrofonOk, modell, geraet: (ASR_MODELS.find((a) => a.id === modell)?.devices[0]) ?? null, plugin: commit, gemessenUm: new Date().toISOString(),
         obsidian: vaultInfo.version.match(/Obsidian\/[\d.]+/)?.[0] ?? vaultInfo.version, gueltig, traegt, wallMs,
         uhr: "Verzögerung = arrivedSec − phraseEndSec: Audio-Uhr des Renderers (an den Worker gelieferte Samples / 16000) beim Eintreffen des Textes minus Phrasenende auf der Audioachse; die Wanduhr (wallMs) geht nicht ein, ein blockierter Worker zählt mit. Vergleich: verzoegerungenWorkerUhr (readyAudioSec, blind für den Rückstand)",
         verzoegerungenWorkerUhr,

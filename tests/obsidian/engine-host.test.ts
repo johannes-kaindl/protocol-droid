@@ -117,6 +117,18 @@ describe("EngineHost", () => {
     expect(store.verifiedReads).toHaveLength(4); // nichts zweimal gelesen, solange der Worker läuft
   });
 
+  it("liveWarm lädt die Menge und schickt danach live-warm; mit laufendem Strom tut es nichts", async () => {
+    const { host, workers } = make();
+    const options = { vad: true, model: "asr-small" as const, device: "wasm" as const, language: "de", modelId: "org/asr-small", dtype: { encoder_model: "q8" as const, decoder_model_merged: "q8" as const } };
+    await host.liveWarm("asr-small", options);
+    const sent = workers[0]?.sent.map((m) => m.type) ?? [];
+    expect(sent).toEqual(["init", "load", "live-warm"]);
+    expect(workers[0]?.sent[2]).toEqual({ type: "live-warm", options });
+    host.liveStart({ vad: true }, () => undefined);
+    await host.liveWarm("asr-small", options);
+    expect(workers[0]?.sent.filter((m) => m.type === "live-warm")).toHaveLength(1);
+  });
+
   it("remove beendet den worker (er hält die Modelle) und lässt Dateien anderer vollständiger Mengen im Speicher", async () => {
     const { host, store, workers } = make();
     await host.ensure(["runtime", "diarization"]);

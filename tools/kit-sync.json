@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.75.0"
+      "ref": "0.92.0"
     },
     "code-kit": {
-      "ref": "0.69.0"
+      "ref": "0.73.0"
     }
   },
   "targets": [
@@ -61,10 +61,17 @@
       "modules": [
         "frontmatter-patch",
         "frontmatter",
-        {
-          "name": "vault-path",
-          "ref": "0.78.0"
-        }
+        "vault-path"
+      ],
+      "rewrite": [
+        [
+          "../vendor/code-kit/pure/",
+          "../code-kit/"
+        ],
+        [
+          "../pure/",
+          "./"
+        ]
       ]
     },
     {
@@ -79,7 +86,9 @@
         "folder-suggest",
         "stream-area",
         "clipboard",
-        "clock"
+        "clock",
+        "setting-body-host",
+        "copy-button"
       ],
       "rewrite": [
         [
@@ -101,6 +110,7 @@
       "source": "obsidian-kit",
       "from": "src/testing",
       "modules": [
+        "kit-css",
         "obsidian-mock"
       ]
     }

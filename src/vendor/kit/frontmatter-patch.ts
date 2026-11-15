@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.75.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.92.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter-patch.ts — eigene Frontmatter-Felder setzen, fremde Zeilen byte-gleich lassen. Kein obsidian-Import.
 //
 // Zusammengeführt aus zwei unabhängigen Fassungen desselben Vorgangs (Diachronic wäre die dritte):
@@ -34,11 +34,29 @@
 //     `x + 1` ergibt `6`, `6`, `1`, `8`, nie eine Verkettung wie `5.1`; `12.50` zeigt `12.5`), die Sortierung ist numerisch (`0`, `5`, `5`, `7`, `12.5`), `"DE98"` bleibt Text. Dieselbe Lesart wie js-yaml und Obsidian: die Regex bleibt.
 // Grenzen, bewusst wie im Kit-Parser: ein Schlüssel muss `[A-Za-z0-9_][\w .-]*` sein (ein Schlüssel mit Umlaut wird nicht gefunden,
 // also angehängt, nicht ersetzt — `invalid-key` fängt ihn deshalb schon beim Setzen ab); Kommentare auf der Zeile eines gesetzten
-// Schlüssels gehen mit der Zeile verloren; ein Block-Skalar (`|`, `>`) wird gemeldet, nicht ersetzt.
+// Schlüssels gehen mit der Zeile verloren; ein Block-Skalar (`|`, `>`, auch hinter Tag oder Anker: `!!str |`, `&z >`) wird gemeldet, nicht ersetzt.
+//
+// Das Ende eines Werts bestimmt der Leser selbst (Welle 34, Paket 12; vorher beendete die erste nicht eingerückte Zeile den Wert und `set`/`remove` schnitten Listen mit Leerzeile oder Kommentar an, gemessen: 16 von 22 Formen
+// gegen js-yaml falsch): ein einfacher oder leerer Wert reicht über alle eingerückten Zeilen; Leerzeilen und Kommentare auf Spalte 0 gehören dazu, wenn danach eine Fortsetzung folgt (sonst stehen sie vor dem nächsten Schlüssel);
+// bei leerem Wert zählen auch Listenpunkte auf Spalte 0. Ein gequoteter Wert reicht bis zur schließenden Quote, ein Flow-Wert (`[`, `{`) bis zur schließenden Klammer, beides über Zeilen hinweg (Quotes und Kommentare in der Klammer
+// werden übersprungen, ein `'` öffnet nur am Tokenanfang). Schließt eine Quote oder Klammer bis zum Blockende nicht, ist das Ende nicht bestimmbar: der Schlüssel wird verweigert (`unparseable` mit `key`), die übrigen Schlüssel
+// bleiben bearbeitbar. Gequotete Schlüssel (`"t":`, `'t':`) sind der Schlüssel `t`. Maßstab ist js-yaml als Orakel im Test (`tests/frontmatter-patch-yaml.test.ts`), die Wahrheit ist Obsidian (Pilot `frontmatter-leser`).
+//
+// `remove` (Welle 34, Paket 5; Wunsch finance-ledger, `scripts/migrate-note-schema.ts`): entfernt je Schlüssel ALLE seine Vorkommen samt Fortsetzungszeilen (Blockliste, eingerückte Folgezeilen) — dieselbe Zeilengruppe, die `set` ersetzt,
+// nur ohne Ersatz. Ein fehlender Schlüssel ist kein Fehler; `protect` gilt auch hier; derselbe Schlüssel in `remove` und in `set`/`ensure` ist `conflict` (nie raten, welcher gewinnt). Fällt der letzte Schlüssel, bleibt der leere Block
+// (`---` und `---`) stehen. Ein Schlüssel mit Leerzeichen am Ende ist auch beim Entfernen `invalid-key` (gemessen 2026-11-14: der Leser trimmt den Schlüssel, `a : x` steht als `a` im Block, also entfernt `remove: ["a"]` diese Zeile; eine Ausnahme ist nicht nötig).
+//
+// VERWEIGERT, WO OBSIDIAN SICH SELBST WIDERSPRICHT (Welle 34, Paket C1b; gemessen 2026-11-14, Obsidian 1.15.1, Pilot `frontmatter-leser`, Tabelle im Kopf von `frontmatter.ts`): `getFrontMatterInfo` und der `metadataCache` lesen dasselbe Dokument verschieden. Das Kit LIEST
+// nach `getFrontMatterInfo` (`locateFrontmatter`), SCHREIBT aber nur, wo beide Leser einig sind; sonst `{ ok: false, reason: "unparseable" }` für jede Operation (`set`, `ensure`, `remove`, mit und ohne `create`), der Text bleibt unberührt:
+//   (1) Im gefundenen Block beginnt eine Zeile auf Spalte 0 mit `---` (`---x`, `----`, `--- b`, auch `---` plus Leerraum; der schließende Zaun selbst steht nicht im Block): der Cache schließt den Block an dieser Zeile, `getFrontMatterInfo` erst am echten Zaun,
+//       ein geschriebener Schlüssel stünde hinter dem Ende, das die Eigenschaften-Ansicht sieht.
+//   (2) Eine Zeile auf Spalte 0 gehört keinem Schlüssel (kein Schlüssel, Kommentar, Leerzeile oder Fortsetzung, deren Ende der Leser bestimmt hat): der Block ist kein Mapping (Fließtext zwischen zwei Trennlinien, `...`). Ein Block nur aus Leerzeilen und Kommentaren bleibt beschreibbar.
+//   (3) Der Text beginnt mit einem BOM, direkt dahinter eine Zaunzeile `---` samt Zeilenende: `getFrontMatterInfo` sieht keinen Block, der Cache liest den BOM mit; `create: true` schriebe einen zweiten Block VOR den alten. Ein BOM ohne Zaun dahinter bleibt wie vorher (kein Block, mit `create` kommt der Block davor).
+// Eine mehrzeilige Flow-Liste mit uneingerückter Folgezeile (`t: [a,\nb]`) liest der Leser seit Paket 12 als einen Wert (die Klammer bestimmt das Ende): die Folgezeile gehört zu `t`, (2) greift nicht. Obsidians Cache liest den Block dort als `null`, js-yaml als Mapping; geschrieben wird weiter (gemeldet, nicht geglättet).
 //
 // Diese Datei muss unter `noUncheckedIndexedAccess` fehlerfrei sein — siehe npm-Skript `check:index-strict`.
 
-import { quoteScalar, serializeFrontmatter, type FmValue } from "./frontmatter";
+import { locateFrontmatter, quoteScalar, serializeFrontmatter, type FmValue } from "./frontmatter";
 
 /**
  * Ein fertig geschriebener YAML-Skalar, der unverändert in die Zeile geht (`key: <literal>`). Nur `null`, `true`, `false` (klein
@@ -58,6 +76,8 @@ export interface FrontmatterPatchSpec {
   create?: boolean;
   /** Nur Schlüssel in `set` schreiben, die schon da sind. Default `false`. Betrifft `ensure` nicht. */
   onlyExisting?: boolean;
+  /** Schlüssel entfernen (seit Welle 34): alle Vorkommen samt Fortsetzungszeilen. Fehlt ein Schlüssel, geschieht für ihn nichts. `protect` gilt auch hier; derselbe Schlüssel in `set` oder `ensure` ist `conflict`. */
+  remove?: readonly string[];
   /** Wie eine `string[]` geschrieben wird (seit 0.71.0): `"flow"` (Default) als `key: [a, b]`, `"block"` als Blockliste (`key:` und je Eintrag `  - a`, zwei Leerzeichen eingerückt). Gilt für `set`, `ensure`
    *  und `create`; die Einträge laufen durch dieselbe Quotierung wie in der Flow-Liste, ein leerer Eintrag steht als `""`. Eine **leere** Liste bleibt `key: []` (es gibt keine leere Blockliste; wer `key: null`
    *  will, übergibt `{ literal: "null" }`). Skalare und Zahlen betrifft die Option nicht. Für Notizen, deren Bestand Blocklisten trägt (finance-ledger: Parität mit dem Python-Importer); Obsidian liest
@@ -67,54 +87,203 @@ export interface FrontmatterPatchSpec {
 
 export type FrontmatterPatchResult =
   | { ok: true; content: string; changed: boolean }
-  | { ok: false; reason: "unparseable" | "block-scalar" | "protected" | "invalid-value" | "invalid-key"; key?: string };
+  | { ok: false; reason: "unparseable" | "block-scalar" | "protected" | "invalid-value" | "invalid-key" | "conflict"; key?: string };
 
-// Gruppen: öffnender Zaun / Rohtext / schließender Zaun samt Zeilenende, damit beide Zäune unverändert zurückgehen.
-const FM_RE = /^(---\r?\n)([\s\S]*?)(\r?\n---[ \t]*\r?\n?)/;
-// Ein Block ohne eine Zeile dazwischen: `---` direkt auf `---`.
-const EMPTY_RE = /^(---\r?\n)(---[ \t]*(?:\r?\n|$))/;
 // Schlüsselzeile: Schlüssel am Zeilenanfang (nie eingerückt) — dieselbe Form wie im Kit-Parser.
 const KEY_RE = /^([A-Za-z0-9_][\w .-]*?):[ \t]*(.*)$/;
-const KEY_NAME_RE = /^[A-Za-z0-9_][\w .-]*$/;
-// Fortsetzung einer Schlüssel-Darstellung: eingerückt (Liste, mehrzeiliger Wert) oder Listenpunkt auf Spalte 0.
-const CONT_RE = /^([ \t]|-[ \t])/;
+// Kein Leerzeichen am Ende: `patchFrontmatter` schrieb `a : x`, der Leser (`scanEntries`) trimmt den Schlüssel auf `a`, findet `a ` nie wieder, und das zweite `set` hängte eine
+// Dublette an (Befund kitok4-w28, 2026-10-27). Ein Leerzeichen in der Mitte bleibt erlaubt, am Ende stehen Wortzeichen, Punkt oder Bindestrich.
+const KEY_NAME_RE = /^[A-Za-z0-9_](?:[\w .-]*[\w.-])?$/;
+// Gequotete Schlüssel (`"t": 5`, `'t': 5`) und jede andere Zeile auf Spalte 0, die wie `name:` aussieht (Umlaut, Sonderzeichen): sie sind Schlüssel des Blocks und begrenzen den Wert davor, auch wenn `patchFrontmatter`
+// sie nie setzt (`invalid-key`). Ohne sie wäre die Folgezeile eines mehrzeiligen Werts eines solchen Schlüssels ein „Schlüssel“.
+const DQ_KEY_RE = /^"((?:[^"\\]|\\.)*)"[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+const SQ_KEY_RE = /^'((?:[^']|'')*)'[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
+const ANY_KEY_RE = /^([^\s#\-[\]{}&*!|>'"%@`][^:]*?):(?:[ \t]+(.*)|[ \t]*)$/;
 
-interface Entry { start: number; end: number; rest: string }
+/** `ok`: Ende des Werts bestimmt; `block-scalar`: Wert ist ein Blockskalar (`|`, `>`, auch hinter Tag oder Anker), wird nie angefasst; `unclear`: das Ende des Werts ist nicht bestimmbar (offene Quote, offene Flow-Klammer), wird nie angefasst. */
+type EntryKind = "ok" | "block-scalar" | "unclear";
+interface Entry { start: number; end: number; rest: string; kind: EntryKind; anchor: boolean }
 interface Doc { open: string; close: string; lines: string[]; entries: Map<string, Entry>; eol: "\n" | "\r\n"; empty: boolean }
 
-/** Zeilenbereiche je Schlüssel: die `key:`-Zeile plus alle Fortsetzungszeilen. Der erste Treffer gewinnt, spätere Dubletten bleiben unberührt. */
-function scanEntries(lines: string[]): Map<string, Entry> {
-  const out = new Map<string, Entry>();
+/** Der Schlüssel einer Zeile auf Spalte 0 und der Rest dahinter, sonst `null`. Gequotete Schlüssel liefern den Namen ohne Quotes (`"t": 5` ist der Schlüssel `t`). */
+function keyOf(line: string): { key: string; rest: string } | null {
+  const plain = KEY_RE.exec(line);
+  if (plain) return { key: (plain[1] ?? "").trim(), rest: plain[2] ?? "" };
+  const dq = DQ_KEY_RE.exec(line);
+  if (dq) {
+    let name = dq[1] ?? "";
+    try { name = JSON.parse(`"${name}"`) as string; } catch { /* der Rohname genügt: ein solcher Schlüssel wird nie gesetzt */ }
+    return { key: name.trim(), rest: dq[2] ?? "" };
+  }
+  const sq = SQ_KEY_RE.exec(line);
+  if (sq) return { key: (sq[1] ?? "").replace(/''/g, "'").trim(), rest: sq[2] ?? "" };
+  const any = ANY_KEY_RE.exec(line);
+  if (any) return { key: (any[1] ?? "").trim(), rest: any[2] ?? "" };
+  return null;
+}
+
+/** Der Wert hinter Tags und Ankern (`!!str |` → `|`, `&z [a` → `[a`, `&z` allein → leer) und ob dabei ein Anker `&name` abgestreift wurde. */
+function nodeProps(rest: string): { value: string; anchor: boolean } {
+  let v = rest.trimStart();
+  let anchor = false;
+  for (let m = /^[!&]\S*(?:[ \t]+|$)/.exec(v); m; m = /^[!&]\S*(?:[ \t]+|$)/.exec(v)) {
+    if (m[0].startsWith("&")) anchor = true;
+    v = v.slice(m[0].length).trimStart();
+  }
+  return { value: v, anchor };
+}
+
+interface Cursor { ln: number; s: string; p: number }
+
+/** Hinter die schließende Quote `q` (Position `p` liegt hinter der öffnenden), auch über Zeilen hinweg; `null`, wenn der Block vorher endet. `\` maskiert in `"`, `''` in `'`. */
+function skipQuoted(lines: string[], c: Cursor, q: '"' | "'"): Cursor | null {
+  let { ln, s, p } = c;
+  for (;;) {
+    while (p < s.length) {
+      const ch = s[p];
+      if (q === '"' && ch === "\\") { p += 2; continue; }
+      if (ch === q) {
+        if (q === "'" && s[p + 1] === "'") { p += 2; continue; }
+        return { ln, s, p: p + 1 };
+      }
+      p++;
+    }
+    ln++;
+    if (ln >= lines.length) return null;
+    s = lines[ln] ?? "";
+    p = 0;
+  }
+}
+
+/** Beginnt an Position `p` ein Token (davor nur Leerraum oder `[ { , :`)? Nur dort öffnet ein `'` oder `"` eine Quote; `don't` im Flow-Text tut es nicht. */
+function tokenStart(s: string, p: number): boolean {
+  let i = p - 1;
+  while (i >= 0 && (s[i] === " " || s[i] === "\t")) i--;
+  return i < 0 || "[{,:".includes(s[i] ?? "");
+}
+
+/** Letzte Zeile eines Werts, der mit `[` oder `{` beginnt (Klammern gezählt, Quotes und Kommentare übersprungen); `null`, wenn der Block vorher endet. */
+function flowEnd(lines: string[], i: number, v: string): number | null {
+  let c: Cursor = { ln: i, s: v, p: 0 };
+  let depth = 0;
+  for (;;) {
+    while (c.p < c.s.length) {
+      const ch = c.s[c.p];
+      if (ch === "#" && (c.p === 0 || c.s[c.p - 1] === " " || c.s[c.p - 1] === "\t")) break;
+      if ((ch === '"' || ch === "'") && tokenStart(c.s, c.p)) {
+        const n = skipQuoted(lines, { ln: c.ln, s: c.s, p: c.p + 1 }, ch);
+        if (!n) return null;
+        c = n;
+        continue;
+      }
+      if (ch === "[" || ch === "{") depth++;
+      else if (ch === "]" || ch === "}") { depth--; if (depth === 0) return c.ln; }
+      c.p++;
+    }
+    const next = c.ln + 1;
+    if (next >= lines.length) return null;
+    c = { ln: next, s: lines[next] ?? "", p: 0 };
+  }
+}
+
+/** Definiert der Eintrag (Zeilen `start` bis `end`, `rest` = Rest der Schlüsselzeile) einen YAML-Anker `&name`? Ein Anker steht am Anfang eines Knotens: hinter dem Schlüsseldoppelpunkt, einem Listenstrich `- `, `[`, `{`, `,`, `: ` und hinter einem Tag;
+ *  Quotes (auch über Zeilen) und Kommentare werden übersprungen. Im Zweifel (`Tom &Jerry` als Fließtext in einer Folgezeile) gilt er als definiert: das Kit verweigert dann, es bricht keinen Verweis `*name` an anderer Stelle. */
+function definesAnchor(lines: string[], start: number, end: number, rest: string): boolean {
+  for (let ln = start; ln < end; ln++) {
+    let s = ln === start ? rest : (lines[ln] ?? "");
+    let p = 0;
+    let node = true;
+    while (p < s.length) {
+      const ch = s[p] ?? "";
+      if (ch === " " || ch === "\t") { p++; continue; }
+      if (ch === "#" && (p === 0 || s[p - 1] === " " || s[p - 1] === "\t")) break;
+      if (node) {
+        if (ch === "&" && /^&[^\s,[\]{}]/.test(s.slice(p))) return true;
+        if (ch === "!") { while (p < s.length && !/\s/.test(s[p] ?? "")) p++; continue; }
+        if (ch === '"' || ch === "'") {
+          const n = skipQuoted(lines, { ln, s, p: p + 1 }, ch);
+          if (!n) return false;
+          ln = n.ln; s = n.s; p = n.p; node = false;
+          continue;
+        }
+      }
+      if (ch === "[" || ch === "{" || ch === ",") { node = true; p++; continue; }
+      if ((ch === "-" || ch === ":") && (p + 1 >= s.length || s[p + 1] === " " || s[p + 1] === "\t")) { node = true; p++; continue; }
+      node = false;
+      p++;
+    }
+  }
+  return false;
+}
+
+/** Ende (exklusiv) eines einfachen oder leeren Werts: eingerückte Zeilen gehören dazu, Leerzeilen und Kommentare auf Spalte 0 nur, wenn danach eine Fortsetzung folgt (sonst stehen sie vor dem nächsten Schlüssel);
+ *  bei leerem Wert (`key:` oder nur Kommentar) auch Listenpunkte auf Spalte 0. */
+function plainEnd(lines: string[], i: number, emptyValue: boolean): number {
+  let last = i;
+  for (let j = i + 1; j < lines.length; j++) {
+    const l = lines[j] ?? "";
+    if (l.trim() === "") continue;
+    if (l.startsWith(" ") || l.startsWith("\t")) { last = j; continue; }
+    if (l.startsWith("#")) continue;
+    if (emptyValue && /^-(?:[ \t]|$)/.test(l)) { last = j; continue; }
+    break;
+  }
+  return last + 1;
+}
+
+/** Alle Zeilenbereiche in Reihenfolge, mit dem Schlüssel wie ihn der Leser kennt (getrimmt, gequotete ohne Quotes). Das Ende eines Werts bestimmt der Leser selbst: einfach oder leer (`plainEnd`), gequotet über Zeilen
+ *  hinweg, Flow-Klammer gezählt; ein Blockskalar ist `block-scalar`, ein Wert, dessen Ende nicht bestimmbar ist (Quote oder Klammer nie geschlossen), `unclear` — beide fasst `patchFrontmatter` nicht an. */
+function scanAll(lines: string[]): Array<Entry & { key: string }> {
+  const out: Array<Entry & { key: string }> = [];
   let i = 0;
   while (i < lines.length) {
-    const kv = KEY_RE.exec(lines[i] ?? "");
+    const kv = keyOf(lines[i] ?? "");
     if (!kv) { i++; continue; }
-    let j = i + 1;
-    while (j < lines.length && CONT_RE.test(lines[j] ?? "")) j++;
-    const key = (kv[1] ?? "").trim();
-    if (!out.has(key)) out.set(key, { start: i, end: j, rest: (kv[2] ?? "").trim() });
-    i = j;
+    const v = nodeProps(kv.rest).value;
+    let kind: EntryKind = "ok";
+    let end: number;
+    if (/^[|>]/.test(v)) { kind = "block-scalar"; end = plainEnd(lines, i, false); }
+    else if (v.startsWith('"') || v.startsWith("'")) {
+      const e = skipQuoted(lines, { ln: i, s: v, p: 1 }, v.startsWith('"') ? '"' : "'");
+      if (e) end = e.ln + 1; else { kind = "unclear"; end = i + 1; }
+    } else if (v.startsWith("[") || v.startsWith("{")) {
+      const e = flowEnd(lines, i, v);
+      if (e !== null) end = e + 1; else { kind = "unclear"; end = i + 1; }
+    } else end = plainEnd(lines, i, v === "" || v.startsWith("#"));
+    out.push({ key: kv.key, start: i, end, rest: kv.rest.trim(), kind, anchor: kind === "ok" && definesAnchor(lines, i, end, kv.rest) });
+    i = end;
   }
   return out;
 }
 
+/** Zeilenbereiche je Schlüssel. Der erste Treffer gewinnt, spätere Dubletten bleiben unberührt (`set`); `remove` nimmt alle (`scanAll`). */
+function scanEntries(lines: string[]): Map<string, Entry> {
+  const out = new Map<string, Entry>();
+  for (const { key, ...e } of scanAll(lines)) if (!out.has(key)) out.set(key, e);
+  return out;
+}
+
 function readDoc(text: string): { doc: Doc; bodyFrom: number } | null {
-  const m = FM_RE.exec(text);
-  if (m) {
-    const open = m[1] ?? "", raw = m[2] ?? "", close = m[3] ?? "";
-    const lines = raw.split(/\r?\n/);
-    return {
-      doc: { open, close, lines, entries: scanEntries(lines), eol: raw.includes("\r\n") || open.includes("\r\n") ? "\r\n" : "\n", empty: false },
-      bodyFrom: m[0].length,
-    };
+  // Den Block findet `locateFrontmatter` (frontmatter.ts), derselbe Leser wie `parseFrontmatter`: eine Wahrheit darüber, was Block und was Text ist.
+  const span = locateFrontmatter(text);
+  if (!span) return null;
+  if (span.empty) {
+    return { doc: { open: span.open, close: span.close, lines: [], entries: new Map(), eol: span.open.includes("\r\n") ? "\r\n" : "\n", empty: true }, bodyFrom: span.bodyFrom };
   }
-  const e = EMPTY_RE.exec(text);
-  if (!e) return null;
-  const open = e[1] ?? "";
+  const lines = span.raw.split(/\r?\n/);
   return {
-    doc: { open, close: e[2] ?? "", lines: [], entries: new Map(), eol: open.includes("\r\n") ? "\r\n" : "\n", empty: true },
-    bodyFrom: e[0].length,
+    doc: { open: span.open, close: span.close, lines, entries: scanEntries(lines), eol: span.raw.includes("\r\n") || span.open.includes("\r\n") ? "\r\n" : "\n", empty: false },
+    bodyFrom: span.bodyFrom,
   };
+}
+
+/** Ist der Block ein Mapping, das dieser Leser sicher kennt? Verweigert (`false`), wenn (1) eine Zeile auf Spalte 0 mit `---` beginnt (jede: `----`, `--- b`, `---x`; der schließende Zaun steht nicht im Block) oder (2) eine Zeile auf Spalte 0 steht,
+ *  die der Leser keinem Schlüssel zuordnen kann (kein Schlüssel, kein Kommentar, keine Leerzeile, keine Fortsetzung, deren Ende er bestimmt hat). Ein Block nur aus Leerzeilen und Kommentaren ist beschreibbar. Eine eingerückte Zeile ohne Schlüssel davor gilt nicht als Verstoß. */
+function writableBlock(lines: string[]): boolean {
+  if (lines.some((l) => l.startsWith("---"))) return false;
+  const covered: boolean[] = lines.map(() => false);
+  for (const e of scanAll(lines)) for (let i = e.start; i < e.end; i++) covered[i] = true;
+  return lines.every((l, i) => covered[i] === true || l.trim() === "" || l.startsWith("#") || l.startsWith(" ") || l.startsWith("\t"));
 }
 
 // Genau die Formen, die ein Literal haben darf — die EINZIGE Quelle (`badValue` und `isFmLiteralText`). Nicht die Regex aus `needsQuoting`
@@ -141,14 +310,28 @@ export function isFmLiteralText(text: string): boolean {
   return typeof text === "string" && LITERAL_RE.test(text) && !hasControl(text);
 }
 
-/** Ist `name` ein Schlüsselname, den der Block-Leser des Kits als Schlüssel erkennt? Dieselbe Prüfung wie in `patchFrontmatter` (`invalid-key`); wirft nie, Nicht-Text ist `false`.
- *  Ungemessen: `yes`, `no`, `on`, `off` und `null` bestehen sie, sind aber in YAML 1.1 keine sicheren Schlüssel (kein Sonderfall gebaut).
+// Schreibweisen, die YAML nicht als Text liest: `null` in drei Schreibweisen (der Schlüssel kommt bei Obsidian als leerer Name zurück) und der Wahrheitswert in großer oder gemischter Schreibweise (`True` kommt als `true` zurück).
+// Klein geschrieben bleiben `true` und `false` unter ihrem Namen (die Zeichenkette des Wahrheitswerts), ebenso `yes`, `no`, `on`, `off`, `y`, `n` (YAML 1.2 kennt sie nicht): gemessen 2026-11-14, Obsidian 1.15.1 (Pilot `frontmatter-leser`, Tabelle B).
+const YAML_NON_TEXT_RE = /^(?:null|Null|NULL|True|TRUE|False|FALSE)$/;
+// Schreibweisen von Zahlen (Dezimal, Exponent, hex `0x`, oktal `0o`), die Obsidian als Zahl liest: der Schlüssel kommt dann unter dem Namen der Zahl zurück (`1.0` → `1`, `1e3` → `1000`, `0x1f` → `31`, `01` → `1`, `1.` → `1`, `0.0` → `0`). Nicht dabei: `0b1` und `1_000`, die kommen unter ihrem Namen zurück (gemessen).
+const YAML_NUMBER_RE = /^(?:[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+)$/;
+
+/** Ist `name` ein Schlüsselname, den der Block-Leser des Kits als Schlüssel erkennt UND den Obsidian unter genau diesem Namen zurückgibt? Dieselbe Prüfung wie in `patchFrontmatter` (`invalid-key`); wirft nie, Nicht-Text ist `false`.
+ *  Ob Obsidian den Namen zurückgibt, ist gemessen (2026-11-14, Obsidian 1.15.1, `metadataCache` und Eigenschaften-Ansicht, Pilot `frontmatter-leser`): `null`, `Null`, `NULL` (und `~`) kommen als leerer Schlüssel zurück, `True` als `true` —
+ *  sie sind `false`, ebenso die Schreibweisen derselben Familie (`TRUE`, `False`, `FALSE`) und jeder Name, den YAML als Zahl liest und der als Zahl anders heißt (`1.0` → `1`, `1e3`, `0x1f`, `0o7`, `01`, `1.`, `0.0`). Klein geschriebenes `true`, `false`,
+ *  `yes`, `no`, `on`, `off`, `y`, `n`, `tRUE`, `0b1`, `1_000`, Datumsformen wie `2026-11-14` und Namen wie `a`, `1`, `1.5`, `k_1` kommen unter ihrem Namen zurück und bleiben `true` (die Messtabelle steht im Kopf der Pilot-Datei und im Bericht zu Paket C2).
  *  @example
  *  isFrontmatterKeyName("diachronic-round") // → true
  *  isFrontmatterKeyName("Größe")            // → false (Umlaut: der Leser findet die Zeile nicht)
- *  isFrontmatterKeyName("a: b")             // → false */
+ *  isFrontmatterKeyName("a: b")             // → false
+ *  isFrontmatterKeyName("a ")               // → false (Leerzeichen am Ende: der Leser trimmt, das zweite set legte eine Dublette an)
+ *  isFrontmatterKeyName("null")             // → false (Obsidian liest den Schlüssel als leeren Namen)
+ *  isFrontmatterKeyName("True")             // → false (Obsidian liest ihn als `true`) */
 export function isFrontmatterKeyName(name: string): boolean {
-  return typeof name === "string" && KEY_NAME_RE.test(name);
+  if (typeof name !== "string" || !KEY_NAME_RE.test(name)) return false;
+  if (YAML_NON_TEXT_RE.test(name)) return false;
+  if (YAML_NUMBER_RE.test(name) && String(Number(name)) !== name) return false;   // YAML liest den Namen als Zahl, die anders heißt (`1.0`, `1e3`, `0x1f`, `0o7`, `01`, `1.`, `0.0`)
+  return true;
 }
 
 function isLiteral(v: FmValue | FmLiteral): v is FmLiteral {
@@ -192,15 +375,27 @@ export function patchFrontmatter(text: string, spec: FrontmatterPatchSpec): Fron
   const protect = new Set(spec.protect ?? ["created"]);
   const setEntries = Object.entries(spec.set ?? {});
   const ensureEntries = Object.entries(spec.ensure ?? {});
+  const removeKeys = [...new Set(spec.remove ?? [])];
 
   for (const [key, value] of [...setEntries, ...ensureEntries]) {
     if (!isFrontmatterKeyName(key)) return { ok: false, reason: "invalid-key", key };
     if (badValue(value)) return { ok: false, reason: "invalid-value", key };
   }
+  for (const key of removeKeys) {
+    if (!isFrontmatterKeyName(key)) return { ok: false, reason: "invalid-key", key };
+  }
   for (const [key] of setEntries) {
     if (protect.has(key)) return { ok: false, reason: "protected", key };
   }
+  for (const key of removeKeys) {
+    if (protect.has(key)) return { ok: false, reason: "protected", key };
+  }
+  for (const key of removeKeys) {
+    if (key in (spec.set ?? {}) || key in (spec.ensure ?? {})) return { ok: false, reason: "conflict", key };
+  }
 
+  // Ein BOM vor dem ersten Zaun: `getFrontMatterInfo` sieht keinen Block, der `metadataCache` aber doch (er liest den BOM mit). Schriebe `create` einen Block davor, wäre der alte Text und der gelesene Block ein anderer: verweigert.
+  if (/^\uFEFF---\r?\n/.test(text)) return { ok: false, reason: "unparseable" };
   const read = readDoc(text);
   if (!read) {
     // Beginnt der Text mit einem Zaun, der nie schließt, ist das kein „Notiz ohne Block“, sondern ein Block, den wir nicht lesen können.
@@ -215,16 +410,28 @@ export function patchFrontmatter(text: string, spec: FrontmatterPatchSpec): Fron
   }
 
   const { doc, bodyFrom } = read;
+  if (!doc.empty && !writableBlock(doc.lines)) return { ok: false, reason: "unparseable" };
   const writes = collect(setEntries, ensureEntries, (k) => doc.entries.has(k), spec.onlyExisting === true);
 
   const replaced = new Map<number, string[]>();
   const dropped = new Set<number>();
   const appended: string[] = [];
+  // `remove`: alle Vorkommen jedes Schlüssels, samt Fortsetzungszeilen. Ein Block-Skalar am Schlüssel wird wie bei `set` gemeldet, nicht angefasst.
+  if (removeKeys.length > 0) {
+    const weg = new Set(removeKeys);
+    for (const e of scanAll(doc.lines)) {
+      if (!weg.has(e.key)) continue;
+      if (e.kind === "block-scalar") return { ok: false, reason: "block-scalar", key: e.key };
+      if (e.kind === "unclear" || e.anchor) return { ok: false, reason: "unparseable", key: e.key };
+      for (let i = e.start; i < e.end; i++) dropped.add(i);
+    }
+  }
   for (const [key, value] of writes) {
     const lines = keyLines(key, value, spec.listStyle);
     const e = doc.entries.get(key);
     if (!e) { appended.push(...lines); continue; }
-    if (/^[|>]/.test(e.rest)) return { ok: false, reason: "block-scalar", key };
+    if (e.kind === "block-scalar") return { ok: false, reason: "block-scalar", key };
+    if (e.kind === "unclear" || e.anchor) return { ok: false, reason: "unparseable", key };
     replaced.set(e.start, lines);
     for (let i = e.start; i < e.end; i++) dropped.add(i);
   }
@@ -237,7 +444,9 @@ export function patchFrontmatter(text: string, spec: FrontmatterPatchSpec): Fron
   out.push(...appended);
   // Ein leerer Block hat keine Zeile, an die ein Zeilenende anschließt: die Schlusszeile bekommt es hier.
   const raw = doc.empty ? (out.length > 0 ? out.join(doc.eol) + doc.eol : "") : out.join(doc.eol);
-  const content = `${doc.open}${raw}${doc.close}${text.slice(bodyFrom)}`;
+  // Fiel der letzte Schlüssel eines Blocks mit Zeilen, bleibt der leere Block (`---` direkt auf `---`): der schließende Zaun trägt sein Zeilenende vorn und verlöre sonst nicht die Leerzeile.
+  const leerNachRemove = !doc.empty && out.length === 0;
+  const content = `${doc.open}${raw}${leerNachRemove ? doc.close.replace(/^\r?\n/, "") : doc.close}${text.slice(bodyFrom)}`;
   return { ok: true, content, changed: content !== text };
 }
 

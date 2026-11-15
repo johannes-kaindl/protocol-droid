@@ -1,4 +1,4 @@
-// vendored from code-kit@0.69.0, src/ts/pure/diarization.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.73.0, src/ts/pure/diarization.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by its first consumer protocol-droid (Plan 2: speaker diarization in the renderer).
 // The pure parts of a pyannote-3.1-style pipeline: windowing, powerset decoding of the segmentation model, the choice of
 // speech ranges to embed, agglomerative clustering with centroid linkage, reconstruction of speaker turns from overlapping

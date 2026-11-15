@@ -97,6 +97,15 @@ async function handle(msg: WorkerRequest): Promise<void> {
       });
       await liveTail;
       return;
+    case "live-warm":
+      liveTail = liveTail.then(async () => {
+        const o = msg.options;
+        if (o.model === undefined || o.modelId === undefined || o.dtype === undefined) return;
+        // Best effort: scheitert das Vorladen, meldet der Start der Aufnahme es (`live-error`) mit demselben Modell.
+        try { await transcriber.warm({ language: o.language === "de" || o.language === "en" ? o.language : "auto", device: o.device ?? "wasm", modelId: o.modelId, dtype: o.dtype }); } catch (e) { console.warn("protocol-droid: live model warm-up failed", e); }
+      });
+      await liveTail;
+      return;
     case "live-feed": {
       const pcm = msg.pcm;
       liveTail = liveTail.then(async () => { await live?.feed(pcm); });

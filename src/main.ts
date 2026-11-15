@@ -182,7 +182,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       importFile: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
       subscribe: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
     });
-    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings, () => { void this.recoverWithNotice(); }));
+    this.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings, () => { void this.recoverWithNotice(); }, () => { this.warmLiveText(); }));
     this.bindMeetingChanges(session);
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
@@ -329,6 +329,11 @@ export default class ProtocolDroidPlugin extends Plugin {
     const ok = res.length - failed.length;
     if (ok > 0) new Notice(t("notice.recovered", ok));
     if (failed.length > 0) new Notice(t("notice.recoverFailed", failed.length, failed.map((f) => errorText(f.error ?? null)).join(" ")));
+  }
+
+  /** Lädt das Live-Modell vor, damit die erste Phrase der Aufnahme nicht auf das Aufwärmen wartet (Panel geöffnet, Schalter eingeschaltet). Ohne Live-Text geschieht nichts. */
+  warmLiveText(): void {
+    if (this.liveTextOn()) this.deps?.liveVad?.warm?.();
   }
 
   /** Live-Text läuft nur am Desktop, bei gesetzter Einstellung und mit geladenem VAD-Set und Live-Modell (sonst bleibt der Bereich im Panel aus). */

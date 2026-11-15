@@ -192,3 +192,31 @@ describe("Live-Bereich im Panel", () => {
     expect(liveTailText("langeswortohneleerzeichen", 8)).toBe("… rzeichen");
   });
 });
+
+describe("live-text: Aufwärmen vor dem Aufnahmestart", () => {
+  it("warm() lädt das Live-Modell vor, ohne einen Strom zu starten", async () => {
+    const { text } = textEnv();
+    const engine = { ensure: vi.fn(async () => undefined), liveStart: vi.fn(), liveFeed: vi.fn(), liveStop: vi.fn(), liveWarm: vi.fn(async () => undefined) };
+    const vad = createLiveVad({ enabled: () => true, engine: () => engine as never, now: () => 1000, createContext: () => ({}) as AudioContext, text });
+    vad.warm?.();
+    await flush();
+    expect(engine.liveWarm).toHaveBeenCalledTimes(1);
+    expect(engine.liveWarm).toHaveBeenCalledWith("asr-base", expect.objectContaining({ vad: true, model: "asr-base", modelId: "onnx-community/whisper-base" }));
+    expect(engine.liveStart).not.toHaveBeenCalled();
+  });
+
+  it("warm() tut nichts, wenn der Live-Text aus ist, und ein Fehler beim Vorladen stört nicht", async () => {
+    const off = textEnv({ enabled: false });
+    const engine = { ensure: vi.fn(), liveStart: vi.fn(), liveFeed: vi.fn(), liveStop: vi.fn(), liveWarm: vi.fn(async () => { throw new Error("integrity"); }) };
+    const mk = (text: ReturnType<typeof textEnv>["text"]) => createLiveVad({ enabled: () => true, engine: () => engine as never, now: () => 1000, createContext: () => ({}) as AudioContext, text });
+    mk(off.text).warm?.();
+    await flush();
+    expect(engine.liveWarm).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mk(textEnv().text).warm?.();
+    await flush();
+    expect(engine.liveWarm).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

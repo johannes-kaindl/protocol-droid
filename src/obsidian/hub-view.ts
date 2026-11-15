@@ -13,7 +13,7 @@ export const VIEW_TYPE_PROTOCOL_DROID = "protocol-droid-view";
 export class ProtocolDroidView extends ItemView {
   private hub: HubController<HubTabId> | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession, private readonly live?: LivePanelDeps, private readonly meetings?: MeetingsHost, private readonly recover?: () => void) {
+  constructor(leaf: WorkspaceLeaf, private readonly session: RecordingSession, private readonly live?: LivePanelDeps, private readonly meetings?: MeetingsHost, private readonly recover?: () => void, private readonly warmLive?: () => void) {
     super(leaf);
   }
 
@@ -25,6 +25,7 @@ export class ProtocolDroidView extends ItemView {
     const panels: HubPanel<HubTabId>[] = [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live, this.recover)];
     if (this.meetings !== undefined) panels.push(new MeetingsPanel(this.meetings));
     this.hub = buildHubInto<HubTabId>(this.contentEl, panels, "recording", { rootClasses: ["pd-hub"] });
+    this.warmLive?.();
     return Promise.resolve();
   }
 

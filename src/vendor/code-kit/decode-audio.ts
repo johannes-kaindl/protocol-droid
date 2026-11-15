@@ -1,4 +1,4 @@
-// vendored from code-kit@0.69.0, src/ts/web/decode-audio.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.73.0, src/ts/web/decode-audio.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by its first consumer protocol-droid (Plan 2: decode a meeting file to mono 16 kHz).
 // `decodeAudioData` on an `OfflineAudioContext` created at the target rate resamples while decoding, so the whole file
 // never exists twice at the source rate (the "OfflineAudioContext with 16 kHz mono" pattern of the store neighbours,

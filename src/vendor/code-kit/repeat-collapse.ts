@@ -1,4 +1,4 @@
-// vendored from code-kit@0.69.0, src/ts/pure/repeat-collapse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.73.0, src/ts/pure/repeat-collapse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-12), shaped by its first consumer protocol-droid (live text): Whisper can fall into a loop and print the same few
 // words dozens of times ("Die Welt ist nicht so kreativ." x20 in one 24 s phrase, 218 words). Searched first: `repeat-guard` counts events per key in
 // a time window, `diff` aligns two texts; nothing looks at repetition inside one text.

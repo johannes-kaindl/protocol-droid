@@ -298,6 +298,13 @@ export class EngineHost {
     this.worker.postMessage({ type: "live-start", options });
   }
 
+  /** Lädt das Live-Modell im Worker vor (Aufwärmen, Task „Live-Text“): erst die Mengen prüfen und laden, dann `live-warm`. Läuft schon ein Strom, ist das Modell warm. */
+  async liveWarm(set: AssetSetId, options: LiveOptions): Promise<void> {
+    if (this.liveListener !== null) return;
+    await this.ensure(["runtime", set]);
+    this.worker?.postMessage({ type: "live-warm", options });
+  }
+
   /** Der Block gehört danach dem Worker (übertragen); die Aufrufstelle behält keine Kopie. */
   liveFeed(pcm: Float32Array): void {
     this.worker?.postMessage({ type: "live-feed", pcm }, [pcm.buffer]);

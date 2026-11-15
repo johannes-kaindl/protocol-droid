@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Transcribing a long meeting with the base model no longer fails at the very end with "token_ids must be a non-empty array of integers": a window that held timestamps but no words stopped the whole transcript (found on a 60-minute meeting).
+
+### Changed
+
+- Live text: the speech model is warmed up when the panel opens or the switch is turned on, so the first phrase of a recording no longer waits for it.
+
 ## [0.3.1] — 2026-11-14
 
 ### Changed
