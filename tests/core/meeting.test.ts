@@ -69,6 +69,11 @@ describe("meetingFrontmatter", () => {
     expect(fm.audio).toEqual([]);
   });
 
+  it("ein Pfad mit Zeichen, die in [[…]] nichts bedeuten dürfen (# ^ [ ] |), steht als Text statt als Link auf etwas anderes", () => {
+    const fm = meetingFrontmatter({ start, title: "x", announced: false, audio: ["Sitzungen #1/2026-11-02 1430 x/aufnahme.m4a", "Besprechungen/2026-11-02 1430 x/aufnahme.m4a"] });
+    expect(fm.audio).toEqual(["Sitzungen #1/2026-11-02 1430 x/aufnahme.m4a", "[[Besprechungen/2026-11-02 1430 x/aufnahme.m4a]]"]);
+  });
+
   it("mehrere audiodateien werden je ein wikilink mit vollem pfad", () => {
     const fm = meetingFrontmatter({ start, title: "x", announced: true, audio: ["a/b/aufnahme.webm", "a/b/aufnahme 2.webm"] });
     expect(fm.audio).toEqual(["[[a/b/aufnahme.webm]]", "[[a/b/aufnahme 2.webm]]"]);

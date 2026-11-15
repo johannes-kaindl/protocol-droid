@@ -1,6 +1,7 @@
 import { buildFilename, sanitizeFilename } from "../vendor/code-kit/filename-template";
 import { localDate, localParts, localTime } from "../vendor/code-kit/local-stamp";
 import { wrapZone, type ZoneMarkers } from "../vendor/code-kit/marker-zone";
+import { wikilinkOf } from "../vendor/kit/frontmatter";
 
 /** Ordner und Notiz einer Besprechung. Rein, ohne `obsidian`-Import (PROF-OBS-03/04).
  *  `audio` trägt volle Vault-Pfade: jede Besprechung hat eine `aufnahme.webm`, ein Kurzlink wäre mehrdeutig. */
@@ -48,7 +49,8 @@ export function meetingFrontmatter(m: MeetingMeta): Record<string, unknown> {
     agenda: [],
     speakers: {},
     recording_announced: m.announced,
-    audio: m.audio.map((p) => `[[${p}]]`),
+    // `wikilinkOf` liefert `null` für einen Pfad mit `[ ] # ^ |` (der Link zeigte auf etwas anderes, etwa bei einem Wurzelordner „Sitzungen #1“): dann steht der Pfad als Text; der Leser in stage1.ts nimmt Text wie Link.
+    audio: m.audio.map((p) => wikilinkOf(p) ?? p),
     source: m.source ?? "recording",
     pd_stage: "recorded",
     pd_version: 1,
