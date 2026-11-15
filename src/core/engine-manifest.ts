@@ -8,7 +8,7 @@ import { MODEL_REMOTE_HOST, type Device, type DiarizeOptions, type Dtype } from 
 /** Release-Assets liegen am Forgejo-Release des Plugins (Spec §9). Nie GitHub, nie Hugging Face zur Laufzeit. */
 export const RELEASE_BASE_URL = "https://git.jkaindl.de/jkaindl/protocol-droid/releases/download";
 /** Release, an dem die Assets hängen; wandert nur, wenn sich Assets ändern (nicht mit jeder Plugin-Version). */
-export const ASSET_RELEASE = "0.3.0";
+export const ASSET_RELEASE = "0.3.2";
 export const ASSET_NAMESPACE = "protocol-droid";
 export const ENGINE_CACHE_NAME = "protocol-droid-engines";
 
