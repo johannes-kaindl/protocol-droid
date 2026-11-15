@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-11-15
+
 ### Fixed
 
 - Transcribing a long meeting with the base model no longer fails at the very end with "token_ids must be a non-empty array of integers": a window that held timestamps but no words stopped the whole transcript (found on a 60-minute meeting).
