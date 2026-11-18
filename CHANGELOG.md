@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-11-18
+
 ### Added
 
 - Settings: a new "Status bar" switch (on by default) shows or hides the recording entry in the status bar. Your current setup does not change.

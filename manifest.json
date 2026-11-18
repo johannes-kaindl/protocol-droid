@@ -1,7 +1,7 @@
 {
   "id": "protocol-droid",
   "name": "Protocol Droid",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "minAppVersion": "1.11.4",
   "description": "Records meetings crash-safe and turns them into notes",
   "author": "Johannes Kaindl",
