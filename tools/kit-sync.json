@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.92.0"
+      "ref": "0.95.0"
     },
     "code-kit": {
-      "ref": "0.73.0"
+      "ref": "0.75.0"
     }
   },
   "targets": [
@@ -88,7 +88,8 @@
         "clipboard",
         "clock",
         "setting-body-host",
-        "copy-button"
+        "copy-button",
+        "status-bar-item"
       ],
       "rewrite": [
         [
