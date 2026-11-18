@@ -8,7 +8,8 @@ import { recoverAllIn, recoveryRoots, type RecoverEntry } from "./obsidian/recov
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
 import { vaultNotes } from "./obsidian/vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./obsidian/hub-view";
-import { bindStatusBar } from "./obsidian/status-bar";
+import { bindStatusBar, type StatusBarBinding } from "./obsidian/status-bar";
+import { STATUS_BAR_DEFAULT, statusBarEnabled } from "./vendor/kit-obsidian/status-bar-item";
 import { bindRecordingPriority, bindSessionNotices } from "./obsidian/session-notices";
 import { errorText } from "./obsidian/recording-panel";
 import { ProtocolDroidSettingTab, browserDevices } from "./obsidian/settings-tab";
@@ -45,13 +46,15 @@ export type ProtocolDroidSettings = SessionSettings & {
   liveText: boolean;
   /** Modell des Live-Textes (`asr-base` oder `asr-small`); Gerät ist das erste des Modells (wasm). Vorgabe `asr-base`, Messung folgt. */
   liveModel: AssetSetId;
+  /** Statusleisten-Eintrag während der Aufnahme (UI-STANDARD §8 „Statusleisten-Eintrag“); Vorgabe an, ein gespeicherter Nicht-Boolean fällt auf die Vorgabe. */
+  showStatusBar: boolean;
 };
 
 /** Vorgabe der Mikrofon-Verarbeitung: `off` nach der festen Regel des Plans (C10: mit Verarbeitung 0 %, ohne 96 % `noisy`; gemessen 2026-11-03, decisions.md). Die Browser-Rauschunterdrückung machte die Anzeige „zu laut“ blind. */
 export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "off";
 
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
-  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING,
+  rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING, showStatusBar: STATUS_BAR_DEFAULT,
 };
 
 function rawLanguage(): string | null {
@@ -107,13 +110,14 @@ export default class ProtocolDroidPlugin extends Plugin {
   private unbindAuto: (() => void) | null = null;
   /** Abmeldungen, die `onunload` ruft (Modelle, Lauf, Einstellungen). */
   private readonly unbinders: (() => void)[] = [];
-  private unbindStatusBar: (() => void) | null = null;
+  private statusBar: StatusBarBinding | null = null;
   private unbindNotices: (() => void) | null = null;
 
   async onload(): Promise<void> {
     setLang(pickLang(rawLanguage()));
     const saved = (await this.loadData()) as Partial<ProtocolDroidSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+    this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
     this.settings.rootFolder = normalizePath(this.settings.rootFolder); // der Vergleich mit Adapter-Pfaden (activeFolder) braucht die normalisierte Form
 
     const notes = vaultNotes(this.app);
@@ -186,7 +190,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.bindMeetingChanges(session);
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
-    this.unbindStatusBar = bindStatusBar(this.addStatusBarItem(), session, () => { void this.openView(); });
+    this.statusBar = bindStatusBar(this, this.settings.showStatusBar, session, () => { void this.openView(); });
     this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
     this.unbinders.push(bindRecordingPriority(session, this.jobs));
     const tab = new ProtocolDroidSettingTab(this.app, this, {
@@ -196,6 +200,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       ...(Platform.isMobile ? {} : { models: this.models }),
       workRunning: () => this.jobs.current() !== null || isRecordingState(session.state()),
       subscribeWork: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
+      setStatusBarVisible: (on) => { this.statusBar?.item.setVisible(on); },
     });
     this.addSettingTab(tab);
     this.unbinders.push(tab.watchModels());
@@ -357,7 +362,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   onunload(): void {
     this.engine?.dispose();
     // Obsidian wartet nicht auf Versprechen; die bereits geschriebenen Teile sind die Sicherung.
-    this.unbindStatusBar?.();
+    this.statusBar?.off();
     this.unbindNotices?.();
     this.unbindJobNotice?.();
     this.unbindAuto?.();

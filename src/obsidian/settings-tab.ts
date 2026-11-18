@@ -2,6 +2,7 @@ import { PluginSettingTab, Platform, normalizePath, setIcon, type App, type Sett
 import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
 import { helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
 import { refreshSettingsTab, renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
+import { resolveStatusBarSettingStrings, statusBarEnabled, statusBarSettingDefinition } from "../vendor/kit-obsidian/status-bar-item";
 import { confirmAction } from "../vendor/kit-obsidian/confirm";
 import { getLang } from "../vendor/code-kit/i18n";
 import { formatBytes } from "../vendor/code-kit/format-bytes";
@@ -26,6 +27,8 @@ export interface SettingsHost {
   subscribeWork?(fn: () => void): () => void;
   /** Lädt das Live-Modell vor, wenn der Live-Text eingeschaltet wird (die erste Phrase wartet dann nicht auf das Aufwärmen). */
   warmLiveText?(): void;
+  /** Legt den Statusleisten-Eintrag um (Schalter `showStatusBar`). */
+  setStatusBarVisible?(on: boolean): void;
 }
 
 type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
@@ -46,6 +49,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       { name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } },
       { name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } },
       { name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } },
+      this.statusBarRow(),
     ];
     const defs: unknown[] = [
       helpSettingDefinition({
@@ -91,6 +95,21 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       });
     }
     return defs as SettingDefinitionItem[];
+  }
+
+  /** Die Zeile „Statusleiste“ des Kits; der Wert wird beim Zeichnen gelesen, weil Obsidian die Definitionen beim Registrieren merkt (ein Wert beim Bauen wäre nach dem Umlegen veraltet). */
+  private statusBarRow(): ItemDef {
+    const def = (): ReturnType<typeof statusBarSettingDefinition> => statusBarSettingDefinition({
+      value: statusBarEnabled(this.host.settings.showStatusBar),
+      strings: { lang: getLang() },
+      onChange: async (on) => {
+        this.host.settings.showStatusBar = on;
+        this.host.setStatusBarVisible?.(on);
+        await this.host.saveSettings();
+      },
+    });
+    const text = resolveStatusBarSettingStrings({ lang: getLang() });
+    return { name: text.name, desc: text.desc, render: (s: Setting, group?: unknown) => { (def().render as (s: Setting, g?: unknown) => void)(s, group); } };
   }
 
   /** Host-Vertrag der deklarativen Controls (nativ ab 1.13 und im Kit-Walker). */

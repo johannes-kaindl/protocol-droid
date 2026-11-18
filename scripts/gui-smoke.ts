@@ -45,6 +45,7 @@ const PUNKTE = [
   "befund-silent-erscheint",
   "befund-silent-erlischt",
   "statusleiste-zeigt-zeit",
+  "statusleiste-schalter",
   "journal-liegt-im-punktordner",
   "stop-schreibt-datei",
   "neuladen-mitten-in-aufnahme-bietet-wiederherstellung",
@@ -112,7 +113,7 @@ const lese = (cdp: Cdp): Promise<Ansicht> =>
     return { status: t(".pd-status-text"), time: t(".pd-time"), level: t(".pd-level-text"),
       hints: Array.from(document.querySelectorAll(".pd-hint")).map((e) => e.textContent ?? ""),
       error: document.querySelector(".pd-error:not(.pd-hidden)")?.textContent ?? "",
-      bar: bar ? (bar.querySelector(".pd-statusbar-text")?.textContent ?? "") : "", barHidden: bar ? bar.classList.contains("pd-hidden") : true };
+      bar: bar ? (bar.querySelector(".pd-statusbar-text")?.textContent ?? "") : "", barHidden: bar ? (bar.classList.contains("is-hidden") || getComputedStyle(bar).display === "none") : true };
   `);
 
 /** Der Ordner der laufenden bzw. letzten Aufnahme (die Sitzung meldet ihn beim Abonnieren sofort). */
@@ -545,6 +546,16 @@ async function main(): Promise<void> {
 
     const sb = await lese(cdp);
     record("statusleiste-zeigt-zeit", !sb.barHidden && /^Recording \d\d:\d\d$/.test(sb.bar), `Statusleiste ${q(sb.bar)}, ausgeblendet=${sb.barHidden}`);
+
+    // Schalter „Statusleiste“ (Kit-Baustein createStatusBarItem): aus → Eintrag weg, auch während der Aufnahme; an → wieder da, mit dem laufenden Stand und verdrahtet.
+    const schalter = async (an: boolean): Promise<void> => { await cdp.evaluate(`await ${P}.statusBar.item.setVisible(${an}); return true;`); };
+    const zahl = (): Promise<number> => cdp.evaluate<number>(`return document.querySelectorAll(".pd-statusbar").length;`);
+    await schalter(false);
+    const aus = await zahl();
+    await schalter(true);
+    const wieder = await pollUntil<string>(cdp, `const e = document.querySelector(".pd-statusbar .pd-statusbar-text"); return e && /^Recording \\d\\d:\\d\\d$/.test(e.textContent ?? "") ? e.textContent : null;`, 5000, 100);
+    const eins = await zahl();
+    record("statusleiste-schalter", aus === 0 && wieder !== null && eins === 1, `aus: ${aus} Einträge · an: ${eins} Eintrag, Text ${q(wieder)}`);
 
     const ordner = await sitzungsOrdner(cdp);
     const j = ordner ? await dateien(cdp, `${ordner}/.recording-parts`) : null;

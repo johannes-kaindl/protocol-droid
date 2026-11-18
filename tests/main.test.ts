@@ -45,6 +45,27 @@ describe("ProtocolDroidPlugin", () => {
     expect(getLang()).toBe("en");
   });
 
+  it("showStatusBar: ohne gespeicherten Wert an, gespeichertes false bleibt aus, ein Nicht-Boolean fällt auf an; der Eintrag folgt dem Schalter", async () => {
+    const add = async (stored: unknown): Promise<{ plugin: ProtocolDroidPlugin; items: number }> => {
+      const plugin = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
+      (plugin as unknown as { storedData: unknown }).storedData = stored;
+      let items = 0;
+      const orig = plugin.addStatusBarItem.bind(plugin);
+      plugin.addStatusBarItem = () => { items++; return orig(); };
+      await plugin.onload();
+      return { plugin, get items() { return items; } } as { plugin: ProtocolDroidPlugin; items: number };
+    };
+    const fresh = await add(null);
+    expect(fresh.plugin.settings.showStatusBar).toBe(true);
+    expect(fresh.items).toBe(1);
+    const off = await add({ showStatusBar: false });
+    expect(off.plugin.settings.showStatusBar).toBe(false);
+    expect(off.items).toBe(0);
+    const junk = await add({ showStatusBar: "nein" });
+    expect(junk.plugin.settings.showStatusBar).toBe(true);
+    expect(junk.items).toBe(1);
+  });
+
   it("der Rekorder bekommt den Worklet-Weg für den PCM-Abgriff (sonst bleibt onPcm still)", async () => {
     const plugin = await loaded();
     const deps = (plugin.session as unknown as { deps: { recorderDeps: { createWorkletModuleUrl?: unknown } } }).deps.recorderDeps;
@@ -79,11 +100,11 @@ describe("ProtocolDroidPlugin", () => {
 
   it("Einstellungen haben die Vorgaben und übernehmen Gespeichertes", async () => {
     const plugin = await loaded();
-    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off" });
+    expect(plugin.settings).toEqual({ rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off", showStatusBar: true });
     const other = new ProtocolDroidPlugin(appWithAdapter() as never, { id: "protocol-droid" } as never);
     await other.saveData({ rootFolder: "Sitzungen", keepScreenOn: false });
     await other.onload();
-    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off" });
+    expect(other.settings).toEqual({ rootFolder: "Sitzungen", deviceId: undefined, keepScreenOn: false, meetingLanguage: "de", asrModel: "asr-base", autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: "off", showStatusBar: true });
   });
 
   it("onload findet unfertige Aufnahmen nach onLayoutReady", async () => {
