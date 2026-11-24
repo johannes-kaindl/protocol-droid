@@ -55,12 +55,6 @@ export function savedNotePath(v: SessionView): string | null {
   return v.model.state === "done" ? v.notePath : null;
 }
 
-/** Starten aus dem Panel: die Felder werden zum Entwurf, und der Entwurf startet, genau wie der Befehl „starten oder stoppen“ (Plan 1b, B3). Zuletzt Getipptes gilt. */
-export function startFromInputs(session: Pick<RecordingSession, "setDraft" | "startFromDraft">, title: string, announced: boolean): Promise<void> {
-  session.setDraft({ title, announced });
-  return session.startFromDraft();
-}
-
 export const isActive = (m: SessionModel): boolean =>
   m.state === "starting" || m.state === "recording" || m.state === "paused" || m.state === "interrupted" || m.state === "finalizing";
 
@@ -165,6 +159,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
     this.announcedInput.checked = draft.announced;
     annRow.createEl("label", { text: t("recording.announced"), attr: { for: annId } });
     annRow.createDiv({ cls: "pd-help", text: t("recording.announcedDesc") });
+    root.createDiv({ cls: "pd-help pd-sync-hint", text: t("recording.syncHint") });
     this.announcedInput.addEventListener("change", () => {
       this.session.setDraft({ announced: this.announcedInput.checked });
       if (this.last !== null && isActive(this.last.model)) void this.session.setAnnounced(this.announcedInput.checked);
@@ -253,7 +248,8 @@ export class RecordingPanel implements HubPanel<"recording"> {
     const m = this.last?.model;
     if (m === undefined) return;
     if (m.state === "idle" || m.state === "done" || m.state === "failed") {
-      void startFromInputs(this.session, this.titleInput.value, this.announcedInput.checked);
+      // Der Entwurf gehört der Sitzung, nicht dem Panel: jedes Panel schreibt ihn bei jeder Eingabe, also zählt der zuletzt getippte Titel, egal in welchem Panel (Plan 1b, B3).
+      void this.session.startFromDraft();
     } else if (m.state === "recording" || m.state === "paused" || m.state === "interrupted") {
       void this.session.stop();
     }

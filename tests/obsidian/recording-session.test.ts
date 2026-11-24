@@ -5,12 +5,13 @@ import {
   type RecordingSessionDeps,
   type SessionView,
 } from "../../src/obsidian/recording-session";
-import { findUnfinished, JOURNAL_DIR, type BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
+import { findUnfinished, JOURNAL_DIR, openJournal, type BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
 import { parseRecordingLog, RECORDING_LOG_FILE } from "../../src/core/recording-log";
 import { findUnfinishedIn } from "../../src/vendor/code-kit/chunk-journal";
 import { recoverAllIn, recoveryRoots } from "../../src/obsidian/recovery";
 import { RECORDER_BITS_PER_SECOND, RECORDER_MIME_PREFERENCE } from "../../src/obsidian/recording-session";
-import { savedNotePath, startFromInputs } from "../../src/obsidian/recording-panel";
+import { RecordingPanel, savedNotePath } from "../../src/obsidian/recording-panel";
+import { makeFakeEl } from "../vendor/kit/obsidian-mock";
 import type { RecorderDeps } from "../../src/vendor/code-kit/recorder";
 
 // Fakes statt Browser und Vault: Speicher im RAM (Form wie Obsidians DataAdapter), Rekorder-Umgebung nach code-kit tests/recorder.test.ts.
@@ -562,6 +563,20 @@ describe("RecordingSession", () => {
     expect(e.store.files.has(`${dir}/aufnahme.m4a`)).toBe(true);
   });
 
+  it("recoverAll: ein Manifest mit unbekanntem Mime lässt die Endung aus dem Container nehmen (mp4-Kopf wird .m4a, nicht .webm)", async () => {
+    const e = setup();
+    const dir = "Protocol Droid/2026-11-02 1500 Unbekannt";
+    e.store.dirs.add("Protocol Droid");
+    e.store.dirs.add(dir);
+    const journal = await openJournal(e.store, dir, () => new Date("2026-11-02T15:00:00Z"));
+    const segment = await journal.beginSegment("application/octet-stream", 0);
+    await journal.appendPart(segment, bytes(0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 1, 2));
+    const res = await recoverAll(e.deps, "Protocol Droid");
+    expect(res.map((r) => r.files)).toEqual([[`${dir}/aufnahme.m4a`]]);
+    expect(e.store.files.has(`${dir}/aufnahme.m4a`)).toBe(true);
+    expect(e.store.files.has(`${dir}/aufnahme.webm`)).toBe(false);
+  });
+
   it("recoverAll: ein kaputter Ordner blockiert die anderen nicht und meldet no-audio", async () => {
     const e = setup();
     e.store.dirs.add("Protocol Droid");
@@ -1055,16 +1070,27 @@ describe("RecordingSession — Plan 2, Aufgabe 7", () => {
       await e.session.stop();
       expect(e.session.getDraft()).toEqual({ title: "", announced: false });
     });
+  });
 
-    it("onPrimary startet aus dem entwurf, zuletzt getippter titel zählt", async () => {
-      const calls: string[] = [];
-      const draft = { title: "alt", announced: false };
-      const fake = {
-        setDraft: (p: Partial<typeof draft>) => { Object.assign(draft, p); calls.push(`draft:${draft.title}:${draft.announced}`); },
-        startFromDraft: async () => { calls.push(`start:${draft.title}:${draft.announced}`); },
+  describe("zwei Panels (Seitenleiste und Tab) teilen den Entwurf", () => {
+    it("der zuletzt in irgendeinem Panel getippte Titel gilt, auch wenn im anderen Panel auf Start geklickt wird", async () => {
+      const e = setup();
+      const a = makeFakeEl();
+      const b = makeFakeEl();
+      new RecordingPanel(e.session, () => undefined).mount(a);
+      new RecordingPanel(e.session, () => undefined).mount(b);
+      const typed = (el: ReturnType<typeof makeFakeEl>, text: string): void => {
+        const input = el.querySelector(".pd-title") as unknown as { value: string; dispatchEvent(ev: { type: string }): boolean };
+        input.value = text;
+        input.dispatchEvent({ type: "input" });
       };
-      await startFromInputs(fake, "zuletzt getippt", true);
-      expect(calls).toEqual(["draft:zuletzt getippt:true", "start:zuletzt getippt:true"]);
+      typed(a, "Erst in A");
+      typed(b, "Zuletzt in B");
+      expect((a.querySelector(".pd-title") as unknown as { value: string }).value).toBe("Zuletzt in B");
+      a.querySelector(".pd-primary")?.click();
+      await settle();
+      expect([...e.notes.keys()].some((k) => k.includes("Zuletzt in B"))).toBe(true);
+      expect([...e.notes.keys()].some((k) => k.includes("Erst in A"))).toBe(false);
     });
   });
 

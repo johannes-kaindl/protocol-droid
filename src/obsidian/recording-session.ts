@@ -203,8 +203,12 @@ export class RecordingSession {
     await this.enqueue(step.effects);
   }
 
+  /** Ändert den Entwurf. Eine echte Änderung geht an alle Panels (Seitenleiste und Tab zeigen denselben Entwurf, der zuletzt getippte gilt). */
   setDraft(patch: Partial<{ title: string; announced: boolean }>): void {
-    this.draft = { ...this.draft, ...patch };
+    const next = { ...this.draft, ...patch };
+    if (next.title === this.draft.title && next.announced === this.draft.announced) return;
+    this.draft = next;
+    this.publish();
   }
 
   getDraft(): { title: string; announced: boolean } { return { ...this.draft }; }
