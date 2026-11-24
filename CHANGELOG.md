@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - A meeting folder in a freshly named root folder with a parallel start no longer fails when two recordings create the same missing folder at once (the shared building block `ensureDir` of code-kit 0.88.0 accepts a folder that appeared meanwhile).
 
 ### Changed
+- The tab bar and live-text styles in `styles.css` are the shared library's (obsidian-kit 0.108.0) word for word, and a test now fails if a vendored library stylesheet is missing. No visible change.
 - Kit pins move to obsidian-kit 0.108.0 and code-kit 0.88.0. A time such as `14:55` in the properties (`end`) is now quoted by the kit's own writer, so the plugin's own quoting rule is gone; the written text is the same as before.
 - A recording started from the panel now uses the title typed last in any panel: with the side bar and a tab open at once, the title typed in the other one is no longer replaced by the stale one of the panel you press Start in.
 - On the phone, the recording panel says that a recording made there reaches your other devices only if your sync also transfers audio files (with Obsidian Sync: “Sync audio” in Selective sync, on both devices).
