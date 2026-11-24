@@ -1,4 +1,4 @@
-import { ItemView, type App, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Platform, type App, type WorkspaceLeaf } from "obsidian";
 import { buildHubInto, type HubController, type HubPanel } from "../vendor/kit-obsidian/hub";
 import { t } from "../i18n/strings";
 import { RecordingPanel, type LivePanelDeps } from "./recording-panel";
@@ -22,7 +22,7 @@ export class ProtocolDroidView extends ItemView {
   getIcon(): string { return "mic"; }
 
   onOpen(): Promise<void> {
-    const panels: HubPanel<HubTabId>[] = [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live, this.recover)];
+    const panels: HubPanel<HubTabId>[] = [new RecordingPanel(this.session, (path) => { void this.app.workspace.openLinkText(path, "", false); }, this.live, this.recover, Platform.isMobile)];
     if (this.meetings !== undefined) panels.push(new MeetingsPanel(this.meetings));
     this.hub = buildHubInto<HubTabId>(this.contentEl, panels, "recording", { rootClasses: ["pd-hub"] });
     this.warmLive?.();

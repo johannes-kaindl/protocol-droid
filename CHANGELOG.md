@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - A recording started from the panel now uses the title typed last in any panel: with the side bar and a tab open at once, the title typed in the other one is no longer replaced by the stale one of the panel you press Start in.
-- The recording panel says that a recording made on the phone reaches your other devices only if your sync also transfers audio files (with Obsidian Sync: “Sync audio” in Selective sync, on both devices).
+- On the phone, the recording panel says that a recording made there reaches your other devices only if your sync also transfers audio files (with Obsidian Sync: “Sync audio” in Selective sync, on both devices).
 - Kit pins move to obsidian-kit 0.106.0 and code-kit 0.87.0. No visible change: the properties this plugin writes (language, links, times, audio list) never carry a line break; a value that did is now written quoted on one line instead of being refused.
 
 ## [0.4.0] — 2026-11-18

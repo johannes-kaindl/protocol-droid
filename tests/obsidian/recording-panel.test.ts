@@ -108,3 +108,18 @@ describe("RecordingPanel — Knopf „Unfertige Aufnahmen wiederherstellen“", 
     expect(STRINGS.de["recording.recover"]).toBeTruthy();
   });
 });
+
+describe("RecordingPanel — Sync-Hinweis am Handy", () => {
+  const mount = (syncHint: boolean) => {
+    const session = { getDraft: () => ({ title: "", announced: false }), setDraft: () => undefined, subscribe: () => () => undefined } as unknown as RecordingSession;
+    const el = makeFakeEl();
+    new RecordingPanel(session, () => undefined, undefined, undefined, syncHint).mount(el);
+    return el;
+  };
+  it("steht nur mit dem Schalter im Panel (Hub-Ansicht setzt ihn am Handy)", () => {
+    expect(mount(true).querySelector(".pd-sync-hint")?.textContent).toBe(t("recording.syncHint"));
+    expect(mount(false).querySelector(".pd-sync-hint")).toBeNull();
+    expect(STRINGS.en["recording.syncHint"]).toMatch(/Sync audio/);
+    expect(STRINGS.de["recording.syncHint"]).toMatch(/Sync audio/);
+  });
+});

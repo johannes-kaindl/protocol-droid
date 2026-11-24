@@ -140,6 +140,8 @@ export class RecordingPanel implements HubPanel<"recording"> {
     private readonly live?: LivePanelDeps,
     /** Stellt unfertige Aufnahmen wieder her (Befehl „Unfertige Aufnahmen wiederherstellen“). Fehlt es, gibt es keinen Knopf. */
     private readonly recover?: () => void,
+    /** Zeigt den Hinweis, dass eine Aufnahme vom Handy nur ankommt, wenn die Synchronisierung auch Audio überträgt (am Handy; auf dem Desktop würde er nur stören). */
+    private readonly syncHint: boolean = false,
   ) {}
 
   mount(container: HTMLElement): void {
@@ -159,7 +161,7 @@ export class RecordingPanel implements HubPanel<"recording"> {
     this.announcedInput.checked = draft.announced;
     annRow.createEl("label", { text: t("recording.announced"), attr: { for: annId } });
     annRow.createDiv({ cls: "pd-help", text: t("recording.announcedDesc") });
-    root.createDiv({ cls: "pd-help pd-sync-hint", text: t("recording.syncHint") });
+    if (this.syncHint) root.createDiv({ cls: "pd-help pd-sync-hint", text: t("recording.syncHint") });
     this.announcedInput.addEventListener("change", () => {
       this.session.setDraft({ announced: this.announcedInput.checked });
       if (this.last !== null && isActive(this.last.model)) void this.session.setAnnounced(this.announcedInput.checked);
