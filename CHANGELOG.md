@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Kit pins move to obsidian-kit 0.106.0 and code-kit 0.87.0. No visible change: the properties this plugin writes (language, links, times, audio list) never carry a line break; a value that did is now written quoted on one line instead of being refused.
+
 ## [0.4.0] — 2026-11-18
 
 ### Added

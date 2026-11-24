@@ -3,6 +3,7 @@ import { TFile } from "obsidian";
 import { toPatchSet, vaultNotes } from "../../src/obsidian/vault-notes";
 import { VaultBinaryStore } from "../../src/obsidian/vault-binary-store";
 import { meetingFrontmatter } from "../../src/core/meeting";
+import { parseFrontmatter } from "../../src/vendor/kit/frontmatter";
 
 /** Eine Instanz des (Mock-)TFile ohne dessen Konstruktor: die echten Typen kennen kein Argument. */
 const fakeFile = (path: string): TFile => Object.assign(Object.create(TFile.prototype) as TFile, { path });
@@ -29,11 +30,12 @@ describe("VaultBinaryStore", () => {
 });
 
 describe("vaultNotes", () => {
-  it("toPatchSet: null und boolean als Literal, Listen und Zahlen unverändert, Objekte verweigert", () => {
+  it("toPatchSet: null als Literal, Wahrheitswert, Listen und Zahlen unverändert (rawToFmValue des Kits), Objekte verweigert", () => {
     expect(toPatchSet({ a: null, b: true, c: 25, d: "14:55", e: ["x"], f: "Besprechung 14:55" })).toEqual({
-      a: { literal: "null" }, b: { literal: "true" }, c: 25, d: { literal: '"14:55"' }, e: ["x"], f: "Besprechung 14:55",
+      a: { literal: "null" }, b: true, c: 25, d: { literal: '"14:55"' }, e: ["x"], f: "Besprechung 14:55",
     });
     expect(() => toPatchSet({ s: {} })).toThrow(/unsupported/);
+    expect(() => toPatchSet({ s: [{}] })).toThrow(/unsupported/);
   });
 
   it("end wird bei beiden Schreibwegen als Text gelesen: Obsidians Leser (YAML 1.1) läse unquotet 14:55 als Zahl 895", () => {
@@ -68,6 +70,20 @@ describe("vaultNotes", () => {
     };
     await vaultNotes(app as never).updateFrontmatter("R/M/M.md", { audio: ["[[R/M/aufnahme.webm]]"], end: "14:55", duration_min: 25 });
     expect(text).toBe('---\ntype: meeting\nend: "14:55"\nduration_min: 25\naudio:\n  - "[[R/M/aufnahme.webm]]"\nspeakers: {}\n---\nbody\n');
+  });
+
+  it("updateFrontmatter schreibt einen Text mit Zeilenumbruch gequotet mit Escape, der Rest der Notiz bleibt byte-gleich (Datenfix obsidian-kit 0.96.0)", async () => {
+    const file = fakeFile("R/M/M.md");
+    let text = "---\ntype: meeting\ntitle: alt\n---\nbody\n";
+    const app = {
+      vault: {
+        getAbstractFileByPath: vi.fn(() => file),
+        process: vi.fn(async (_f: unknown, fn: (t: string) => string) => (text = fn(text))),
+      },
+    };
+    await vaultNotes(app as never).updateFrontmatter("R/M/M.md", { title: "Zeile eins\nZeile zwei" });
+    expect(text).toBe('---\ntype: meeting\ntitle: "Zeile eins\\nZeile zwei"\n---\nbody\n');
+    expect(parseFrontmatter(text).data.title).toBe("Zeile eins\nZeile zwei");
   });
 
   it("updateFrontmatter meldet eine fehlende Notiz", async () => {
