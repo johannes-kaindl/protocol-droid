@@ -1,4 +1,4 @@
-// vendored from code-kit@0.87.0, src/ts/pure/asr-chunks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.88.0, src/ts/pure/asr-chunks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), lifted out of protocol-droid's worker (`chunkCount`, `chunksToSegments`): the pure arithmetic around Whisper's
 // long-form mode of transformers.js (`chunk_length_s` / `stride_length_s` and `return_timestamps: true`). The pipeline itself stays with the caller.
 import type { TimedText } from "./diarization";

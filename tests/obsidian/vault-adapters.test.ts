@@ -4,6 +4,7 @@ import { toPatchSet, vaultNotes } from "../../src/obsidian/vault-notes";
 import { VaultBinaryStore } from "../../src/obsidian/vault-binary-store";
 import { meetingFrontmatter } from "../../src/core/meeting";
 import { parseFrontmatter } from "../../src/vendor/kit/frontmatter";
+import { patchFrontmatter } from "../../src/vendor/kit/frontmatter-patch";
 
 /** Eine Instanz des (Mock-)TFile ohne dessen Konstruktor: die echten Typen kennen kein Argument. */
 const fakeFile = (path: string): TFile => Object.assign(Object.create(TFile.prototype) as TFile, { path });
@@ -32,17 +33,23 @@ describe("VaultBinaryStore", () => {
 describe("vaultNotes", () => {
   it("toPatchSet: null als Literal, Wahrheitswert, Listen und Zahlen unverändert (rawToFmValue des Kits), Objekte verweigert", () => {
     expect(toPatchSet({ a: null, b: true, c: 25, d: "14:55", e: ["x"], f: "Besprechung 14:55" })).toEqual({
-      a: { literal: "null" }, b: true, c: 25, d: { literal: '"14:55"' }, e: ["x"], f: "Besprechung 14:55",
+      a: { literal: "null" }, b: true, c: 25, d: "14:55", e: ["x"], f: "Besprechung 14:55",
     });
     expect(() => toPatchSet({ s: {} })).toThrow(/unsupported/);
     expect(() => toPatchSet({ s: [{}] })).toThrow(/unsupported/);
   });
 
   it("end wird bei beiden Schreibwegen als Text gelesen: Obsidians Leser (YAML 1.1) läse unquotet 14:55 als Zahl 895", () => {
-    // Gemessen 2026-11-03 an Obsidian 1.15.0 (app.js, js-yaml-Int-Typ mit Sexagesimal-Regex `[1-9][0-9_]*(?::[0-5]?[0-9])+`):
-    // das Anlegen über processFrontMatter quotet selbst, der Kit-Serializer des Änderns nicht; deshalb setzt toPatchSet die Anführungszeichen.
-    expect(toPatchSet({ end: "09:05" })).toEqual({ end: { literal: '"09:05"' } });
-    expect(toPatchSet({ end: "1:02:03" })).toEqual({ end: { literal: '"1:02:03"' } });
+    // Gemessen 2026-11-03 an Obsidian 1.15.0 (js-yaml-Int-Typ mit Sexagesimal-Regex). Das Anlegen über processFrontMatter quotet selbst; das Ändern
+    // geht durch patchFrontmatter, das seit obsidian-kit 0.108.0 die Sexagesimalform quotet (vorher schrieb protocol-droid die Anführungszeichen selbst).
+    const text = "---\ntype: meeting\nend: null\n---\nbody\n";
+    for (const zeit of ["09:05", "1:02:03", "14:55"]) {
+      const r = patchFrontmatter(text, { set: toPatchSet({ end: zeit }), protect: [] });
+      expect(r.ok && r.content).toBe(`---\ntype: meeting\nend: "${zeit}"\n---\nbody\n`);
+    }
+    // Text, der keine Uhrzeit ist, bleibt blank.
+    const r = patchFrontmatter(text, { set: toPatchSet({ end: "12:30pm" }), protect: [] });
+    expect(r.ok && r.content).toBe("---\ntype: meeting\nend: 12:30pm\n---\nbody\n");
   });
 
   it("createNote legt den Körper an und setzt das Frontmatter über processFrontMatter", async () => {

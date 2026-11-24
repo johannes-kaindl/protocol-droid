@@ -1,4 +1,4 @@
-// vendored from code-kit@0.87.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.88.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
@@ -12,6 +12,7 @@
 // A segment is one continuous encoder run (a pause that stops the encoder starts a new one, maybe with another mime type).
 
 import { sniffMime } from "./audio-mime";
+import { bytesEqual } from "./bytes-equal";
 import { baseName, isPathSegment } from "./rel-path";
 
 /** The storage the journal needs; the shape of Obsidian's `DataAdapter`. `list` returns FULL store paths (not bare names). `""` is the store root. */
@@ -148,12 +149,6 @@ async function readJoined(store: BinaryStore, plan: SegmentPlan): Promise<ArrayB
   return buffer;
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /** True when `head` is a strictly shorter beginning of `whole`. */
 function isPrefix(head: Uint8Array, whole: Uint8Array): boolean {
   if (head.byteLength >= whole.byteLength) return false;
@@ -185,7 +180,7 @@ async function finalizeSegments(
     if (await store.exists(path)) {
       const joined = new Uint8Array(await readJoined(store, plan));
       const existing = new Uint8Array(await store.readBinary(path));
-      if (sameBytes(joined, existing)) {
+      if (bytesEqual(joined, existing)) {
         done = true;
       } else if (!isPrefix(existing, joined)) {
         throw new Error(`chunk-journal: target file already exists: ${path}`);

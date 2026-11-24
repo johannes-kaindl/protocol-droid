@@ -1,4 +1,5 @@
 import type { BinaryStore } from "../vendor/code-kit/chunk-journal";
+import { ensureDir } from "../vendor/code-kit/ensure-dir";
 import { joinVaultPath, normalizeVaultDir } from "../vendor/kit/vault-path";
 
 /** Verweis auf die Notiz: `path()` liefert immer den aktuellen Pfad, auch nach einer Umbenennung (hinter der Datei, nicht hinter dem Pfad). */
@@ -7,14 +8,6 @@ export interface NoteRef { path(): string }
 export interface MeetingFolderDeps {
   store: BinaryStore;
   createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
-}
-
-async function ensureDir(store: BinaryStore, dir: string): Promise<void> {
-  let acc = "";
-  for (const part of normalizeVaultDir(dir).split("/").filter((p) => p !== "")) {
-    acc = acc === "" ? part : `${acc}/${part}`;
-    if (!(await store.exists(acc))) await store.mkdir(acc);
-  }
 }
 
 /** Ordner und Notiz einer Besprechung anlegen: der eine Weg für Aufnahme und Import. Nie in einen bestehenden Ordner schreiben (bei gleichem Namen

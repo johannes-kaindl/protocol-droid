@@ -3,13 +3,10 @@ import { patchFrontmatter, type FmLiteral } from "../vendor/kit/frontmatter-patc
 import { rawToFmValue, type FmValue } from "../vendor/kit/frontmatter";
 import type { NoteRef } from "./recording-session";
 
-/** Ein Wert für `patchFrontmatter`: `null` als Literal (`FmValue` kennt kein `null`), eine Uhrzeit als gequoteter Text, der Rest über `rawToFmValue` des Kits
+/** Ein Wert für `patchFrontmatter`: `null` als Literal (`FmValue` kennt kein `null`), der Rest über `rawToFmValue` des Kits
  *  (Text, Zahl, Wahrheitswert, Liste aus Text; ein Objekt oder eine Liste mit Objekt ist `null` und wird verweigert). */
 function toPatchValue(key: string, v: unknown): FmValue | FmLiteral {
   if (v === null) return { literal: "null" };
-  // Eine Uhrzeit („14:30“) ist Text. Der Kit-Serializer schreibt sie unquotet (gemessen am Kit 0.106.0), und ein YAML-1.1-Leser läse daraus eine Sexagesimalzahl (870);
-  // das Anlegen über `processFrontMatter` quotet, was der Leser sonst falsch läse. Beide Schreibwege sollen denselben Text liefern.
-  if (typeof v === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) return { literal: `"${v}"` };
   const value = rawToFmValue(v);
   if (value === null) throw new Error(`frontmatter: unsupported value for "${key}"`);
   return value;
