@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-11-25
+
 ### Fixed
 - The import message for a file whose container does not state its duration is now in the language of the interface (it was always German).
 - The meetings list now refreshes on new, deleted or changed notes when the root folder is the vault root or ends with a slash.
