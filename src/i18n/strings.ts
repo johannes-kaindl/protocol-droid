@@ -1,4 +1,4 @@
-import { defineStrings, t as kitT } from "../vendor/code-kit/i18n";
+import { defineStrings, getLang, t as kitT } from "../vendor/code-kit/i18n";
 
 /**
  * Alle Nutzertexte (UI-STANDARD §10). EN ist kanonisch, DE vollständig; die Schlüsselmengen
@@ -115,6 +115,7 @@ export const STRINGS = {
     "import.error.undecodable": "The file could not be read as audio, nothing was created. {0}",
     "import.error.write-failed": "The import failed while writing, nothing was kept. {0}",
     "import.error.too-large": "The file is too large to import safely, nothing was created and the file was not touched. {0}",
+    "import.durationUnknown": "(the file does not state its duration, so its size stands in for it)",
     "import.error.too-long": "The recording is too long to import safely, nothing was created and the file was not touched. {0}",
     "notice.unfinished": "Unfinished recording found. Run “Recover unfinished recordings” to save it.",
     "notice.recovered": "Recovered {0} recording(s).",
@@ -300,6 +301,7 @@ export const STRINGS = {
     "import.error.undecodable": "Die Datei ließ sich nicht als Audio lesen, es wurde nichts angelegt. {0}",
     "import.error.write-failed": "Der Import ist beim Schreiben gescheitert, es blieb nichts zurück. {0}",
     "import.error.too-large": "Die Datei ist zu groß für einen sicheren Import, es wurde nichts angelegt und die Datei blieb unberührt. {0}",
+    "import.durationUnknown": "(die Datei nennt ihre Dauer nicht, deshalb zählt ihre Größe)",
     "import.error.too-long": "Die Aufnahme ist zu lang für einen sicheren Import, es wurde nichts angelegt und die Datei blieb unberührt. {0}",
     "notice.unfinished": "Unfertige Aufnahme gefunden. Mit „Unfertige Aufnahmen wiederherstellen“ speicherst du sie.",
     "notice.recovered": "{0} Aufnahme(n) wiederhergestellt.",
@@ -386,4 +388,9 @@ defineStrings(STRINGS);
 /** Typisierter Zugang zum Kit-`t`: der Schlüssel muss in `STRINGS` stehen. */
 export function t(key: StringKey, ...args: (string | number)[]): string {
   return kitT(key, ...args);
+}
+
+/** Dezimalzeichen der Oberflächensprache für `formatBytes` (code-kit). */
+export function decimalSeparator(): string {
+  return getLang() === "de" ? "," : ".";
 }

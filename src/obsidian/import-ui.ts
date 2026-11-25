@@ -3,7 +3,7 @@ import { decodeToMono } from "../vendor/code-kit/decode-audio";
 import { meetingBody } from "../core/meeting";
 import { IMPORT_EXTENSIONS, isImportExtension } from "../core/import-plan";
 import { DESKTOP_IMPORT_LIMIT, MOBILE_IMPORT_LIMIT, sizeVerdict, type ImportLimit } from "../core/import-limit";
-import { t } from "../i18n/strings";
+import { decimalSeparator, t } from "../i18n/strings";
 import { importAudio, type ImportDeps, type ImportResult, type ImportSource } from "./import";
 import { createMeetingFolder } from "./meeting-folder";
 import type { VaultBinaryStore } from "./vault-binary-store";
@@ -17,7 +17,7 @@ export function importableFiles<F extends { extension: string; path: string }>(f
 /** Nutzertext zu einem Importfehler. */
 export function importErrorText(r: Extract<ImportResult, { error: string }>): string {
   const key = `import.error.${r.error}` as const;
-  return t(key, r.detail);
+  return t(key, r.durationUnknown === true ? `${r.detail} ${t("import.durationUnknown")}` : r.detail);
 }
 
 class AudioFileModal extends FuzzySuggestModal<TFile> {
@@ -104,7 +104,7 @@ export async function importFromDevice(env: ImportEnv, open: (notePath: string) 
   const file = await pickDeviceFile();
   if (file === null) return;
   // Die Größe kennt das Auswahlobjekt, bevor die Datei in den Speicher gelesen wird.
-  const tooBig = sizeVerdict(file.size, platformLimit());
+  const tooBig = sizeVerdict(file.size, platformLimit(), { decimalSeparator: decimalSeparator() });
   if (tooBig !== null) {
     new Notice(importErrorText({ ...tooBig, detail: `${file.name}: ${tooBig.detail}` }), 10000);
     return;

@@ -1,3 +1,4 @@
+import { isPlainObject } from "../vendor/code-kit/settings_schema";
 import type { QualityKind } from "../vendor/code-kit/audio-quality";
 import type { AttributedText, ClusterOptions, SpeakerTurn } from "../vendor/code-kit/diarization";
 import type { SpeechRegion } from "../vendor/code-kit/speech-regions";
@@ -121,7 +122,6 @@ export function buildTranscript(input: TranscriptInput): TranscriptV1 {
   };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isArr = (v: unknown, each: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(each);
@@ -132,17 +132,17 @@ const QUALITY_KINDS: readonly string[] = ["silent", "too-quiet", "noisy", "clipp
 export function parseTranscript(text: string): TranscriptV1 | null {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (!isObj(raw) || raw["schema"] !== "protocol-droid/transcript" || raw["version"] !== 1) return null;
+  if (!isPlainObject(raw) || raw["schema"] !== "protocol-droid/transcript" || raw["version"] !== 1) return null;
   const ok =
     isStr(raw["meeting"]) && isStr(raw["createdAt"]) && isStr(raw["pluginVersion"]) && isStr(raw["language"]) &&
     (raw["source"] === "recording" || raw["source"] === "import") &&
-    isArr(raw["audio"], (a) => isObj(a) && isStr(a["file"]) && isNum(a["offsetSec"]) && isNum(a["durationSec"]) && (a["wallStart"] === null || isStr(a["wallStart"]))) &&
-    isObj(raw["engine"]) &&
-    isArr(raw["speakers"], (s) => isObj(s) && isStr(s["id"]) && isNum(s["firstStart"]) && isNum(s["speechSec"])) &&
-    isArr(raw["segments"], (s) => isObj(s) && isStr(s["id"]) && isNum(s["start"]) && isNum(s["end"]) && (s["speaker"] === null || isStr(s["speaker"])) && isStr(s["text"]) &&
-      (s["words"] === undefined || isArr(s["words"], (w) => isObj(w) && isStr(w["text"]) && isNum(w["start"]) && isNum(w["end"])))) &&
-    isArr(raw["events"], (e) => isObj(e) && isNum(e["t"]) && isStr(e["kind"]) && EVENT_KINDS.includes(e["kind"])) &&
-    isArr(raw["quality"], (q) => isObj(q) && isStr(q["kind"]) && QUALITY_KINDS.includes(q["kind"]) && isNum(q["start"]) && isNum(q["end"]));
+    isArr(raw["audio"], (a) => isPlainObject(a) && isStr(a["file"]) && isNum(a["offsetSec"]) && isNum(a["durationSec"]) && (a["wallStart"] === null || isStr(a["wallStart"]))) &&
+    isPlainObject(raw["engine"]) &&
+    isArr(raw["speakers"], (s) => isPlainObject(s) && isStr(s["id"]) && isNum(s["firstStart"]) && isNum(s["speechSec"])) &&
+    isArr(raw["segments"], (s) => isPlainObject(s) && isStr(s["id"]) && isNum(s["start"]) && isNum(s["end"]) && (s["speaker"] === null || isStr(s["speaker"])) && isStr(s["text"]) &&
+      (s["words"] === undefined || isArr(s["words"], (w) => isPlainObject(w) && isStr(w["text"]) && isNum(w["start"]) && isNum(w["end"])))) &&
+    isArr(raw["events"], (e) => isPlainObject(e) && isNum(e["t"]) && isStr(e["kind"]) && EVENT_KINDS.includes(e["kind"])) &&
+    isArr(raw["quality"], (q) => isPlainObject(q) && isStr(q["kind"]) && QUALITY_KINDS.includes(q["kind"]) && isNum(q["start"]) && isNum(q["end"]));
   return ok ? (raw as unknown as TranscriptV1) : null;
 }
 

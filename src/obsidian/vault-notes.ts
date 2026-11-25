@@ -1,4 +1,4 @@
-import { TFile, normalizePath, type App } from "obsidian";
+import { normalizePath, type App, type TFile } from "obsidian";
 import { patchFrontmatter, type FmLiteral } from "../vendor/kit/frontmatter-patch";
 import { rawToFmValue, type FmValue } from "../vendor/kit/frontmatter";
 import type { NoteRef } from "./recording-session";
@@ -37,12 +37,12 @@ export function vaultNotes(app: App): {
       return { path: () => file.path };
     },
     async removeNote(note) {
-      const file = app.vault.getAbstractFileByPath(normalizePath(note.path()));
-      if (file instanceof TFile) await app.fileManager.trashFile(file);
+      const file = app.vault.getFileByPath(normalizePath(note.path()));
+      if (file !== null) await app.fileManager.trashFile(file);
     },
     async updateFrontmatter(path, patch) {
-      const file = app.vault.getAbstractFileByPath(normalizePath(path));
-      if (!(file instanceof TFile)) throw new Error(`note not found: ${path}`);
+      const file = app.vault.getFileByPath(normalizePath(path));
+      if (file === null) throw new Error(`note not found: ${path}`);
       const set = toPatchSet(patch);
       await app.vault.process(file, (text) => {
         const r = patchFrontmatter(text, { set, listStyle: "block", create: true });

@@ -1,4 +1,4 @@
-import { normalizeVaultDir } from "../vendor/kit/vault-path";
+import { isInFolder } from "../vendor/code-kit/folder-scope";
 import type { AssetSetId } from "./engine-manifest";
 
 /** Liste der Besprechungen im Hub (Plan 2, Aufgabe 12). Rein, ohne `obsidian`-Import: Zeilenmodell, Sperrgründe und Fortschrittsansicht. */
@@ -19,9 +19,9 @@ export interface MeetingEntry { path: string; frontmatter?: Record<string, unkno
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
+/** Ein leerer Wurzelordner ist die Vault-Wurzel und enthält alles (`root: true`), der Ordner selbst zählt nicht. */
 function inFolder(path: string, root: string): boolean {
-  const dir = normalizeVaultDir(root);
-  return dir === "" || path.startsWith(`${dir}/`);
+  return isInFolder(path, root, { root: true });
 }
 
 function rowOf(entry: MeetingEntry): MeetingRow | null {

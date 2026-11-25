@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { importAudio, type ImportDeps } from "../../src/obsidian/import";
 import { parseRecordingLog } from "../../src/core/recording-log";
 import { importableFiles, importErrorText } from "../../src/obsidian/import-ui";
+import { t } from "../../src/i18n/strings";
 import { createMeetingFolder } from "../../src/obsidian/meeting-folder";
 import type { BinaryStore } from "../../src/vendor/code-kit/chunk-journal";
 import { DESKTOP_IMPORT_LIMIT, type ImportLimit } from "../../src/core/import-limit";
@@ -141,6 +142,13 @@ describe("import-ui Helfer", () => {
 
   it("importErrorText nennt das Detail", () => {
     expect(importErrorText({ error: "undecodable", detail: "x.m4a: kaputt" })).toContain("x.m4a: kaputt");
+  });
+
+  it("importErrorText hängt bei unbekannter Dauer den Satz der Oberflächensprache an, sonst nicht", () => {
+    const mit = importErrorText({ error: "too-large", detail: "x.webm: 31 MB > 30 MB", durationUnknown: true });
+    expect(mit).toContain("x.webm: 31 MB > 30 MB");
+    expect(mit).toContain(t("import.durationUnknown"));
+    expect(importErrorText({ error: "too-large", detail: "x.webm: 31 MB > 30 MB" })).not.toContain(t("import.durationUnknown"));
   });
 });
 

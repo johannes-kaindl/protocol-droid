@@ -1,3 +1,4 @@
+import { isPlainObject } from "../vendor/code-kit/settings_schema";
 import type { JournalEventKind } from "../vendor/code-kit/chunk-journal";
 
 /** `aufnahme.json` im Besprechungsordner: was die Aufnahme enthält (Segmente in Reihenfolge) und was während der Aufnahme geschah.
@@ -21,7 +22,6 @@ export function buildRecordingLog(input: Omit<RecordingLogV1, "schema" | "versio
   return { schema: "protocol-droid/recording", version: 1, ...input };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(new Date(v).getTime());
 
@@ -29,19 +29,19 @@ const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNa
 export function parseRecordingLog(text: string): RecordingLogV1 | null {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return null; }
-  if (!isObj(raw) || raw["schema"] !== "protocol-droid/recording" || raw["version"] !== 1) return null;
+  if (!isPlainObject(raw) || raw["schema"] !== "protocol-droid/recording" || raw["version"] !== 1) return null;
   const { startedAt, source, segments, events } = raw;
   if (!isIso(startedAt) || (source !== "recording" && source !== "import") || !Array.isArray(segments) || !Array.isArray(events)) return null;
   const outSegments: RecordingLogV1["segments"] = [];
   for (const s of segments) {
-    if (!isObj(s) || typeof s["file"] !== "string" || s["file"] === "" || typeof s["mime"] !== "string" || !isCount(s["bytes"])) return null;
+    if (!isPlainObject(s) || typeof s["file"] !== "string" || s["file"] === "" || typeof s["mime"] !== "string" || !isCount(s["bytes"])) return null;
     // Nur ein Dateiname im Ordner: kein Pfad, der aus ihm herausführt.
     if (s["file"].includes("/") || s["file"].includes("\\") || s["file"] === "..") return null;
     outSegments.push({ file: s["file"], mime: s["mime"], bytes: s["bytes"] });
   }
   const outEvents: RecordingLogV1["events"] = [];
   for (const e of events) {
-    if (!isObj(e) || !isIso(e["at"]) || typeof e["kind"] !== "string" || !(EVENT_KINDS as readonly string[]).includes(e["kind"])) return null;
+    if (!isPlainObject(e) || !isIso(e["at"]) || typeof e["kind"] !== "string" || !(EVENT_KINDS as readonly string[]).includes(e["kind"])) return null;
     const segment = e["segment"];
     if (segment !== undefined && !isCount(segment)) return null;
     outEvents.push(segment === undefined ? { at: e["at"], kind: e["kind"] as JournalEventKind } : { at: e["at"], kind: e["kind"] as JournalEventKind, segment });

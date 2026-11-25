@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- The import message for a file whose container does not state its duration is now in the language of the interface (it was always German).
+- The meetings list now refreshes on new, deleted or changed notes when the root folder is the vault root or ends with a slash.
+
+### Changed
+- File sizes in import messages use the shared size format (base 1000, decimal separator of the interface language); the import limits are 500 MB, 120 MB, 250 MB and 30 MB in that base, about 5 percent below the former binary megabytes.
+
 ## [0.4.1] — 2026-11-25
 
 ### Fixed

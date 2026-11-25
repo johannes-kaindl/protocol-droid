@@ -28,6 +28,7 @@ import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host"
 import { transcribeBlock } from "./core/meetings-list";
 import { blockText } from "./obsidian/meetings-panel";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
+import { isInFolder } from "./vendor/code-kit/folder-scope";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
 export type ProtocolDroidSettings = SessionSettings & {
@@ -304,7 +305,8 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   /** Das Panel „Besprechungen“ zeichnet neu, wenn sich Notizen, Aufnahmezustand, Modelle oder der Lauf ändern; ein gespeicherte Aufnahme startet die Automatik. */
   private bindMeetingChanges(session: RecordingSession): void {
-    const inRoot = (path: string): boolean => path.startsWith(`${this.settings.rootFolder}/`);
+    // Wie die Liste (`meetings-list.ts`): ein leerer Ordner ist die Vault-Wurzel, ein Schrägstrich am Ende zählt nicht.
+    const inRoot = (path: string): boolean => isInFolder(path, this.settings.rootFolder, { root: true });
     this.registerEvent(this.app.metadataCache.on("changed", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
     this.registerEvent(this.app.vault.on("create", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
     this.registerEvent(this.app.vault.on("delete", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));

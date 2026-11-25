@@ -71,7 +71,7 @@ describe("vaultNotes", () => {
     let text = "---\ntype: meeting\nend: null\nduration_min: null\naudio: []\nspeakers: {}\n---\nbody\n";
     const app = {
       vault: {
-        getAbstractFileByPath: vi.fn(() => file),
+        getFileByPath: vi.fn(() => file),
         process: vi.fn(async (_f: unknown, fn: (t: string) => string) => (text = fn(text))),
       },
     };
@@ -84,7 +84,7 @@ describe("vaultNotes", () => {
     let text = "---\ntype: meeting\ntitle: alt\n---\nbody\n";
     const app = {
       vault: {
-        getAbstractFileByPath: vi.fn(() => file),
+        getFileByPath: vi.fn(() => file),
         process: vi.fn(async (_f: unknown, fn: (t: string) => string) => (text = fn(text))),
       },
     };
@@ -94,7 +94,7 @@ describe("vaultNotes", () => {
   });
 
   it("updateFrontmatter meldet eine fehlende Notiz", async () => {
-    const app = { vault: { getAbstractFileByPath: () => null } };
+    const app = { vault: { getFileByPath: () => null } };
     await expect(vaultNotes(app as never).updateFrontmatter("x.md", { a: 1 })).rejects.toThrow(/not found/);
   });
 });

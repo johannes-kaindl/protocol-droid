@@ -5,6 +5,7 @@ import { buildRecordingLog, RECORDING_LOG_FILE } from "../core/recording-log";
 import { errorMessage } from "../vendor/code-kit/error-message";
 import { mimeForFileName } from "../vendor/code-kit/audio-mime";
 import { importVerdict, sizeVerdict, type ImportLimit } from "../core/import-limit";
+import { decimalSeparator } from "../i18n/strings";
 
 /** Import fertiger Audiodateien (Plan 2, Aufgabe 8): aus dem Vault oder vom Gerät. Importiert `obsidian` nicht; alles Äußere kommt über `ImportDeps`.
  *  Die Quelle wird nur gelesen, nie verschoben oder gelöscht. Vor dem Anlegen wird die Datei probedekodiert: was sich nicht dekodieren lässt, legt nichts an
@@ -29,7 +30,7 @@ export interface ImportDeps {
 }
 
 export type ImportError = "unsupported" | "undecodable" | "write-failed" | "too-large" | "too-long";
-export type ImportResult = { notePath: string } | { error: ImportError; detail: string };
+export type ImportResult = { notePath: string } | { error: ImportError; detail: string; durationUnknown?: true };
 
 export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<ImportResult> {
   let name: string;
@@ -43,7 +44,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
       const st = await deps.stat(src.path);
       if (st === null) return { error: "undecodable", detail: `${src.path}: file not found` };
       modified = new Date(st.mtime);
-      const tooBig = st.size === undefined ? null : sizeVerdict(st.size, deps.limit);
+      const tooBig = st.size === undefined ? null : sizeVerdict(st.size, deps.limit, { decimalSeparator: decimalSeparator() });
       if (tooBig !== null) return { ...tooBig, detail: `${name}: ${tooBig.detail}` };
       bytes = await deps.readBinary(src.path);
     } catch (e) {
@@ -54,7 +55,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
   const plan = planImport(name, modified);
   if ("error" in plan) return { error: "unsupported", detail: plan.ext === "" ? name : `.${plan.ext}` };
 
-  const verdict = importVerdict(bytes, deps.limit);
+  const verdict = importVerdict(bytes, deps.limit, { decimalSeparator: decimalSeparator() });
   if (verdict !== null) return { ...verdict, detail: `${name}: ${verdict.detail}` };
 
   // Probedekodieren auf einer Kopie: das Dekodieren darf den Puffer verbrauchen, geschrieben wird das Original.

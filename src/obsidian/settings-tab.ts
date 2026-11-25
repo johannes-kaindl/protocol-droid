@@ -7,7 +7,7 @@ import { confirmAction } from "../vendor/kit-obsidian/confirm";
 import { getLang } from "../vendor/code-kit/i18n";
 import { formatBytes } from "../vendor/code-kit/format-bytes";
 import { FolderSuggest } from "../vendor/kit-obsidian/folder-suggest";
-import { t, type StringKey } from "../i18n/strings";
+import { decimalSeparator, t, type StringKey } from "../i18n/strings";
 import { ASR_MODELS, type AssetSetId } from "../core/engine-manifest";
 import { requiredSets } from "../core/meetings-list";
 import { MODEL_SET_IDS, modelActions, modelSetLabel, modelStatusLook, setLicenseIds, setSizeBytes, type SetRun } from "../core/model-sets";
@@ -167,7 +167,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     return () => { offModels(); offWork(); };
   }
 
-  private sep(): string { return getLang() === "de" ? "," : "."; }
+  private sep(): string { return decimalSeparator(); }
 
   private progressText(done: number, total: number): string {
     return t("model.progress", formatBytes(done, { decimalSeparator: this.sep() }), formatBytes(total, { decimalSeparator: this.sep() }));
