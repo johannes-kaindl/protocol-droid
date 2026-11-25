@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-11-25
+
 ### Fixed
 - A meeting folder in a freshly named root folder with a parallel start no longer fails when two recordings create the same missing folder at once (the shared building block `ensureDir` of code-kit 0.88.0 accepts a folder that appeared meanwhile).
 
