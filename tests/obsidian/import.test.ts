@@ -75,8 +75,8 @@ describe("importAudio", () => {
   it("importAudio legt bei vorhandenem ordnernamen einen neuen an", async () => {
     const e = setup({ existing: ["Protocol Droid", FOLDER] });
     const res = await importAudio({ kind: "vault", path: "Eingang/Vorstand.m4a" }, e.deps);
-    expect(res).toEqual({ notePath: `${FOLDER}-2/2026-11-03 0915 Vorstand-2.md` });
-    expect(e.files.has(`${FOLDER}-2/aufnahme.m4a`)).toBe(true);
+    expect(res).toEqual({ notePath: `${FOLDER} 2/2026-11-03 0915 Vorstand 2.md` });
+    expect(e.files.has(`${FOLDER} 2/aufnahme.m4a`)).toBe(true);
     expect(e.files.has(`${FOLDER}/aufnahme.m4a`)).toBe(false); // der vorhandene Ordner bleibt unberührt
   });
 

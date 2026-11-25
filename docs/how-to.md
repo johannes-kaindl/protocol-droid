@@ -18,7 +18,7 @@ Short recipes for one task each. Names in **bold** are the plugin's own labels i
 4. To pause, press **Pause**; **Resume** continues in the same piece of audio. The command **Pause or resume recording** does the same and is offered only during a recording.
 5. To end, press **Stop and save** (or run **Start or stop recording** again). The state goes through *Saving …* to *Saved*; **Open note** appears.
 
-Characters in the title that a file name cannot hold become spaces. If a folder of the same name exists, `-2`, `-3` … is appended; an existing folder is never written into.
+Characters in the title that a file name cannot hold become spaces. If a folder of the same name exists, ` 2`, ` 3` … is appended (the shared numbering of the plugin family); an existing folder is never written into. With the Filename Sanitizer plugin installed, its rules shape the folder and note name.
 
 If the recording is interrupted (iPhone app switch, a call), press **Continue recording**; a new piece is started and everything is saved into the same meeting.
 

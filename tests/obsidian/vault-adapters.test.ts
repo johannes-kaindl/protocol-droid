@@ -56,7 +56,11 @@ describe("vaultNotes", () => {
     const file = fakeFile("R/M/M.md");
     const fm: Record<string, unknown> = {};
     const app = {
-      vault: { create: vi.fn(async () => file) },
+      vault: {
+        create: vi.fn(async () => file),
+        getAbstractFileByPath: () => null,
+        adapter: { exists: vi.fn(async (p: string) => !p.endsWith(".md")), mkdir: vi.fn(async () => undefined) },
+      },
       fileManager: { processFrontMatter: vi.fn(async (_f: unknown, cb: (x: Record<string, unknown>) => void) => cb(fm)) },
     };
     const data = meetingFrontmatter({ start: new Date(2026, 10, 2, 14, 30), title: "M", announced: true, audio: [] });
@@ -64,6 +68,25 @@ describe("vaultNotes", () => {
     expect(app.vault.create).toHaveBeenCalledWith("R/M/M.md", "body");
     expect(fm).toEqual(data);
     expect(ref.path()).toBe(file.path);
+  });
+
+  it("createNote geht über den Kit-Baustein: die Richtlinie des filename-sanitizer gilt, ein Fehler beim Anlegen wirft mit Pfad", async () => {
+    const created: string[] = [];
+    const app = {
+      plugins: { plugins: { "filename-sanitizer": { api: { version: 1, sanitizeName: (name: string) => ({ name: name.replace("#", "-"), changed: true, hits: [] }), checkName: () => ({ valid: true, hits: [] }) } } } },
+      vault: {
+        create: vi.fn(async (p: string) => { created.push(p); return fakeFile(p); }),
+        getAbstractFileByPath: () => null,
+        adapter: { exists: vi.fn(async (p: string) => !p.endsWith(".md")), mkdir: vi.fn(async () => undefined) },
+      },
+      fileManager: { processFrontMatter: vi.fn(async () => undefined) },
+    };
+    const notes = vaultNotes(app as never);
+    expect((await notes.createNote("R/M#1/M#1.md", {}, "b")).path()).toBe("R/M#1/M-1.md");
+    expect(created).toEqual(["R/M#1/M-1.md"]);
+    expect(notes.safeFolderName("M#1")).toBe("M-1");
+    app.vault.create = vi.fn(async () => { throw new Error("disk full"); });
+    await expect(notes.createNote("R/X/X.md", {}, "b")).rejects.toThrow(/note could not be created: R\/X\/X\.md \(disk full\)/);
   });
 
   it("updateFrontmatter schreibt audio als Blockliste mit Anführungszeichen und end als Uhrzeit, der Rest bleibt", async () => {

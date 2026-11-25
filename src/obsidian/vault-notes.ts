@@ -1,4 +1,6 @@
-import { normalizePath, type App, type TFile } from "obsidian";
+import { normalizePath, type App } from "obsidian";
+import { createNote } from "../vendor/kit-obsidian/create-note";
+import { safeFileName } from "../vendor/kit-obsidian/safe-file-name";
 import { patchFrontmatter, type FmLiteral } from "../vendor/kit/frontmatter-patch";
 import { rawToFmValue, type FmValue } from "../vendor/kit/frontmatter";
 import type { NoteRef } from "./recording-session";
@@ -18,23 +20,35 @@ export function toPatchSet(patch: Record<string, unknown>): Record<string, FmVal
   return out;
 }
 
-/** Notiz anlegen und ändern über die Vault-API. Anlegen: erst der Körper, dann das Frontmatter über Obsidians eigenen Schreiber
+/** Kennung für das Protokoll des filename-sanitizer. */
+const CALLER = "protocol-droid";
+
+/** Notiz anlegen und ändern über die Vault-API. Anlegen (Kit `createNote`): erst der Körper, dann das Frontmatter über Obsidians eigenen Schreiber
  *  (`processFrontMatter` kennt auch leere Tabellen wie `speakers: {}`, die der Kit-Serializer nicht schreibt). Ändern: `Vault.process`
  *  mit dem Kit-`patchFrontmatter` (Listen als YAML-Blocklisten, der Rest der Notiz bleibt byte-gleich). */
 export function vaultNotes(app: App): {
   createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
+  /** Ordnername nach derselben Richtlinie wie der Notizname: Ordner und Notiz einer Besprechung heißen gleich (die Wiederherstellung sucht `<Ordner>/<Ordnername>.md`). */
+  safeFolderName(name: string): string;
   removeNote(note: NoteRef): Promise<void>;
   updateFrontmatter(path: string, patch: Record<string, unknown>): Promise<void>;
 } {
   return {
     async createNote(path, frontmatter, body) {
-      const file = await app.vault.create(normalizePath(path), body);
-      if (!(file as TFile | null)) throw new Error(`note could not be created: ${path}`);
+      // Kit-Baustein „Notiz anlegen“: Name nach der Dateinamen-Richtlinie (filename-sanitizer, sonst Kit), Elternordner, ein belegter Name wird ` 2`.
+      const p = normalizePath(path);
+      const cut = p.lastIndexOf("/");
+      const r = await createNote(app, { folder: cut < 0 ? "" : p.slice(0, cut), name: p.slice(cut + 1).replace(/\.md$/, ""), content: body, caller: CALLER });
+      if (!r.ok) throw new Error(`note could not be created: ${path} (${r.message})`);
+      const file = r.file;
       await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
         Object.assign(fm, frontmatter);
       });
       // Der Verweis hängt an der Datei: `file.path` folgt einer Umbenennung durch den Nutzer.
       return { path: () => file.path };
+    },
+    safeFolderName(name) {
+      return safeFileName(app, name, { caller: CALLER, kind: "folder" }).name;
     },
     async removeNote(note) {
       const file = app.vault.getFileByPath(normalizePath(note.path()));

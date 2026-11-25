@@ -545,8 +545,8 @@ describe("RecordingSession", () => {
     await settle();
     await e.session.stop();
     await e.session.start("Sitzung", true);
-    expect(e.last().folder).toBe(`${e.folder}-2`);
-    expect(e.notes.has(`${e.folder}-2/2026-11-02 1430 Sitzung-2.md`)).toBe(true);
+    expect(e.last().folder).toBe(`${e.folder} 2`);
+    expect(e.notes.has(`${e.folder} 2/2026-11-02 1430 Sitzung 2.md`)).toBe(true);
   });
 
   it("recoverAll: Wiederherstellung ohne Manifest schnüffelt den Container (mp4 wird .m4a)", async () => {

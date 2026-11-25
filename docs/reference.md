@@ -68,7 +68,7 @@ Models come from the release assets of this repository on `git.jkaindl.de`; noth
 
 ## Files and formats
 
-A meeting is a folder under the recordings folder, named `<date> <HHMM> <title>` in local time, for example `2026-11-02 1430 Weekly`. Characters a file name cannot hold become spaces; an empty title becomes `Besprechung`; a name that exists gets `-2`, `-3` …
+A meeting is a folder under the recordings folder, named `<date> <HHMM> <title>` in local time, for example `2026-11-02 1430 Weekly`. Characters a file name cannot hold become spaces; an empty title becomes `Besprechung`; a name that exists gets ` 2`, ` 3` …
 
 | File | Written by | Content |
 |---|---|---|

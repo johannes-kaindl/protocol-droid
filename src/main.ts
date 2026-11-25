@@ -143,6 +143,7 @@ export default class ProtocolDroidPlugin extends Plugin {
       recorderDeps: browserRecorderDeps(),
       now: () => new Date(),
       createNote: (path, fm, body) => notes.createNote(path, fm, body),
+      safeFolderName: (name) => notes.safeFolderName(name),
       removeNote: (note) => notes.removeNote(note),
       rememberRoot: (root) => this.rememberRoot(root),
       liveVad: createLiveVad({

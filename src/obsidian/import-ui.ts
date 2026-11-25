@@ -64,7 +64,7 @@ function importDeps(env: ImportEnv): ImportDeps {
     limit: platformLimit(),
     decode: (bytes) => decodeToMono(bytes, 16000, (c, n, r) => new OfflineAudioContext(c, n, r)),
     async createMeeting(base, frontmatter) {
-      const made = await createMeetingFolder({ store, createNote: (p, fm, body) => notes.createNote(p, fm, body) }, env.rootFolder(), base, frontmatter, meetingBody());
+      const made = await createMeetingFolder({ store, createNote: (p, fm, body) => notes.createNote(p, fm, body), safeFolderName: (n) => notes.safeFolderName(n) }, env.rootFolder(), base, frontmatter, meetingBody());
       return { folder: made.folder, notePath: made.notePath };
     },
     async discardMeeting(created) {

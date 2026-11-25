@@ -78,6 +78,8 @@ export interface RecordingSessionDeps {
   recorderDeps: RecorderDeps;
   now(): Date;
   createNote(path: string, frontmatter: Record<string, unknown>, body: string): Promise<NoteRef>;
+  /** Ordnername nach der Dateinamen-Richtlinie (`createMeetingFolder`). */
+  safeFolderName?(name: string): string;
   /** Räumt eine leere, nie benutzte Notiz weg (Entladen während des Anlegens). Fehlt es, bleibt sie liegen. */
   removeNote?(note: NoteRef): Promise<void>;
   liveVad?: LiveVad;

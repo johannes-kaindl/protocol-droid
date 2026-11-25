@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The meetings list now refreshes on new, deleted or changed notes when the root folder is the vault root or ends with a slash.
 
 ### Changed
+- A new meeting folder whose name is taken now gets ` 2`, ` 3` … like the other plugins of the family (was `-2`, `-3`); folder and note are created through the shared building block, so an installed Filename Sanitizer applies its rules to both names.
 - File sizes in import messages use the shared size format (base 1000, decimal separator of the interface language); the import limits are 500 MB, 120 MB, 250 MB and 30 MB in that base, about 5 percent below the former binary megabytes.
 
 ## [0.4.1] — 2026-11-25

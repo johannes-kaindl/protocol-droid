@@ -32,4 +32,17 @@ describe("createMeetingFolder: Ordnerkette des Wurzelordners (ensureDir des code
     expect(dirs.has("Meetings/2026")).toBe(true);
     expect(r.folder).toBe("Meetings/2026/M");
   });
+
+  it("ein belegter Name wird nummeriert wie im Kit (` 2`), die Notiz heißt wie ihr Ordner, safeFolderName gilt vor der Suche", async () => {
+    const { store, dirs } = fakeStore();
+    dirs.add("R"); dirs.add("R/M-x");
+    const seen: string[] = [];
+    const r = await createMeetingFolder(
+      { store, safeFolderName: (n) => n.replace("#", "-"), createNote: async (path: string) => { seen.push(path); return { path: () => path }; } },
+      "R", "M#x", () => ({}), "b",
+    );
+    expect(r.folder).toBe("R/M-x 2");
+    expect(seen).toEqual(["R/M-x 2/M-x 2.md"]);
+    expect(r.notePath).toBe("R/M-x 2/M-x 2.md");
+  });
 });

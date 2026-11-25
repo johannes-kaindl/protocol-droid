@@ -38,7 +38,8 @@
         "folder-scope",
         "fold-case",
         "settings_schema",
-        "num"
+        "num",
+        "filename-policy"
       ]
     },
     {
@@ -67,7 +68,8 @@
       "modules": [
         "frontmatter-patch",
         "frontmatter",
-        "vault-path"
+        "vault-path",
+        "filename-sanitizer-source"
       ],
       "rewrite": [
         [
@@ -95,7 +97,10 @@
         "clock",
         "setting-body-host",
         "copy-button",
-        "status-bar-item"
+        "status-bar-item",
+        "create-note",
+        "safe-file-name",
+        "plugin-api"
       ],
       "rewrite": [
         [
