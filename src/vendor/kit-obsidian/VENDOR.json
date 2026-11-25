@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.108.0",
-  "sha": "0fa2b5a",
+  "version": "0.111.0",
+  "sha": "3ba6442",
   "vendored": "hub.ts, help-setting.ts, settings_walker.ts, confirm.ts, folder-suggest.ts, stream-area.ts, clipboard.ts, clock.ts, setting-body-host.ts, copy-button.ts, status-bar-item.ts",
   "license": "AGPL-3.0-or-later"
 }

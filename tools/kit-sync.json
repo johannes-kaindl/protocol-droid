@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.108.0"
+      "ref": "0.111.0"
     },
     "code-kit": {
-      "ref": "0.88.0"
+      "ref": "0.91.1"
     }
   },
   "targets": [
@@ -34,7 +34,11 @@
         "loopback",
         "format-bytes",
         "audio-duration",
-        "repeat-collapse"
+        "repeat-collapse",
+        "folder-scope",
+        "fold-case",
+        "settings_schema",
+        "num"
       ]
     },
     {
