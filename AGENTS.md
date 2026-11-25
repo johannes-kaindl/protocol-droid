@@ -71,6 +71,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 - Bevor du eine gemessene Vorgabe (`DEFAULT_*`, `MAX_STAGE1_MIN`, `liveText`) änderst oder eine Messung wiederholst: `docs/internal/decisions.md`.
 - Vor UI-Arbeit: `../.claude/rules/ui-bausteine.md` und `../UI-STANDARD.md`.
 - Bevor du gegen ein laufendes Obsidian fährst: `../.claude/rules/obsidian-instanz.md`, `../.claude/rules/cdp-lock.md`, `../.claude/rules/staging-vaults.md`.
+- Vor dem Stundentest (`scripts/stundentest/`): `docs/internal/messrahmen.md`.
 
 ## Memory
 
