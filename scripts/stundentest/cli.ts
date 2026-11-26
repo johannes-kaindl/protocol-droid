@@ -6,7 +6,8 @@
  *   rechne    [--wahrheit <json>] --transkript <name>=<pfad> …  Kontrollproben, dann WER und Sprecherzuordnung je Transkript; Tabelle auf stdout und nach --aus
  *             [--wer-max 0.2] [--sprecher-min 0.85] [--aus <md>] [--json <json>]
  *   trocken   [--ordner <dir>]                                  Trockenlauf mit Gegenprobe: exakt muss bestehen, falsch und leer müssen mit der erwarteten Zahl durchfallen
- *   tempo     --ordner <dir> --faktor 1.3                       ST1.wav, ST1-24k.wav und ST1.truth.json einer Synthese aufs Tempo bringen (ffmpeg atempo, Ausgang die Fassung *-x1.0.*), Manifest synthese.json stempeln
+ *   tempo     --ordner <dir> (--faktor 1.3 | --ziel-wpm 157)    ST1.wav, ST1-24k.wav und ST1.truth.json einer Synthese aufs Tempo bringen (ffmpeg atempo, Ausgang die Fassung *-x1.0.*), Manifest synthese.json stempeln;
+ *             [--anmerkung <text>]                              --ziel-wpm rechnet den Faktor als Ziel geteilt durch die Wörter je Minute der Fassung 1,0 (auf 0,01 gerundet)
  *
  * Exit: 0 alles bestanden (bei `trocken`: Gegenprobe hält), 1 mindestens ein Lauf nicht bestanden (bei `trocken`: Gegenprobe verletzt), 2 Eingabe oder Kontrollprobe ungültig.
  */
@@ -19,7 +20,7 @@ import { parseArgs } from "node:util";
 import { parseTranscript } from "../../src/core/transcript.js";
 import { ATTRAPPEN_ARTEN, attrappe } from "./attrappe.js";
 import { SCHWELLEN_VORGABE, bewerte, hypotheseAusTranskript, kontrollproben, pruefe, tabelle, type Schwellen, type Wahrheit, type Zeile } from "./bewertung.js";
-import { passtZurDatei, tempoWahrheit, woerterJeMinute } from "./tempo.js";
+import { faktorFuerZiel, passtZurDatei, tempoWahrheit, woerterJeMinute } from "./tempo.js";
 import { baueWahrheit } from "./wahrheit.js";
 
 const REPO = process.env.PD_REPO ?? process.cwd();
@@ -70,7 +71,7 @@ function main(argv: string[]): number {
     options: {
       gespraech: { type: "string" }, aus: { type: "string" }, wahrheit: { type: "string" }, ordner: { type: "string" },
       transkript: { type: "string", multiple: true }, "wer-max": { type: "string" }, "sprecher-min": { type: "string" }, json: { type: "string" },
-      faktor: { type: "string" },
+      faktor: { type: "string" }, "ziel-wpm": { type: "string" }, anmerkung: { type: "string" },
     },
   });
   const wahrheitPfad = resolve(values.wahrheit ?? FIXTURE_WAHRHEIT);
@@ -136,9 +137,8 @@ function main(argv: string[]): number {
   }
 
   if (befehl === "tempo") {
-    if (values.ordner === undefined || values.faktor === undefined) throw new Ungueltig("tempo: --ordner <dir> --faktor <zahl>");
+    if (values.ordner === undefined || (values.faktor === undefined) === (values["ziel-wpm"] === undefined)) throw new Ungueltig("tempo: --ordner <dir> und genau eins von --faktor <zahl>, --ziel-wpm <zahl>");
     const ordner = resolve(values.ordner);
-    const faktor = Number(values.faktor);
     const dauer = (pfad: string): number => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", pfad], { encoding: "utf8" }).trim());
     const basis = (name: string): string => name.replace(/(\.[a-z]+)$/u, "-x1.0$1");
     const wPfad = join(ordner, "ST1.truth.json");
@@ -150,11 +150,15 @@ function main(argv: string[]): number {
         copyFileSync(quelle, join(ordner, basis(name)));
       }
     }
+    const w1 = leseWahrheit(join(ordner, basis("ST1.truth.json")));
+    const wpm1 = woerterJeMinute(w1, dauer(join(ordner, basis("ST1-24k.wav"))));
+    const zielWpm = values["ziel-wpm"] === undefined ? undefined : Number(values["ziel-wpm"]);
+    const faktor = zielWpm === undefined ? Number(values.faktor) : faktorFuerZiel(wpm1, zielWpm);
+    console.log(`Fassung 1,0: ${wpm1} Wörter je Minute; Faktor ${faktor}${zielWpm === undefined ? "" : ` (Ziel ${zielWpm})`}`);
     const version = execFileSync("ffmpeg", ["-version"], { encoding: "utf8" }).split("\n")[0]?.split(" ")[2] ?? "?";
     const werkzeug = `ffmpeg ${version} atempo=${faktor}`;
-    const w1 = leseWahrheit(join(ordner, basis("ST1.truth.json")));
     const w = tempoWahrheit(w1, faktor, werkzeug);
-    const ergebnis: Record<string, unknown> = { faktor, werkzeug };
+    const ergebnis: Record<string, unknown> = { faktor, werkzeug, wpmFassung1: wpm1, zielWpm: zielWpm ?? null, anmerkung: values.anmerkung ?? null };
     for (const [name, extra] of [["ST1-24k.wav", []], ["ST1.wav", ["-ar", "16000", "-ac", "1", "-sample_fmt", "s16"]]] as const) {
       const von = join(ordner, basis(name));
       execFileSync("ffmpeg", ["-v", "error", "-y", "-i", von, "-filter:a", `atempo=${faktor}`, ...extra, join(ordner, name)]);

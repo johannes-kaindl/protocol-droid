@@ -38,3 +38,9 @@ export function passtZurDatei(w: Wahrheit, dauerSek: number, toleranz = 0.5): { 
   const abstand = Math.round((dauerSek - letztesEnde) * 1000) / 1000;
   return { ok: abstand >= -0.05 && abstand <= toleranz, letztesEnde, abstand };
 }
+
+/** Faktor, der eine Fassung mit `wpm` Wörtern je Minute auf `zielWpm` bringt, auf 0,01 gerundet. */
+export function faktorFuerZiel(wpm: number, zielWpm: number): number {
+  if (!(wpm > 0) || !(zielWpm > 0)) throw new RangeError(`Wörter je Minute müssen positiv sein (${wpm}, ${zielWpm})`);
+  return Math.round((zielWpm / wpm) * 100) / 100;
+}

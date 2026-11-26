@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/core/transcript";
 import { attrappe, FALSCHES_WORT } from "../../scripts/stundentest/attrappe";
 import { bewerte, hypotheseAusTranskript, kontrollproben, pruefe, SCHWELLEN_VORGABE, tabelle, type Wahrheit } from "../../scripts/stundentest/bewertung";
-import { passtZurDatei, tempoWahrheit, woerterJeMinute } from "../../scripts/stundentest/tempo";
+import { faktorFuerZiel, passtZurDatei, tempoWahrheit, woerterJeMinute } from "../../scripts/stundentest/tempo";
 import { baueWahrheit, leseGespraech } from "../../scripts/stundentest/wahrheit";
 import { ALIGN_MAX_CELLS, alignWords, normalizeWords, wordErrors } from "../../scripts/wer";
 
@@ -177,6 +177,12 @@ describe("tempo: Wahrheit der schnelleren Fassung", () => {
     expect(() => tempoWahrheit(tempoWahrheit(w1, 1.3, "x"), 1.3, "x")).toThrow(/schon Tempo/u);
     expect(() => tempoWahrheit(w1, 0, "x")).toThrow(RangeError);
     expect(() => tempoWahrheit(w1, 3, "x")).toThrow(RangeError);
+  });
+
+  it("Faktor aus dem Ziel: Ziel geteilt durch die Fassung 1,0, auf 0,01 gerundet", () => {
+    expect(faktorFuerZiel(140, 157)).toBe(1.12);
+    expect(faktorFuerZiel(121.1, 157)).toBe(1.3);
+    expect(() => faktorFuerZiel(0, 157)).toThrow(RangeError);
   });
 
   it("Wörter je Minute und Passung zur Datei", () => {
