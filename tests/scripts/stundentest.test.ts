@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/core/transcript";
 import { attrappe, FALSCHES_WORT } from "../../scripts/stundentest/attrappe";
 import { bewerte, hypotheseAusTranskript, kontrollproben, pruefe, SCHWELLEN_VORGABE, tabelle, type Wahrheit } from "../../scripts/stundentest/bewertung";
+import { passtZurDatei, tempoWahrheit, woerterJeMinute } from "../../scripts/stundentest/tempo";
 import { baueWahrheit, leseGespraech } from "../../scripts/stundentest/wahrheit";
 import { ALIGN_MAX_CELLS, alignWords, normalizeWords, wordErrors } from "../../scripts/wer";
 
@@ -154,5 +155,35 @@ describe("Gesprächstext und Wahrheit ST1", () => {
     expect(leseGespraech("# Kopf\n\nA: Hallo.\nB: Tschüss.\n")).toEqual([{ sprecher: "S1", text: "Hallo." }, { sprecher: "S2", text: "Tschüss." }]);
     expect(() => leseGespraech("A: gut\nC: unbekannt")).toThrow(/Zeile 2/);
     expect(() => leseGespraech("einfach Text")).toThrow(/Zeile 1/);
+  });
+});
+
+describe("tempo: Wahrheit der schnelleren Fassung", () => {
+  const w1: Wahrheit = {
+    id: "T", lang: "de", durationSec: 13, speakers: ["S1", "S2"],
+    segments: [{ start: 0, end: 6.5, speaker: "S1", text: "eins zwei drei" }, { start: 7.2, end: 13, speaker: "S2", text: "vier fünf" }],
+    meta: { zeiten: "synthese" },
+  };
+
+  it("teilt alle Zeiten durch den Faktor und stempelt Tempo und Werkzeug", () => {
+    const w = tempoWahrheit(w1, 1.3, "ffmpeg 7 atempo=1.3");
+    expect(w.durationSec).toBe(10);
+    expect(w.segments.map((s) => [s.start, s.end])).toEqual([[0, 5], [5.538, 10]]);
+    expect(w.segments.map((s) => s.text)).toEqual(w1.segments.map((s) => s.text));
+    expect(w.meta).toEqual({ zeiten: "synthese", tempo: 1.3, tempoWerkzeug: "ffmpeg 7 atempo=1.3" });
+  });
+
+  it("rechnet nicht doppelt und lehnt Faktoren außerhalb von atempo ab", () => {
+    expect(() => tempoWahrheit(tempoWahrheit(w1, 1.3, "x"), 1.3, "x")).toThrow(/schon Tempo/u);
+    expect(() => tempoWahrheit(w1, 0, "x")).toThrow(RangeError);
+    expect(() => tempoWahrheit(w1, 3, "x")).toThrow(RangeError);
+  });
+
+  it("Wörter je Minute und Passung zur Datei", () => {
+    expect(woerterJeMinute(w1, 60)).toBe(5);
+    expect(woerterJeMinute(tempoWahrheit(w1, 1.3, "x"), 60 / 1.3)).toBe(6.5);
+    expect(passtZurDatei(w1, 13.2).ok).toBe(true);
+    expect(passtZurDatei(w1, 14).ok).toBe(false);
+    expect(passtZurDatei(w1, 12).ok).toBe(false);
   });
 });

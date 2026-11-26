@@ -6,10 +6,12 @@
  *   rechne    [--wahrheit <json>] --transkript <name>=<pfad> …  Kontrollproben, dann WER und Sprecherzuordnung je Transkript; Tabelle auf stdout und nach --aus
  *             [--wer-max 0.2] [--sprecher-min 0.85] [--aus <md>] [--json <json>]
  *   trocken   [--ordner <dir>]                                  Trockenlauf mit Gegenprobe: exakt muss bestehen, falsch und leer müssen mit der erwarteten Zahl durchfallen
+ *   tempo     --ordner <dir> --faktor 1.3                       ST1.wav, ST1-24k.wav und ST1.truth.json einer Synthese aufs Tempo bringen (ffmpeg atempo, Ausgang die Fassung *-x1.0.*), Manifest synthese.json stempeln
  *
  * Exit: 0 alles bestanden (bei `trocken`: Gegenprobe hält), 1 mindestens ein Lauf nicht bestanden (bei `trocken`: Gegenprobe verletzt), 2 Eingabe oder Kontrollprobe ungültig.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -17,6 +19,7 @@ import { parseArgs } from "node:util";
 import { parseTranscript } from "../../src/core/transcript.js";
 import { ATTRAPPEN_ARTEN, attrappe } from "./attrappe.js";
 import { SCHWELLEN_VORGABE, bewerte, hypotheseAusTranskript, kontrollproben, pruefe, tabelle, type Schwellen, type Wahrheit, type Zeile } from "./bewertung.js";
+import { passtZurDatei, tempoWahrheit, woerterJeMinute } from "./tempo.js";
 import { baueWahrheit } from "./wahrheit.js";
 
 const REPO = process.env.PD_REPO ?? process.cwd();
@@ -67,6 +70,7 @@ function main(argv: string[]): number {
     options: {
       gespraech: { type: "string" }, aus: { type: "string" }, wahrheit: { type: "string" }, ordner: { type: "string" },
       transkript: { type: "string", multiple: true }, "wer-max": { type: "string" }, "sprecher-min": { type: "string" }, json: { type: "string" },
+      faktor: { type: "string" },
     },
   });
   const wahrheitPfad = resolve(values.wahrheit ?? FIXTURE_WAHRHEIT);
@@ -131,7 +135,47 @@ function main(argv: string[]): number {
     return zeilen.every((z) => z.pruefung.bestanden) ? 0 : 1;
   }
 
-  throw new Ungueltig(`Unbekannter Befehl „${befehl ?? ""}“ (bekannt: wahrheit, attrappen, rechne, trocken)`);
+  if (befehl === "tempo") {
+    if (values.ordner === undefined || values.faktor === undefined) throw new Ungueltig("tempo: --ordner <dir> --faktor <zahl>");
+    const ordner = resolve(values.ordner);
+    const faktor = Number(values.faktor);
+    const dauer = (pfad: string): number => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", pfad], { encoding: "utf8" }).trim());
+    const basis = (name: string): string => name.replace(/(\.[a-z]+)$/u, "-x1.0$1");
+    const wPfad = join(ordner, "ST1.truth.json");
+    for (const name of ["ST1.wav", "ST1-24k.wav", "ST1.truth.json"]) {
+      const quelle = join(ordner, name);
+      if (!existsSync(join(ordner, basis(name)))) {
+        if (!existsSync(quelle)) throw new Ungueltig(`tempo: ${quelle} fehlt`);
+        if (name.endsWith(".json") && (JSON.parse(readFileSync(quelle, "utf8")) as Wahrheit).meta?.["tempo"] !== undefined) throw new Ungueltig(`tempo: ${quelle} trägt schon ein Tempo und es gibt keine Fassung 1,0`);
+        copyFileSync(quelle, join(ordner, basis(name)));
+      }
+    }
+    const version = execFileSync("ffmpeg", ["-version"], { encoding: "utf8" }).split("\n")[0]?.split(" ")[2] ?? "?";
+    const werkzeug = `ffmpeg ${version} atempo=${faktor}`;
+    const w1 = leseWahrheit(join(ordner, basis("ST1.truth.json")));
+    const w = tempoWahrheit(w1, faktor, werkzeug);
+    const ergebnis: Record<string, unknown> = { faktor, werkzeug };
+    for (const [name, extra] of [["ST1-24k.wav", []], ["ST1.wav", ["-ar", "16000", "-ac", "1", "-sample_fmt", "s16"]]] as const) {
+      const von = join(ordner, basis(name));
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", von, "-filter:a", `atempo=${faktor}`, ...extra, join(ordner, name)]);
+      const d0 = dauer(von), d1 = dauer(join(ordner, name));
+      const soll = d0 / faktor;
+      const p = passtZurDatei(w, d1);
+      ergebnis[name] = { dauerVorher: d0, dauerNachher: d1, soll: Math.round(soll * 1000) / 1000, wpmVorher: woerterJeMinute(w1, d0), wpmNachher: woerterJeMinute(w, d1), wahrheit: p };
+      console.log(`${name}: ${d0.toFixed(2)} s → ${d1.toFixed(2)} s (soll ${soll.toFixed(2)}), ${woerterJeMinute(w1, d0)} → ${woerterJeMinute(w, d1)} Wörter je Minute; letzte Endzeit ${p.letztesEnde} s, Abstand ${p.abstand} s ${p.ok ? "ok" : "PASST NICHT"}`);
+      if (Math.abs(d1 - soll) > 0.5 || !p.ok) throw new Ungueltig(`tempo: ${name} passt nicht zur Wahrheit oder zum Faktor`);
+    }
+    writeFileSync(wPfad, `${JSON.stringify(w, null, 1)}\n`);
+    const mPfad = join(ordner, "synthese.json");
+    if (existsSync(mPfad)) {
+      const m = JSON.parse(readFileSync(mPfad, "utf8")) as Record<string, unknown>;
+      writeFileSync(mPfad, `${JSON.stringify({ ...m, tempo: ergebnis }, null, 1)}\n`);
+    }
+    console.log(`→ ${wPfad} (Tempo ${faktor}), Manifest ${existsSync(mPfad) ? "gestempelt" : "fehlt"}`);
+    return 0;
+  }
+
+  throw new Ungueltig(`Unbekannter Befehl „${befehl ?? ""}“ (bekannt: wahrheit, attrappen, rechne, trocken, tempo)`);
 }
 
 try {
