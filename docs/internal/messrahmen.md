@@ -12,7 +12,7 @@ Zweck: Ein wiederholbarer Lauf misst an einem erzeugten Gespräch von rund einer
 | `scripts/stundentest/bewertung.ts` | Rechner: WER, Sprecherzuordnung, Prüfer mit Schwellen, Kontrollproben, Tabelle |
 | `scripts/stundentest/attrappe.ts` | Attrappen-Transkripte `exakt`, `falsch`, `leer` im Format `transkript.json` für den Trockenlauf |
 | `scripts/stundentest/cli.ts`, `stundentest.sh` | Befehlszeile: `wahrheit`, `attrappen`, `rechne`, `trocken` |
-| `scripts/stundentest/synthese.py` | Sprachsynthese mit Qwen3-TTS CustomVoice (feste Stimmen, keine geklonte), schreibt `ST1.wav` (16 kHz), `ST1-24k.wav` und die Wahrheit mit gemessenen Zeiten; `--attrappe` erzeugt Töne statt Sprache |
+| `scripts/stundentest/synthese.py` | Sprachsynthese, schreibt `ST1.wav` (16 kHz), `ST1-24k.wav`, die Wahrheit mit gemessenen Zeiten und `synthese.json` mit Repo, Commit und Tupel der Stimme (PROF-MEDIA-02). Vorgabe `--quelle voicelab`: die synthetischen Personas Lilith (S1) und Constantin (S2) kommen vom Dienst voicelab, je Figur ein Auftrag mit allen Abschnitten (die Erzeugung ist stochastisch), geschnitten an den `progress`-Ereignissen und der Stückelung, die voicelab selbst rechnet; `--quelle customvoice` spricht mit den festen Stimmen serena und ryan (Basislauf 2026-11-26, Johannes: klingen deutlich asiatisch); `--attrappe` erzeugt Töne statt Sprache |
 | `scripts/stundentest/import-lauf.ts` | Läufer für den Datei-Import gegen eine Zweitinstanz (`npm run stundentest:import` über `messlauf.sh`, `RUNNER=stundentest:import`) |
 | `scripts/stundentest/iphone-aufnahme.mjs` | Steuerung der Aufnahme am iPhone über `ios_webkit_debug_proxy`: Gerätename prüfen, starten, alle paar Sekunden mitschreiben, stoppen, Ankunft am Mac mit `ffprobe` prüfen |
 
@@ -33,6 +33,8 @@ scripts/stundentest/stundentest.sh wahrheit                    # Wahrheit nach e
 scripts/stundentest/stundentest.sh rechne --wahrheit <ST1.truth.json> --transkript import=<transkript.json> --transkript iphone=<transkript.json> --aus <tabelle.md> --json <ergebnis.json>
 python3 scripts/stundentest/synthese.py --aus <ordner> --attrappe --nur 8      # Trockenlauf der Synthese
 ```
+
+Die voicelab-Quelle ist ohne Modell gegen den Attrappen-Dienst von voicelab (zwei Ton-Stimmen, Länge je Stück aus dem Text) geprüft (2026-11-26): alle zwölf Abschnitte von `--nur 12` haben die nachgerechnete Länge (Abweichung höchstens 0,1 ms) und den Grundton ihrer Figur; mit der Satz- statt der Absatzpause als Schnitt fallen zehn von zwölf durch (0,45 s).
 
 Der Modell-Lauf (Synthese, Import), der hörbare Stundenlauf am iPhone und ihre Startskripte stehen im Brief der Modell-Runde und in der Handover-Note des Cockpits, nicht hier. Für den hörbaren Lauf wird `ST1-24k.wav` über die Mac-Lautsprecher abgespielt; die Wahrheit ist dieselbe, ihre Zeiten verschieben sich nur um den Startversatz, und WER und Sprecherzuordnung hängen nicht an den Zeiten.
 
