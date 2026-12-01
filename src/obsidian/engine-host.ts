@@ -5,6 +5,7 @@ import { assetSet as defaultAssetSet, modelRequestUrl, type AssetSetId, type Mod
 import type { DiarizeOptions, LiveOptions, TranscribeOptions, WorkerProgress, WorkerRequest, WorkerResponse } from "../core/worker-protocol";
 import { AssetIntegrityError, type AssetProgress, type AssetStatus, type AssetStore } from "../vendor/code-kit/asset-store";
 import type { SpeakerTurn, TimedText } from "../vendor/code-kit/diarization";
+import { abortError } from "../vendor/code-kit/race-abort";
 
 export type { WorkerProgress };
 
@@ -35,10 +36,6 @@ export interface EngineHostDeps {
   initTimeoutMs?: number;
   /** Mengen-Auflösung; Vorgabe das generierte Manifest. */
   sets?: (id: string) => ModelAssetSet | undefined;
-}
-
-function abortError(): Error {
-  return new DOMException("aborted", "AbortError");
 }
 
 interface Job {

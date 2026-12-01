@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Notice, Platform, makeFakeApp } from "./vendor/kit/obsidian-mock";
+import { Notice, Platform, Plugin, makeFakeApp } from "./vendor/kit/obsidian-mock";
 import { t } from "../src/i18n/strings";
 import { RecordingSession } from "../src/obsidian/recording-session";
 import { getLang, setLang } from "../src/vendor/code-kit/i18n";
@@ -10,6 +10,11 @@ vi.mock("obsidian", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getLanguage: () => locale.value,
 }));
+
+// Der Kit-Mock (obsidian-kit 0.115.0) gibt `Plugin` kein `register`, das echte Obsidian schon (Plugin erbt von Component); `watchFolder` ruft es
+// für seinen Zeitgeber. Lücke im Mock, nicht im Plugin (an den Breite-Master gemeldet, Welle 39).
+const pluginProto = Plugin.prototype as unknown as { register?: (cb: () => unknown) => void };
+pluginProto.register ??= () => undefined;
 
 function appWithAdapter(): ReturnType<typeof makeFakeApp> {
   const app = makeFakeApp();
@@ -147,6 +152,40 @@ describe("ProtocolDroidPlugin", () => {
     await plugin.onload();
     await plugin.recover();
     expect(plugin.settings.knownRoots).toEqual(["Kaputt"]);
+  });
+
+  it("die Besprechungsliste folgt Änderungen im Wurzelordner (auch der Vault-Wurzel), einmal je Schub; jede Umbenennung erreicht die Aufnahme", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("window", { MediaRecorder: class {}, setInterval, clearInterval, setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (id: number) => { clearTimeout(id); } });
+      const onRename = vi.spyOn(RecordingSession.prototype, "onRename").mockResolvedValue(undefined as never);
+      const app = appWithAdapter();
+      const plugin = await loaded(app);
+      const notify = vi.spyOn(plugin as unknown as { notifyMeetings(): void }, "notifyMeetings");
+      const calls = (src: { on: { mock: { calls: unknown[][] } } }, name: string) => src.on.mock.calls.filter((c) => c[0] === name).map((c) => c[1] as (...a: unknown[]) => void);
+      const fire = (name: string, ...args: unknown[]) => { for (const h of calls(name === "changed" ? app.metadataCache : app.vault, name)) h(...args); };
+
+      fire("create", { path: "Protocol Droid/2026-12-01 1500 A/a.md" });
+      fire("changed", { path: "Protocol Droid/2026-12-01 1500 A/a.md" });
+      fire("delete", { path: "Protocol Droid/2026-12-01 1500 B/b.md" });
+      expect(notify).not.toHaveBeenCalled(); // entprellt
+      vi.advanceTimersByTime(300);
+      expect(notify).toHaveBeenCalledTimes(1);
+
+      fire("create", { path: "Anderswo/x.md" });
+      fire("rename", { path: "Anderswo/y.md" }, "Anderswo/x.md");
+      vi.advanceTimersByTime(300);
+      expect(notify).toHaveBeenCalledTimes(1); // außerhalb der Wurzel: keine Neuzeichnung
+      expect(onRename).toHaveBeenCalledWith("Anderswo/x.md", "Anderswo/y.md"); // die Aufnahme hört trotzdem jede Umbenennung
+
+      plugin.settings.rootFolder = ""; // leerer Ordner = Vault-Wurzel (wie meetings-list.ts)
+      fire("create", { path: "x.md" });
+      vi.advanceTimersByTime(300);
+      expect(notify).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   it("registriert die Befehle, genau eine Ansicht, und `recover` nur bei unfertiger Aufnahme", async () => {

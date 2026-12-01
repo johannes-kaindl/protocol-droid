@@ -1,5 +1,7 @@
-import { Notice, Platform, Plugin, getLanguage, normalizePath } from "obsidian";
-import { pickLang, setLang } from "./vendor/code-kit/i18n";
+import { Notice, Platform, Plugin, normalizePath } from "obsidian";
+import { initPluginLanguage } from "./vendor/kit-obsidian/plugin-language";
+import { openNote } from "./vendor/kit-obsidian/open-note";
+import { watchFolder } from "./vendor/kit-obsidian/watch-folder";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
 import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
 import { findUnfinishedIn, findUnfinishedOrNull } from "./vendor/code-kit/chunk-journal";
@@ -28,7 +30,6 @@ import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host"
 import { transcribeBlock } from "./core/meetings-list";
 import { blockText } from "./obsidian/meetings-panel";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
-import { isInFolder } from "./vendor/code-kit/folder-scope";
 
 /** `assetBaseUrl` gibt es nur für Entwicklung und Messung (lokaler Server statt Release); die Oberfläche kennt es nicht. */
 export type ProtocolDroidSettings = SessionSettings & {
@@ -57,10 +58,6 @@ export const DEFAULT_MIC_PROCESSING: "browser" | "off" = "off";
 export const DEFAULT_SETTINGS: ProtocolDroidSettings = {
   rootFolder: "Protocol Droid", deviceId: undefined, keepScreenOn: true, meetingLanguage: "de", asrModel: defaultAsrModel(typeof navigator !== "undefined" && "gpu" in navigator), autoTranscribe: true, modelVad: true, liveText: false, liveModel: "asr-base", micProcessing: DEFAULT_MIC_PROCESSING, showStatusBar: STATUS_BAR_DEFAULT,
 };
-
-function rawLanguage(): string | null {
-  try { return getLanguage(); } catch { return null; }
-}
 
 /** Die Browser-Globale, die der Rekorder braucht (im Test durch Fakes ersetzbar). */
 function browserRecorderDeps(): RecorderDeps {
@@ -115,7 +112,7 @@ export default class ProtocolDroidPlugin extends Plugin {
   private unbindNotices: (() => void) | null = null;
 
   async onload(): Promise<void> {
-    setLang(pickLang(rawLanguage()));
+    initPluginLanguage();
     const saved = (await this.loadData()) as Partial<ProtocolDroidSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
     this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
@@ -183,8 +180,8 @@ export default class ProtocolDroidPlugin extends Plugin {
       models: this.models,
       jobs: this.jobs,
       sessionState: () => this.session?.state() ?? "idle",
-      openNote: (path) => { void this.app.workspace.openLinkText(path, "", false); },
-      importVault: () => { if (this.importEnv !== null) importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
+      openNote: (path) => { void openNote(this.app, path); },
+      importVault: () => { if (this.importEnv !== null) void importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
       importFile: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
       subscribe: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
     });
@@ -248,7 +245,7 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.addCommand({
       id: "import-vault",
       name: t("cmd.importVault"),
-      callback: () => { if (this.importEnv !== null) importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
+      callback: () => { if (this.importEnv !== null) void importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
     });
     this.addCommand({
       id: "import-file",
@@ -282,7 +279,7 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   /** Nach einem Import: Notiz öffnen und, wenn eingestellt, Stufe 1 starten. */
   private onImported(notePath: string): void {
-    void this.app.workspace.openLinkText(notePath, "", false);
+    void openNote(this.app, notePath);
     this.maybeAutoTranscribe(notePath);
   }
 
@@ -306,15 +303,11 @@ export default class ProtocolDroidPlugin extends Plugin {
 
   /** Das Panel „Besprechungen“ zeichnet neu, wenn sich Notizen, Aufnahmezustand, Modelle oder der Lauf ändern; ein gespeicherte Aufnahme startet die Automatik. */
   private bindMeetingChanges(session: RecordingSession): void {
-    // Wie die Liste (`meetings-list.ts`): ein leerer Ordner ist die Vault-Wurzel, ein Schrägstrich am Ende zählt nicht.
-    const inRoot = (path: string): boolean => isInFolder(path, this.settings.rootFolder, { root: true });
-    this.registerEvent(this.app.metadataCache.on("changed", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
-    this.registerEvent(this.app.vault.on("create", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
-    this.registerEvent(this.app.vault.on("delete", (file) => { if (inRoot(file.path)) this.notifyMeetings(); }));
-    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      void session.onRename(oldPath, file.path);
-      this.notifyMeetings();
-    }));
+    // Wie die Liste (`meetings-list.ts`): ein leerer Ordner ist die Vault-Wurzel (`root: true`), ein Schrägstrich am Ende zählt nicht; `changed` statt
+    // `modify`, weil die Liste Frontmatter liest. Kit `watchFolder` entprellt (300 ms) und hört erst ab `onLayoutReady`.
+    watchFolder(this.app, this, { folder: () => this.settings.rootFolder, root: true, events: ["create", "delete", "rename", "changed"] }, () => { this.notifyMeetings(); });
+    // Eine laufende Aufnahme folgt jeder Umbenennung, auch außerhalb des Wurzelordners (Ziel kann darin liegen oder nicht).
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { void session.onRename(oldPath, file.path); }));
     this.unbinders.push(this.models.subscribe((e) => { if (e === "state") this.notifyMeetings(); }));
     this.unbinders.push(this.jobs.subscribe(() => { this.notifyMeetings(); }));
     let prev = "idle";

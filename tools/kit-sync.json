@@ -40,7 +40,12 @@
         "settings_schema",
         "num",
         "filename-policy",
-        "is-record"
+        "is-record",
+        "race-abort",
+        "timeout",
+        "redact",
+        "regexp-escape",
+        "debounce"
       ]
     },
     {
@@ -71,7 +76,8 @@
         "frontmatter-patch",
         "frontmatter",
         "vault-path",
-        "filename-sanitizer-source"
+        "filename-sanitizer-source",
+        "link-target"
       ],
       "rewrite": [
         [
@@ -103,7 +109,13 @@
         "create-note",
         "safe-file-name",
         "plugin-api",
-        "path-reservation"
+        "path-reservation",
+        "request",
+        "open-note",
+        "resolve-link",
+        "pick-note",
+        "plugin-language",
+        "watch-folder"
       ],
       "rewrite": [
         [

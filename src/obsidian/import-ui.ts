@@ -1,4 +1,5 @@
-import { FuzzySuggestModal, Notice, Platform, TFile, type App } from "obsidian";
+import { Notice, Platform, type App } from "obsidian";
+import { pickNote } from "../vendor/kit-obsidian/pick-note";
 import { decodeToMono } from "../vendor/code-kit/decode-audio";
 import { meetingBody } from "../core/meeting";
 import { IMPORT_EXTENSIONS, isImportExtension } from "../core/import-plan";
@@ -18,16 +19,6 @@ export function importableFiles<F extends { extension: string; path: string }>(f
 export function importErrorText(r: Extract<ImportResult, { error: string }>): string {
   const key = `import.error.${r.error}` as const;
   return t(key, r.durationUnknown === true ? `${r.detail} ${t("import.durationUnknown")}` : r.detail);
-}
-
-class AudioFileModal extends FuzzySuggestModal<TFile> {
-  constructor(app: App, private readonly onPick: (file: TFile) => void) {
-    super(app);
-    this.setPlaceholder(t("import.placeholder"));
-  }
-  getItems(): TFile[] { return importableFiles(this.app.vault.getFiles()); }
-  getItemText(file: TFile): string { return file.path; }
-  onChooseItem(file: TFile): void { this.onPick(file); }
 }
 
 /** Öffnet den Dateidialog des Geräts (auch am iPhone). `null`, wenn der Nutzer abbricht. */
@@ -96,8 +87,11 @@ export async function runImport(env: ImportEnv, src: ImportSource, label: string
   open(result.notePath);
 }
 
-export function importFromVault(env: ImportEnv, open: (notePath: string) => void): void {
-  new AudioFileModal(env.app, (file) => { void runImport(env, { kind: "vault", path: file.path }, file.name, open); }).open();
+/** Audiodatei aus dem Vault wählen (Kit `pickNote`, Abbruch ist `null`) und importieren. */
+export async function importFromVault(env: ImportEnv, open: (notePath: string) => void): Promise<void> {
+  const file = await pickNote(env.app, { files: () => importableFiles(env.app.vault.getFiles()), strings: { placeholder: t("import.placeholder") } });
+  if (file === null) return;
+  await runImport(env, { kind: "vault", path: file.path }, file.name, open);
 }
 
 export async function importFromDevice(env: ImportEnv, open: (notePath: string) => void): Promise<void> {
