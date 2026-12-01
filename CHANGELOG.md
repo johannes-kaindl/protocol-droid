@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-01
+
 ### Changed
 - The view is now titled “Meeting recorder” (German “Besprechungsrekorder”), and the command “Open view” is now “Open meeting recorder”, so the command names what it opens.
 
