@@ -2,33 +2,33 @@
 // (`fetchViaRequestUrl`, `realStoreDeps`, Stand Tag 0.7.4). Gemessen 2026-08-16 (audio-interface): `fetch` gegen Release-Assets scheitert im
 // Renderer (Origin `app://obsidian.md`) an CORS, weil der erste Hop (302) keine CORS-Header trägt; Obsidians `requestUrl` geht daran vorbei,
 // kennt aber weder Streaming noch Abbruch: der Körper kommt am Stück (WASM 27 MB im Speicher: tragbar), ein Abbruch wirkt zwischen den Dateien.
-// Deshalb hier ein Zeitlimit je Datei, sonst hinge ein stockender Download ewig.
-import { requestUrl } from "obsidian";
+// Deshalb ein Zeitlimit je Datei (obsidian-kit `requestWithTimeout`), sonst hinge ein stockender Download ewig; der Abbruch per Signal wirkt vor und nach
+// jeder Datei (`requestUrl` kennt keinen Abbruch, die Anfrage läuft nach der Frist im Hintergrund weiter und ihr Ergebnis wird verworfen).
 import { ASSET_NAMESPACE, DEFAULT_ASSET_BASE, ENGINE_CACHE_NAME } from "../core/engine-manifest";
 import { joinAssetUrl, subtleSha256Hex, type AssetStoreDeps } from "../vendor/code-kit/asset-store";
 import type { FetchLike } from "../vendor/code-kit/cache-download";
+import { abortError } from "../vendor/code-kit/race-abort";
+import { requestWithTimeout, type RequestWithTimeoutOptions } from "../vendor/kit-obsidian/request";
 
 const PER_FILE_TIMEOUT_MS = 15 * 60_000;
 
-function abortError(): Error {
-  return new DOMException("aborted", "AbortError");
+/** `FetchLike` über `requestUrl`: 2xx wird eine `Response` mit Körper, ein anderer Status eine ohne Körper (der Asset-Store meldet ihn), Frist und Netzfehler
+ *  werfen mit ihrer Meldung. `port` nur für Tests (Frist, `requestUrl`-Ersatz). */
+export function makeFetchViaRequestUrl(port: Pick<RequestWithTimeoutOptions, "request" | "timers"> & { timeoutMs?: number } = {}): FetchLike {
+  return async (url, init) => {
+    if (init.signal.aborted) throw abortError();
+    const r = await requestWithTimeout({ url, method: "GET" }, { timeoutMs: port.timeoutMs ?? PER_FILE_TIMEOUT_MS, request: port.request, timers: port.timers });
+    if (init.signal.aborted) throw abortError();
+    if (r.ok) {
+      const body = r.arrayBuffer;
+      return new Response(body, { status: r.status, headers: { "content-length": String(body.byteLength) } });
+    }
+    if (r.kind === "http") return new Response(null, { status: r.status });
+    throw new Error(r.kind === "timeout" ? `download timed out: ${url}` : `download failed: ${r.message}`);
+  };
 }
 
-export const fetchViaRequestUrl: FetchLike = async (url, init) => {
-  if (init.signal.aborted) throw abortError();
-  let timer = 0;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = window.setTimeout(() => reject(new Error(`download timed out: ${url}`)), PER_FILE_TIMEOUT_MS);
-  });
-  try {
-    const r = await Promise.race([requestUrl({ url, method: "GET", throw: false }), timeout]);
-    if (init.signal.aborted) throw abortError();
-    const body = r.status >= 200 && r.status < 300 ? r.arrayBuffer : null;
-    return new Response(body, { status: r.status, headers: body ? { "content-length": String(body.byteLength) } : {} });
-  } finally {
-    window.clearTimeout(timer);
-  }
-};
+export const fetchViaRequestUrl: FetchLike = makeFetchViaRequestUrl();
 
 /** Echte Abhängigkeiten. `assetBaseUrl` ersetzt nur in Entwicklung und Messung den Release-Pfad (`data.json`); die Prüfsummen stehen in `main.js`
  *  und binden die Bytes, egal woher sie kommen. */
