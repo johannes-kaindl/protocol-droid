@@ -4,10 +4,7 @@
 
 **Record meetings in Obsidian, crash-safe, and turn them into a transcript with speakers — on your computer, with no cloud and no account.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS)
-[![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Protocol Droid records a meeting in short pieces straight to disk, shows the recording quality live, and recovers the recording if Obsidian or the device crashes. On the desktop it can then transcribe the recording locally and label who spoke. It runs on desktop and on iOS (`isDesktopOnly: false`); the core recording needs no other plugin.
 

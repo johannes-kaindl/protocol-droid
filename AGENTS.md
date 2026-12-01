@@ -60,8 +60,7 @@ Dieses Repo liegt unter dem Koordinations-Dach `obsidian-plugins/` (`../`). Vor 
 
 ## UI-Abweichungen
 
-- **model-bar** — Grund: Das Modell-Dropdown liegt im Einstellungs-Tab (Wahl des Spracherkennungsmodells, `src/obsidian/settings-tab.ts`), nicht in einer Ansicht, die Anfragen an ein LLM schickt; die Kit-Modellzeile (`buildModelBar`) ist der Baustein für Ansichten mit LLM-Anfrage, protocol-droid schickt keine (Spracherkennung läuft lokal im Worker). Gemessen 2026-11-11 als Fehlalarm von `tools/ui_adoption_check.py` (Indikatoren `.models` und `addDropdown` in derselben Datei)
-  — gilt-solange: `src/obsidian/settings-tab.ts` enthaelt-nicht `buildModelBar`
+- **model-bar** — Grund: Das Modell-Dropdown liegt im Einstellungs-Tab (Wahl des Spracherkennungsmodells, `src/obsidian/settings-tab.ts`), nicht in einer Ansicht, die Anfragen an ein LLM schickt; die Kit-Modellzeile (`buildModelBar`) ist der Baustein für Ansichten mit LLM-Anfrage, protocol-droid schickt keine (Spracherkennung läuft lokal im Worker). Gemessen 2026-11-11 als Fehlalarm von `tools/ui_adoption_check.py` (Indikatoren `.models` und `addDropdown` in derselben Datei) — gilt-solange: `src/obsidian/settings-tab.ts` enthaelt-nicht `buildModelBar`
 
 ## Context index
 

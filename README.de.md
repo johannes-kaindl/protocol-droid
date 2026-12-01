@@ -4,10 +4,7 @@
 
 **Besprechungen in Obsidian absturzsicher aufnehmen und daraus ein Transkript mit Sprechern machen — auf deinem Rechner, ohne Cloud und ohne Konto.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS)
-[![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases)
-![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Protocol Droid nimmt eine Besprechung in kurzen Stücken direkt auf die Platte auf, zeigt die Aufnahmequalität live an und stellt die Aufnahme wieder her, wenn Obsidian oder das Gerät abstürzt. Am Desktop kann es die Aufnahme danach lokal transkribieren und kennzeichnen, wer gesprochen hat. Es läuft am Desktop und auf iOS (`isDesktopOnly: false`); die Aufnahme selbst braucht kein weiteres Plugin.
 
