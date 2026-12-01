@@ -1,13 +1,12 @@
 import {
   findUnfinished,
-  JOURNAL_DIR,
   readManifest,
   recoverJournal,
   type BinaryStore,
   type FinalizedSegment,
   type JournalManifest,
 } from "../vendor/code-kit/chunk-journal";
-import { extensionForMime, mimeForFileName, sniffMime } from "../vendor/code-kit/audio-mime";
+import { extensionForMime, mimeForFileName } from "../vendor/code-kit/audio-mime";
 import { errorMessage } from "../vendor/code-kit/error-message";
 import { baseName } from "../vendor/code-kit/rel-path";
 import { localTime } from "../vendor/code-kit/local-stamp";
@@ -56,33 +55,6 @@ export async function writeRecordingLog(store: BinaryStore, folder: string, log:
   return true;
 }
 
-/** Container je Segment aus dem ersten Teil erkennen. Koppelt an das Teilnamensschema des Kits (`<segment>-<seq>.part`), das `recoverAll`-Test festhält. */
-async function sniffExtensions(store: BinaryStore, folder: string): Promise<Map<number, string>> {
-  const firstPart = new Map<number, { seq: number; path: string }>();
-  try {
-    for (const path of (await store.list(`${folder}/${JOURNAL_DIR}`)).files) {
-      const m = /^(\d+)-(\d+)\.part$/.exec(baseName(path));
-      if (m === null) continue;
-      const segment = Number(m[1]);
-      const seq = Number(m[2]);
-      const cur = firstPart.get(segment);
-      if (cur === undefined || seq < cur.seq) firstPart.set(segment, { seq, path });
-    }
-  } catch {
-    return new Map();
-  }
-  const out = new Map<number, string>();
-  for (const [segment, { path }] of firstPart) {
-    try {
-      const head = new Uint8Array((await store.readBinary(path)).slice(0, 16));
-      const mime = sniffMime(head);
-      const ext = mime === null ? null : extensionForMime(mime);
-      if (ext !== null) out.set(segment, ext);
-    } catch { /* unlesbar: Rückfall webm */ }
-  }
-  return out;
-}
-
 export interface RecoverEntry { folder: string; files: string[]; error?: string }
 
 /** Stellt jede unfertige Aufnahme unter `rootFolder` wieder her und trägt `audio` (und `end`, wenn das Journal ein stop-Ereignis hat) in die Notiz ein.
@@ -99,13 +71,13 @@ export async function recoverAll(
   for (const folder of await findUnfinished(deps.store, rootFolder)) {
     if (skipped(folder)) continue;
     const manifest = await readManifest(deps.store, folder);
-    const sniffed = await sniffExtensions(deps.store, folder);
     let segments: FinalizedSegment[];
     try {
       segments = await recoverJournal(
         deps.store,
         folder,
-        (segment, mime) => audioFileName(segment, extensionForMime(mime) ?? sniffed.get(segment) ?? "webm"),
+        // Ein unbekannter Manifest-Mime (`application/octet-stream`) kommt schon aus den Bytes gelesen an (code-kit 0.96.0, K7).
+        (segment, mime) => audioFileName(segment, extensionForMime(mime) ?? "webm"),
         () => deps.now(),
       );
     } catch (e) {
