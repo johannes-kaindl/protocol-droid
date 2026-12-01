@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.111.0",
-  "sha": "3ba6442",
+  "version": "0.115.0",
+  "sha": "166ccc8",
   "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts, filename-sanitizer-source.ts",
   "license": "AGPL-3.0-or-later"
 }

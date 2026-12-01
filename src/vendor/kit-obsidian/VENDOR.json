@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.111.0",
-  "sha": "3ba6442",
-  "vendored": "hub.ts, help-setting.ts, settings_walker.ts, confirm.ts, folder-suggest.ts, stream-area.ts, clipboard.ts, clock.ts, setting-body-host.ts, copy-button.ts, status-bar-item.ts, create-note.ts, safe-file-name.ts, plugin-api.ts",
+  "version": "0.115.0",
+  "sha": "166ccc8",
+  "vendored": "hub.ts, help-setting.ts, settings_walker.ts, confirm.ts, folder-suggest.ts, stream-area.ts, clipboard.ts, clock.ts, setting-body-host.ts, copy-button.ts, status-bar-item.ts, create-note.ts, safe-file-name.ts, plugin-api.ts, path-reservation.ts",
   "license": "AGPL-3.0-or-later"
 }

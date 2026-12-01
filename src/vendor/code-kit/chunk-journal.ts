@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.96.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
@@ -11,7 +11,7 @@
 //   <dir>/.recording-parts/<segment>-<seq>.part   one part, seq counts from 1 per segment
 // A segment is one continuous encoder run (a pause that stops the encoder starts a new one, maybe with another mime type).
 
-import { sniffMime } from "./audio-mime";
+import { extensionForMime, sniffMime } from "./audio-mime";
 import { bytesEqual } from "./bytes-equal";
 import { baseName, isPathSegment } from "./rel-path";
 
@@ -330,6 +330,11 @@ export async function findUnfinishedOrNull(store: BinaryStore, root: string): Pr
  *  not yet in the manifest still counts); the manifest supplies mime types and events. A manifest that is missing, unreadable or
  *  unparseable means: segments are rebuilt from the part file names, the mime type is sniffed from the first bytes of the first part
  *  (`application/octet-stream` if unknown), `reconstructed: true`.
+ *  The first bytes also decide when the manifest HAS the segment but its mime type names no container `extensionForMime` knows
+ *  (`application/octet-stream`, empty, an unknown type; since Welle 39, order K7, carrier protocol-droid `recovery.ts` `sniffExtensions`).
+ *  Recognised: WebM/Matroska (`1A 45 DF A3`), MP4 (`ftyp` at offset 4, reported as `audio/mp4`), Ogg (`OggS`), WAV (`RIFF`…`WAVE`); not
+ *  MP3 or anything else. A KNOWN manifest type wins over the bytes (`audio/webm` over an mp4 head): the manifest is what the recorder
+ *  negotiated, and the carrier did the same. Bytes that tell nothing keep an unknown manifest type as written.
  *  A part the manifest lists but the folder lacks throws and deletes nothing. A target file left by an interrupted earlier finalize
  *  counts as written if it equals the joined parts; any other existing target throws. `[]` means the recording contained no audio
  *  data (the journal is removed): callers must surface this as an error. */
@@ -373,10 +378,13 @@ export async function recoverJournal(
   for (const index of [...onDisk.keys()].sort((a, b) => a - b)) {
     const partPaths = [...(onDisk.get(index) ?? new Map<number, string>())].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
     let mimeType = mimeOf.get(index);
-    if (mimeType === undefined) {
-      // No manifest entry: the container tells what it is (webm, mp4, ogg, wav), else it stays unknown.
+    if (mimeType === undefined || extensionForMime(mimeType) === null) {
+      // No manifest entry, or one that names no known container (`application/octet-stream`, empty, a type `extensionForMime` does not
+      // know): the first bytes tell what it is (webm, mp4, ogg, wav). If they do not, a manifest type is kept as written (it is the only
+      // statement there is; dropping it would lose it silently) and a missing or blank one becomes `application/octet-stream`.
       const first = partPaths[0];
-      mimeType = (first !== undefined ? sniffMime(new Uint8Array(await store.readBinary(first)).subarray(0, 16)) : null) ?? UNKNOWN_MIME;
+      const sniffed = first !== undefined ? sniffMime(new Uint8Array(await store.readBinary(first)).subarray(0, 16)) : null;
+      mimeType = sniffed ?? (mimeType === undefined || mimeType.trim() === "" ? UNKNOWN_MIME : mimeType);
     }
     plans.push({ index, mimeType, partPaths });
   }

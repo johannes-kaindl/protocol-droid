@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.111.0"
+      "ref": "0.115.0"
     },
     "code-kit": {
-      "ref": "0.91.1"
+      "ref": "0.96.0"
     }
   },
   "targets": [
@@ -39,7 +39,8 @@
         "fold-case",
         "settings_schema",
         "num",
-        "filename-policy"
+        "filename-policy",
+        "is-record"
       ]
     },
     {
@@ -100,7 +101,8 @@
         "status-bar-item",
         "create-note",
         "safe-file-name",
-        "plugin-api"
+        "plugin-api",
+        "path-reservation"
       ],
       "rewrite": [
         [

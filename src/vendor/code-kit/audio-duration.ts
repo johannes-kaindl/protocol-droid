@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/audio-duration.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.96.0, src/ts/pure/audio-duration.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-12), shaped by its first consumer protocol-droid (import of audio files): the length of an audio file read from its
 // container header alone, before anything is decoded. Decoding a 3-hour stereo file allocates well over a gigabyte; a caller that knows the length
 // first can refuse it. Searched first: `audio-mime` only recognises the container (`sniffMime`), `pcm` works on decoded samples.
