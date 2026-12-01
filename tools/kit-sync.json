@@ -53,7 +53,8 @@
         "cache-download",
         "decode-audio",
         "clipboard",
-        "network-guard"
+        "network-guard",
+        "blob-worker"
       ],
       "rewrite": [
         [

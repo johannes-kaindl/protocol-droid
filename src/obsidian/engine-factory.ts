@@ -3,14 +3,12 @@ import { EngineHost, type WorkerLike } from "./engine-host";
 import { realStoreDeps } from "./asset-transport";
 import { AssetStore } from "../vendor/code-kit/asset-store";
 import { isLoopbackHttpUrl } from "../vendor/code-kit/loopback";
+import { makeBlobWorker } from "../vendor/code-kit/blob-worker";
 
-/** Startet den Worker als Blob-Modul aus dem geprüften Quelltext (kein Pfad, kein Netz). */
-function makeBlobWorker(source: string): WorkerLike {
-  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-  const worker = new Worker(url, { type: "module", name: "pd-worker" });
-  // Die Blob-URL wird nach dem Start nicht mehr gebraucht.
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return worker as unknown as WorkerLike;
+/** Startet den Worker als Blob-Modul aus dem geprüften Quelltext (kein Pfad, kein Netz); Baustein code-kit `makeBlobWorker`,
+ *  die Blob-URL wird gleich nach `new Worker` widerrufen (Vorgabe, gemessen in Chromium; nur Desktop, kein iPhone-Host). */
+function startWorker(source: string): WorkerLike {
+  return makeBlobWorker(source, { name: "pd-worker" }) as unknown as WorkerLike;
 }
 
 /** `assetBaseUrl` aus `data.json` liegt im (synchronisierten) Vault; im Produktivbetrieb gilt nur Loopback, sonst bestimmte wer `data.json` schreibt
@@ -19,7 +17,7 @@ export function createEngineHost(assetBaseUrl?: string): EngineHost {
   const base = assetBaseUrl !== undefined && isLoopbackHttpUrl(assetBaseUrl) ? assetBaseUrl : undefined;
   return new EngineHost({
     store: new AssetStore(realStoreDeps(base)),
-    makeWorker: makeBlobWorker,
+    makeWorker: startWorker,
     clock: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => window.clearTimeout(id) },
   });
 }
