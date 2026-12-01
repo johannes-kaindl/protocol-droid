@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- The view is now titled “Meeting recorder” (German “Besprechungsrekorder”), and the command “Open view” is now “Open meeting recorder”, so the command names what it opens.
+
 ### Fixed
 - Two meeting notes created at the same moment under the same name no longer silently overwrite each other: the note path is now reserved while it is being written (obsidian-kit 0.115.0).
 

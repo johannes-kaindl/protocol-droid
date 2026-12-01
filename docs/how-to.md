@@ -12,7 +12,7 @@ Short recipes for one task each. Names in **bold** are the plugin's own labels i
 
 ## Record and end a meeting
 
-1. Open the view with the microphone icon in the ribbon, or run **Open view**. Stay on the *Recording* tab.
+1. Open the view with the microphone icon in the ribbon, or run **Open meeting recorder**. Stay on the *Recording* tab.
 2. Type a **Meeting title**. Leave it empty and the folder and note are named "Besprechung" (the fixed fallback, whatever the language). Tick **Recording announced** when everyone present knows about the recording; it blocks nothing and is stored in the note as `recording_announced`.
 3. Press **Start recording**. Alternatively run **Start or stop recording** from the command palette: it starts with the title and the tick you typed in the panel and opens the view.
 4. To pause, press **Pause**; **Resume** continues in the same piece of audio. The command **Pause or resume recording** does the same and is offered only during a recording.

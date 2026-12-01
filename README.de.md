@@ -56,7 +56,7 @@ cd protocol-droid && npm install && npm run build
 
 ## Verwendung
 
-1. Klick auf das **Mikrofon-Symbol** in der Seitenleiste (Tooltip „Protocol Droid öffnen“) oder führe den Befehl „Ansicht öffnen“ aus. Die Ansicht hat zwei Tabs: *Aufnahme* und *Besprechungen*.
+1. Klick auf das **Mikrofon-Symbol** in der Seitenleiste (Tooltip „Protocol Droid öffnen“) oder führe den Befehl „Besprechungsrekorder öffnen“ aus. Die Ansicht (*Besprechungsrekorder*) hat zwei Tabs: *Aufnahme* und *Besprechungen*.
 2. Gib im Tab *Aufnahme* einen Titel ein, hake **Aufnahme angekündigt** ab, sobald alle Anwesenden von der Aufnahme wissen, und drücke **Aufnahme starten**. Erlaube das Mikrofon, wenn Obsidian fragt.
 3. Behalte den Pegelbalken und die Liste *Aufnahmequalität* im Blick. **Pause** und **Fortsetzen** pausieren die Aufnahme; **Stoppen und speichern** beendet sie. Die Statusleiste zeigt „Aufnahme 12:34“, solange sie läuft; ein Klick darauf öffnet die Ansicht.
 4. Nach dem Speichern öffnet **Notiz öffnen** die Besprechungsnotiz. Sie liegt in einem eigenen Ordner unter dem Aufnahmeordner, neben `aufnahme.m4a` und `aufnahme.json`.
@@ -70,7 +70,7 @@ Befehle, wie sie in der Befehlspalette stehen (mit dem Präfix „Protocol Droid
 |---|---|
 | Aufnahme starten oder stoppen | Startet eine Aufnahme mit Titel und Ankündigung des Panels; stoppt eine laufende |
 | Aufnahme pausieren oder fortsetzen | Nur angeboten, während eine Aufnahme läuft, pausiert oder unterbrochen ist |
-| Ansicht öffnen | Öffnet die Ansicht von Protocol Droid |
+| Besprechungsrekorder öffnen | Öffnet die Ansicht Besprechungsrekorder |
 | Audio aus dem Vault importieren | Audiodatei im Vault wählen und eine Besprechung daraus machen |
 | Audiodatei importieren | Audiodatei vom Gerät wählen und eine Besprechung daraus machen |
 | Besprechung transkribieren | Transkribiert die geöffnete Besprechungsnotiz (nur Desktop) |

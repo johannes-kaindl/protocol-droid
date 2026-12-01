@@ -18,7 +18,7 @@ The command palette shows them with the prefix "Protocol Droid:". The ribbon ico
 |---|---|---|---|
 | Start or stop recording | Aufnahme starten oder stoppen | always | In *Ready*, *Saved* or *Failed*: starts with the title and announcement typed in the panel and opens the view. While recording, paused or interrupted: stops and saves. During *Starting …* and *Saving …* it does nothing |
 | Pause or resume recording | Aufnahme pausieren oder fortsetzen | only while recording, paused or interrupted | Pauses a running recording; resumes a paused or interrupted one |
-| Open view | Ansicht öffnen | always | Opens or reveals the Protocol Droid view |
+| Open meeting recorder | Besprechungsrekorder öffnen | always | Opens or reveals the meeting recorder view |
 | Import audio from the vault | Audio aus dem Vault importieren | always | Pick an audio file of the vault |
 | Import audio file | Audiodatei importieren | always | Pick an audio file from the device |
 | Transcribe meeting | Besprechung transkribieren | desktop only, with a Markdown note open | Transcribes the open note if its `type` is `meeting`; otherwise "Open a meeting note first." If a transcription already runs: "Another transcription is running." |

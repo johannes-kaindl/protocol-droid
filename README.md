@@ -56,7 +56,7 @@ cd protocol-droid && npm install && npm run build
 
 ## Usage
 
-1. Click the **microphone icon** in the ribbon (tooltip "Open Protocol Droid") or run the command "Open view". The view has two tabs: *Recording* and *Meetings*.
+1. Click the **microphone icon** in the ribbon (tooltip "Open Protocol Droid") or run the command "Open meeting recorder". The view (*Meeting recorder*) has two tabs: *Recording* and *Meetings*.
 2. In *Recording*, type a meeting title, tick **Recording announced** once everyone present knows about the recording, and press **Start recording**. Allow the microphone when Obsidian asks.
 3. Watch the level bar and the *Recording quality* list. **Pause** and **Resume** pause the recording; **Stop and save** ends it. The status bar shows "Recording 12:34" while it runs; a click on it opens the view.
 4. After saving, **Open note** opens the meeting note. It sits in a folder of its own under the recordings folder, next to `aufnahme.m4a` and `aufnahme.json`.
@@ -70,7 +70,7 @@ Commands, as they appear in the command palette (prefixed with "Protocol Droid:"
 |---|---|
 | Start or stop recording | Starts a recording with the title and announcement of the panel; stops a running one |
 | Pause or resume recording | Only offered while a recording runs, is paused or is interrupted |
-| Open view | Opens the Protocol Droid view |
+| Open meeting recorder | Opens the meeting recorder view |
 | Import audio from the vault | Pick an audio file in the vault and make a meeting of it |
 | Import audio file | Pick an audio file from the device and make a meeting of it |
 | Transcribe meeting | Transcribes the open meeting note (desktop only) |
