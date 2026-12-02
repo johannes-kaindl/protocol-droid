@@ -300,7 +300,6 @@ async function main(): Promise<void> {
           console.log(`      · Einstellungen ${s.eigenes ? "als eigenes Fenster" : "als Modal im Hauptfenster"}`);
         }
         ziel = settingsCdp;
-        await ziel.send("Page.bringToFront");
       }
       const box = await shot.run(ziel, info.basePath);
       if (!box) { console.log("      ✗ Zustand kam nicht zustande — kein Bild geschrieben"); fehlend.push(shot.name); continue; }
