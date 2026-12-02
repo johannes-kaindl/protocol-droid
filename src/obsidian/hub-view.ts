@@ -1,6 +1,7 @@
 import { ItemView, Platform, type App, type WorkspaceLeaf } from "obsidian";
 import { buildHubInto, type HubController, type HubPanel } from "../vendor/kit-obsidian/hub";
 import { openNote } from "../vendor/kit-obsidian/open-note";
+import { openSidebarView } from "../vendor/kit-obsidian/sidebar-view";
 import { t } from "../i18n/strings";
 import { RecordingPanel, type LivePanelDeps } from "./recording-panel";
 import type { RecordingSession } from "./recording-session";
@@ -38,15 +39,7 @@ export class ProtocolDroidView extends ItemView {
   }
 }
 
-/** Öffnet die Ansicht und macht sie SICHTBAR (`revealLeaf`: ohne den Aufruf entsteht sie bei eingeklappter Seitenleiste mit 0×0 Pixeln). */
+/** Öffnet die Ansicht in der rechten Seitenleiste und macht sie SICHTBAR (Kit `openSidebarView`: `revealLeaf`, ohne den Aufruf entstünde sie bei eingeklappter Leiste mit 0×0 Pixeln). */
 export async function activateView(app: App): Promise<void> {
-  const existing = app.workspace.getLeavesOfType(VIEW_TYPE_PROTOCOL_DROID)[0];
-  if (existing) {
-    await app.workspace.revealLeaf(existing);
-    return;
-  }
-  const leaf = app.workspace.getRightLeaf(false);
-  if (!leaf) return;
-  await leaf.setViewState({ type: VIEW_TYPE_PROTOCOL_DROID, active: true });
-  await app.workspace.revealLeaf(leaf);
+  await openSidebarView(app.workspace, VIEW_TYPE_PROTOCOL_DROID);
 }

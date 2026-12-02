@@ -183,6 +183,8 @@ button.okit-hub-more.is-hidden { display: none; }
 .pd-tline-who { font-weight: var(--font-semibold); font-size: var(--font-ui-smaller); }
 .pd-tline-text { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
+/* Einstellungen, Zeile „Modelle für die Transkription“: bricht der Bereit-Text um, bleibt er linksbündig neben dem Symbol. */
+.pd-models-ready .okit-status-label { text-align: left; }
 /* Einstellungen, Abschnitt Modelle (Kit model-row, STATUS_INDICATOR_CSS und MODEL_ROW_CSS wortgleich) */
 .okit-status { display: flex; gap: var(--size-2-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
 .okit-status-icon { display: inline-flex; align-items: center; }
