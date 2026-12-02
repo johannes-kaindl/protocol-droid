@@ -4,7 +4,7 @@
 
 **Record meetings in Obsidian, crash-safe, and turn them into a transcript with speakers — on your computer, with no cloud and no account.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Protocol Droid records a meeting in short pieces straight to disk, shows the recording quality live, and recovers the recording if Obsidian or the device crashes. On the desktop it can then transcribe the recording locally and label who spoke. It runs on desktop and on iOS (`isDesktopOnly: false`); the core recording needs no other plugin.
 
@@ -26,7 +26,7 @@ This is a development version (0.3.0); it is not in the community store yet.
 
 ## Requirements
 
-- **Obsidian 1.11.4 or newer**, desktop or mobile (iOS). Recording, import and recovery work on both; transcription and live text are desktop-only.
+- **Obsidian 1.15.1 or newer**, desktop or mobile (iOS). Recording, import and recovery work on both; transcription and live text are desktop-only.
 - **A microphone** that Obsidian is allowed to use. The first recording asks for the permission.
 - **Recording is measured on macOS and iPhone only.** The plugin records `audio/mp4` (`.m4a`) and falls back to WebM where the platform does not offer it; on Windows, Linux and Android neither the choice of format nor the duration of the file has been measured yet, and Obsidian treats a `.webm` file as a video (Obsidian Sync only transfers it if video sync is on).
 - **For transcription (desktop):** a one-time download of the models you confirm in the settings. The default speech recognition model needs a graphics card (WebGPU) for speed; without one the plugin starts with the smaller `Base` model. How much space each model set takes is listed in the settings and in [Reference](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/reference.md).
@@ -91,7 +91,7 @@ Settings → Protocol Droid. The transcription groups and the model list exist o
 | Detect speech with a model while recording | Makes the recording quality hints more reliable; needs the speech detection model | on |
 | Live text while recording | Shows rough text during the meeting; not saved | off |
 | Models for transcription | One button that downloads what transcription needs: runtime, speaker separation, speech detection and the chosen speech recognition model | not downloaded |
-| Models (one row per set) | Size, licence, status, and **Download** / **Resume** / **Cancel** / **Remove** for each set | not downloaded |
+| Models (one row per set) | Size, licence, status, and **Download** / **Resume** / **Retry** / **Cancel** / **Remove** for each set | not downloaded |
 | Help | Opens the documentation and the issue tracker | |
 
 ## How it works

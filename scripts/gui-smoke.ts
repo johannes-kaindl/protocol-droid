@@ -368,14 +368,14 @@ async function phaseBesprechungen(cdp: Cdp, port: number, ctx: BesprechungsKonte
     const ui = imHaupt ? cdp : await attachTo("settings", port, REPO_NAME);
     if (!ui) unmeasured("einstellungen-modellzeilen", "Einstellungsfenster nicht erreichbar");
     else {
-      await pollUntil(ui, `return document.querySelectorAll(".pd-model-row, .setting-item .pd-status").length > 0;`, 10000, 250);
+      await pollUntil(ui, `return document.querySelectorAll(".setting-item.okit-model-row").length > 0;`, 10000, 250);
       const zeilen = await ui.evaluate<{ name: string; wort: string; icon: boolean; knoepfe: string[] }[]>(`
-        return Array.from(document.querySelectorAll(".setting-item")).filter((e) => e.querySelector(".pd-status")).map((e) => ({
-          name: e.querySelector(".setting-item-name")?.textContent ?? "", wort: e.querySelector(".pd-status-text")?.textContent ?? "", icon: Boolean(e.querySelector(".pd-status-icon svg")),
+        return Array.from(document.querySelectorAll(".setting-item.okit-model-row")).map((e) => ({
+          name: e.querySelector(".setting-item-name")?.textContent ?? "", wort: e.querySelector(".okit-status-label")?.textContent ?? "", icon: Boolean(e.querySelector(".okit-status-icon svg")),
           knoepfe: Array.from(e.querySelectorAll("button")).map((b) => (b.textContent ?? "").trim()) }));`);
       const vollst = zeilen.length >= 5 && zeilen.every((z) => z.wort !== "" && z.icon);
       const geladenZ = zeilen.filter((z) => /asr|Speech|runtime|Runtime|VAD|Spracherkennung/i.test(z.name));
-      await ui.evaluate(`document.querySelector(".pd-status")?.scrollIntoView({ block: "center" }); return true;`);
+      await ui.evaluate(`document.querySelector(".okit-model-row")?.scrollIntoView({ block: "center" }); return true;`);
       const bildEinst = await bild(ui, "07-einstellungen-modelle");
       record("einstellungen-modellzeilen", vollst, `${zeilen.length} Modellzeilen: ${q(zeilen.map((z) => `${z.name}: ${z.wort}${z.icon ? "" : " (ohne Symbol)"} [${z.knoepfe.join("/")}]`))}${bildEinst ? "" : ""}; Bild 07-einstellungen-modelle selbst ansehen (${geladenZ.length} Zeilen zu Erkennung/Laufzeit)`);
       if (ui !== cdp) ui.close();

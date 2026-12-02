@@ -1,17 +1,18 @@
-import { PluginSettingTab, Platform, normalizePath, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
+import { PluginSettingTab, Platform, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../vendor/code-kit/recorder";
 import { helpSettingDefinition } from "../vendor/kit-obsidian/help-setting";
-import { refreshSettingsTab, renderSettingDefinitions } from "../vendor/kit-obsidian/settings_walker";
 import { resolveStatusBarSettingStrings, statusBarEnabled, statusBarSettingDefinition } from "../vendor/kit-obsidian/status-bar-item";
-import { confirmAction } from "../vendor/kit-obsidian/confirm";
+import { buildModelRow, resolveModelRowStrings, type ModelRowHandle } from "../vendor/kit-obsidian/model-row";
+import { buildStatus, paintStatus } from "../vendor/kit-obsidian/status-indicator";
+import { settingBodyHost } from "../vendor/kit-obsidian/setting-body-host";
 import { getLang } from "../vendor/code-kit/i18n";
 import { formatBytes } from "../vendor/code-kit/format-bytes";
 import { FolderSuggest } from "../vendor/kit-obsidian/folder-suggest";
 import { decimalSeparator, t, type StringKey } from "../i18n/strings";
 import { ASR_MODELS, type AssetSetId } from "../core/engine-manifest";
 import { requiredSets } from "../core/meetings-list";
-import { MODEL_SET_IDS, modelActions, modelSetLabel, modelStatusLook, setLicenseIds, setSizeBytes, type SetRun } from "../core/model-sets";
-import type { ModelsController } from "./models-controller";
+import { MODEL_SET_IDS, modelSetLabel, setLicenseIds, setSizeBytes } from "../core/model-sets";
+import { modelRowState, type ModelsController } from "./models-controller";
 import type { ProtocolDroidSettings } from "../main";
 
 /** Was der Tab vom Plugin braucht. */
@@ -34,13 +35,11 @@ export interface SettingsHost {
 type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
 
 export class ProtocolDroidSettingTab extends PluginSettingTab {
-  private cleanupPrevious: () => void = () => {};
-
   constructor(app: App, plugin: ConstructorParameters<typeof PluginSettingTab>[1], private readonly host: SettingsHost) {
     super(app, plugin);
   }
 
-  /** Deklarativ (Obsidian ab 1.13 rendert das selbst); darunter zeichnet `display()` dieselbe Struktur mit dem Kit-Walker nach.
+  /** Obsidian zeichnet die Seite aus diesen Definitionen (Floor 1.15.1, kein `display()`).
    *  Die Hilfe-Zeile ist immer das ERSTE Element (UI-STANDARD §8). */
   getSettingDefinitions(): SettingDefinitionItem[] {
     const mobile = Platform.isMobile;
@@ -125,53 +124,34 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     }
   }
 
-  display(): void {
-    this.rebuild();
-    void this.host.models?.refresh();
-  }
-
-  /** Beim Öffnen rendert Obsidian (ab 1.13) die beim Registrieren gemerkten Definitionen und ruft nur `hide()` des alten Tabs; die Modellzustände frisch zu lesen
-   *  (Speicher, nicht gemerkter Stand) stößt deshalb `hide()` an, und jede Änderung zeichnet neu. */
+  /** Obsidian rendert die beim Registrieren gemerkten Definitionen und ruft beim Verlassen `hide()`; die Modellzustände frisch zu lesen
+   *  (Speicher, nicht gemerkter Stand) stößt deshalb `hide()` an, und jede Änderung zeichnet mit `update()` neu. */
   hide(): void {
-    this.cleanupPrevious();
-    this.cleanupPrevious = () => {};
     void this.host.models?.refresh();
   }
 
-  private rebuild(): void {
-    this.cleanupPrevious();
-    this.containerEl.empty();
-    this.cleanupPrevious = renderSettingDefinitions(this.containerEl, this.getSettingDefinitions(), this, this.app);
-  }
+  /** Die gezeichneten Modellzeilen: Bytezähler zeichnen nur Status, Text und Balken der laufenden Zeile neu. */
+  private readonly modelRows = new Map<AssetSetId, ModelRowHandle>();
 
-  /** Zeichnet den Tab neu (Zeilen hängen vom Stand der Modelle ab). */
-  refresh(): void {
-    refreshSettingsTab(this, () => { this.rebuild(); });
-  }
-
-  private progressEl: { id: AssetSetId; el: HTMLElement } | null = null;
-
-  /** Sobald die Modelle da sind: Zustandswechsel zeichnen den Tab neu, Bytezähler ändern nur den Text der laufenden Zeile. */
+  /** Sobald die Modelle da sind: Zustandswechsel zeichnen den Tab neu, Bytezähler ändern nur die laufende Zeile. */
   watchModels(): () => void {
     const offModels = this.host.models?.subscribe((e) => {
-      if (e === "state") { this.refresh(); return; }
+      if (e === "state") { this.update(); return; }
       const st = this.host.models?.state();
-      if (st?.status === "running" && this.progressEl?.id === st.setId && this.progressEl.el.isConnected) this.progressEl.el.setText(this.progressText(st.done, st.total));
+      if (st?.status !== "running") return;
+      const row = this.modelRows.get(st.setId);
+      if (row?.setting.settingEl.isConnected) row.update();
     }) ?? (() => {});
     // Die Entfernen-Knöpfe hängen an Lauf und Aufnahme: nur bei einem Wechsel neu zeichnen (die Meldungen kommen auch bei jedem Notizereignis).
     let work = this.host.workRunning?.() ?? false;
     const offWork = this.host.subscribeWork?.(() => {
       const now = this.host.workRunning?.() ?? false;
-      if (now !== work) { work = now; this.refresh(); }
+      if (now !== work) { work = now; this.update(); }
     }) ?? (() => {});
     return () => { offModels(); offWork(); };
   }
 
   private sep(): string { return decimalSeparator(); }
-
-  private progressText(done: number, total: number): string {
-    return t("model.progress", formatBytes(done, { decimalSeparator: this.sep() }), formatBytes(total, { decimalSeparator: this.sep() }));
-  }
 
   private renderRoot(setting: Setting): void {
     setting.setName(t("settings.rootFolder")).setDesc(t("settings.rootFolderDesc"));
@@ -216,18 +196,9 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       dd.setValue(this.host.settings.asrModel).onChange((v) => {
         this.host.settings.asrModel = v as ProtocolDroidSettings["asrModel"];
         void this.host.saveSettings();
-        this.refresh(); // „Modelle für die Transkription“ hängt vom gewählten Modell ab
+        this.update(); // „Modelle für die Transkription“ hängt vom gewählten Modell ab
       });
     });
-  }
-
-  /** Status-Indikator der Zeile: Klasse, Icon UND Wort (nie nur Farbe). Ohne `role="status"`: die Zeilen werden bei jedem Ereignis komplett neu gezeichnet, nie an Ort und Stelle
-   *  geändert, und eine neu eingefügte Live-Region sagt ein Bildschirmleser je Zeile neu an (P6 k7, ungemessen; Begründung in `docs/internal/decisions.md`). */
-  private statusSpan(parent: HTMLElement, look: ReturnType<typeof modelStatusLook>, extra = ""): HTMLElement {
-    const span = parent.createSpan({ cls: `pd-status ${look.cls} ${extra}`.trim() });
-    setIcon(span.createSpan({ cls: "pd-status-icon" }), look.icon);
-    span.createSpan({ cls: "pd-status-text", text: t(look.key) });
-    return span;
   }
 
   /** „Modelle für die Transkription“: lädt auf einen Klick, was Stufe 1 braucht und noch fehlt. */
@@ -239,54 +210,44 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
     const missing = ctl.missing(needed);
     const st = ctl.state();
     if (st.status === "running") {
-      setting.addButton((b) => b.setButtonText(t("model.abort")).onClick(() => { ctl.abort(); }));
+      setting.addButton((b) => b.setButtonText(resolveModelRowStrings({ lang: getLang() }).abort).onClick(() => { ctl.abort(); }));
       return;
     }
     if (missing.length === 0) {
-      this.statusSpan(setting.controlEl, modelStatusLook("complete", null)).querySelector(".pd-status-text")?.setText(t("model.needed.ready"));
+      paintStatus(buildStatus(setting.controlEl, "pd-models-ready"), "ok", t("model.needed.ready"));
       return;
     }
     const bytes = missing.reduce((n, id) => n + setSizeBytes(id), 0);
     setting.addButton((b) => b.setButtonText(t("model.needed.download", formatBytes(bytes, { decimalSeparator: this.sep() }))).setCta().onClick(() => { void ctl.download(missing); }));
   }
 
-  /** Eine Zeile je Modellmenge: Größe, Lizenz (WeSpeaker mit Namensnennung), Status, Laden / Fortsetzen / Abbrechen / Entfernen.
-   *  Übernimmt das Muster der Engine-Zeile aus `audio-interface/src/obsidian/settings-tab.ts` (`renderEngineRow`, Stand 2026-11-03), mit Zustand je Menge statt je Engine.
-   *  Kein Kit-Extrakt (Entscheidung im Ledger): der Kandidat „Engine-Zeile“ steht im Cockpit von obsidian-kit. */
+  /** Eine Zeile je Modellmenge (Kit `model-row`, §8 „Modellzeile“): Größe, Lizenz (WeSpeaker mit Namensnennung), Status mit Symbol und Wort, Fortschritt
+   *  und die Knöpfe des Zustands. Die Zeile liest den Zustand bei jedem `update()` frisch über den Port. */
   private renderModelRow(setting: Setting, id: AssetSetId): void {
     const ctl = this.host.models;
     if (ctl === undefined) return;
-    const st = ctl.state();
-    const run: SetRun = st.status === "idle" || st.setId !== id ? null : { phase: st.status };
-    const status = ctl.statusOf(id);
-    const label = modelSetLabel(id);
     const purpose = id.startsWith("asr-") ? t("model.desc.asr") : t(`model.desc.${id}` as StringKey);
     const facts = t("model.line", formatBytes(setSizeBytes(id), { decimalSeparator: this.sep() }), setLicenseIds(id).join(", "));
     const attribution = id === "diarization" ? ` ${t("model.attribution.diarization")}` : "";
-    setting.setName(label).setDesc(`${purpose} ${facts}.${attribution}`);
-
-    const look = modelStatusLook(status, run);
-    this.statusSpan(setting.controlEl, look);
-    if (st.status === "running" && st.setId === id) {
-      const prog = setting.controlEl.createSpan({ cls: "pd-model-progress", text: this.progressText(st.done, st.total) });
-      this.progressEl = { id, el: prog };
-    }
-    if (st.status === "failed" && st.setId === id) setting.controlEl.createSpan({ cls: "pd-model-error", text: t("model.error", st.message), attr: { role: "alert" } });
-
-    const otherRunning = st.status === "running" && st.setId !== id;
-    for (const action of modelActions(status, run, otherRunning, this.host.workRunning?.() ?? false)) {
-      if (action === "abort") setting.addButton((b) => b.setButtonText(t("model.abort")).onClick(() => { ctl.abort(); }));
-      else if (action === "remove") setting.addButton((b) => b.setButtonText(t("model.remove")).onClick(() => { void this.confirmRemove(id, label); }));
-      else {
-        const text = action === "resume" ? t("model.resume") : t("model.download", formatBytes(setSizeBytes(id), { decimalSeparator: this.sep() }));
-        setting.addButton((b) => b.setButtonText(text).setCta().onClick(() => { void ctl.download([id]); }));
-      }
-    }
-  }
-
-  private async confirmRemove(id: AssetSetId, label: string): Promise<void> {
-    const ok = await confirmAction(this.app, { message: t("model.removeConfirm", label), confirmLabel: t("model.remove"), cancelLabel: t("model.abort"), warning: true });
-    if (ok) await this.host.models?.remove(id);
+    // Die Zeile baut ihr eigenes `Setting`; die Hatch-Zeile des Hosts wird deshalb zum leeren Block.
+    this.modelRows.set(id, buildModelRow(settingBodyHost(setting), {
+      app: this.app,
+      name: modelSetLabel(id),
+      desc: `${purpose} ${facts}.${attribution}`,
+      strings: { lang: getLang() },
+      port: {
+        state: () => modelRowState(ctl, id, {
+          workRunning: this.host.workRunning?.() ?? false,
+          size: formatBytes(setSizeBytes(id), { decimalSeparator: this.sep() }),
+          progress: (done, total) => t("model.progress", formatBytes(done, { decimalSeparator: this.sep() }), formatBytes(total, { decimalSeparator: this.sep() })),
+          failed: (message) => t("model.error", message),
+          removeBlocked: t("model.removeBlocked"),
+        }),
+        download: () => ctl.download([id]),
+        abort: () => { ctl.abort(); },
+        remove: () => ctl.remove(id),
+      },
+    }));
   }
 
   private renderDevice(setting: Setting): void {

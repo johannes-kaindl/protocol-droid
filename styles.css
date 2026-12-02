@@ -27,7 +27,7 @@
 .pd-statusbar { cursor: pointer; }
 .pd-statusbar-icon { margin-right: var(--size-4-1); }
 
-/* Hub-Tab-Leiste (obsidian-kit 0.108.0, HUB_CSS, wortgleich; Waechter tests/kit-css.test.ts) */
+/* Hub-Tab-Leiste (obsidian-kit 0.116.0, HUB_CSS, wortgleich; Waechter tests/kit-css.test.ts) */
 /* Hub-Tab-Leiste (obsidian-kit: buildHubInto). Die vier nummerierten Zutaten gehören
    zusammen — jede einzeln ist wirkungslos, s. Modulkopf von src/obsidian/hub.ts. */
 .okit-hub-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -63,6 +63,9 @@
   white-space: nowrap;
 }
 .okit-hub-tab-icon { display: inline-flex; flex: 0 0 auto; }
+/* Option iconOnlyBelow (seit Welle 40): unter der Breite zeigt jeder Tab nur das Icon; das Label-Element ist weg, der Name steht im aria-label am Tab. */
+.okit-hub-tabs.is-icon-only .okit-hub-tab-label { display: none; }
+.okit-hub-tabs.is-icon-only .okit-hub-tab { min-width: calc(var(--size-4-10) + var(--size-4-1)); padding-inline: var(--size-4-2); }   /* 44 px Tippfläche */
 .okit-hub-tab:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .okit-hub-tab.is-active { color: var(--text-normal); border-bottom-color: var(--interactive-accent); }
 /* Menü-Modus (Option overflow "menu", seit 0.107.0): die Leiste bleibt einzeilig, was nicht passt, liegt hinter dem Knopf.
@@ -180,7 +183,21 @@ button.okit-hub-more.is-hidden { display: none; }
 .pd-tline-who { font-weight: var(--font-semibold); font-size: var(--font-ui-smaller); }
 .pd-tline-text { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
-/* Einstellungen, Abschnitt Modelle: Status als Icon und Wort neben den Knöpfen */
-.setting-item-control .pd-status { display: inline-flex; font-weight: var(--font-normal); font-size: var(--font-ui-small); }
-.pd-model-progress { font-size: var(--font-ui-smaller); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.pd-model-error { font-size: var(--font-ui-smaller); color: var(--text-error); }
+/* Einstellungen, Abschnitt Modelle (Kit model-row, STATUS_INDICATOR_CSS und MODEL_ROW_CSS wortgleich) */
+.okit-status { display: flex; gap: var(--size-2-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
+.okit-status-icon { display: inline-flex; align-items: center; }
+.okit-status-icon svg { width: 14px; height: 14px; }
+.okit-status.is-ok .okit-status-icon { color: var(--text-success); }
+.okit-status.is-error .okit-status-icon { color: var(--text-error); }
+.okit-status.is-warning .okit-status-icon { color: var(--text-warning); }
+.okit-status.is-checking .okit-status-icon svg { animation: okit-status-spin 1.2s linear infinite; }
+@keyframes okit-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .okit-status.is-checking .okit-status-icon svg { animation: none; } }
+.okit-model-row .setting-item-control { flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); }
+.okit-model-row-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; }
+.okit-model-row-detail { font-size: var(--font-ui-small); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.okit-model-row-bar { width: 8em; max-width: 100%; height: var(--size-4-2); }
+.okit-model-row-error { flex-basis: 100%; text-align: right; font-size: var(--font-ui-small); color: var(--text-error); overflow-wrap: anywhere; }
+.is-mobile .okit-model-row.setting-item { flex-wrap: wrap; }
+.is-mobile .okit-model-row.setting-item .setting-item-info { flex: 1 1 100%; }
+.is-mobile .okit-model-row.setting-item .setting-item-control { flex: 1 1 100%; }

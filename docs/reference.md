@@ -62,7 +62,7 @@ Downloaded once after confirmation into the Cache API of Obsidian (cache name `p
 | `asr-small-webgpu` | Speech recognition: Small (graphics card) | 588.7 MB | MIT |
 | `asr-large-v3-turbo` | Speech recognition: Large v3 turbo (graphics card) | 566.2 MB | MIT |
 
-The row **Models for transcription** downloads `runtime`, `diarization`, `vad` and the set of your chosen model, whichever are missing. A row offers **Download** (missing), **Resume** and **Remove** (partly downloaded), **Remove** (ready), **Cancel** (while it downloads). Statuses: *Not downloaded*, *Partly downloaded*, *Ready*, *Downloading*, *Failed*. While a transcription or a recording runs, **Remove** is hidden.
+The row **Models for transcription** downloads `runtime`, `diarization`, `vad` and the set of your chosen model, whichever are missing. A row offers **Download** (missing), **Resume** and **Remove** (partly downloaded), **Remove** (ready), **Cancel** (while it downloads, with a progress bar) and **Retry** (after a failure). Statuses: *Not downloaded*, *Partly downloaded*, *Ready*, *Downloading*, *Failed*. While a transcription or a recording runs, **Remove** is locked and its tooltip says why.
 
 Models come from the release assets of this repository on `git.jkaindl.de`; nothing is fetched from Hugging Face or a CDN at run time. Licence details and the attribution are in the [README](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/README.md#models-and-licences).
 
@@ -166,6 +166,6 @@ Meeting stages in the list: *Recorded*, *Transcribed*; the facts line reads `dat
 | Speaker separation | step 2.5 s, embeddings on the graphics card; about 15 seconds of one voice (recordings up to roughly nine minutes) or 30 seconds (longer ones) are needed to count as a speaker |
 | Download timeout | 15 minutes per file |
 | Live text shown | the last 1200 characters |
-| Minimum Obsidian | 1.11.4 |
+| Minimum Obsidian | 1.15.1 |
 
 Defaults after measurement, on one machine (M5): `asr-large-v3-turbo` with WebGPU, else `asr-base`; a 60-minute recording took about 9 minutes in all, a 90-minute one about 14, peak memory about 4 GB. The M1 is not measured yet, so all defaults are provisional.

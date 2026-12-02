@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { realStoreDeps } from "../../src/obsidian/asset-transport";
+import { realAssetStoreDeps } from "../../src/vendor/kit-obsidian/fetch-via-request-url";
 import { totalBytes } from "../../src/vendor/code-kit/asset-store";
 import { ASR_MODELS, ASSET_NAMESPACE, ASSET_RELEASE, DEFAULT_DIARIZE, defaultAsrModel, RELEASE_BASE_URL, assetSet, DEFAULT_ASSET_BASE, MODEL_REMOTE_HOST, modelRequestUrl } from "../../src/core/engine-manifest";
 import { ASSET_SETS } from "../../src/core/engine-manifest.generated";
@@ -54,8 +54,9 @@ describe("engine-manifest", () => {
     const f = assetSet("runtime")?.assets[0];
     if (!f) throw new Error("runtime ohne datei");
     expect(DEFAULT_ASSET_BASE).toBe(`${RELEASE_BASE_URL}/${ASSET_RELEASE}`);
-    expect(realStoreDeps().urlFor(f)).toBe(`${RELEASE_BASE_URL}/${ASSET_RELEASE}/${f.fileName}`);
-    expect(realStoreDeps("http://127.0.0.1:1/assets/").urlFor(f)).toBe(`http://127.0.0.1:1/assets/${f.fileName}`);
+    const deps = (baseUrl: string) => realAssetStoreDeps({ cacheName: "c", namespace: ASSET_NAMESPACE, baseUrl, timeoutMs: 1 });
+    expect(deps(DEFAULT_ASSET_BASE).urlFor(f)).toBe(`${RELEASE_BASE_URL}/${ASSET_RELEASE}/${f.fileName}`);
+    expect(deps("http://127.0.0.1:1/assets/").urlFor(f)).toBe(`http://127.0.0.1:1/assets/${f.fileName}`);
   });
 
   it("assetSet kennt die mengen, totalBytes summiert", () => {

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- Obsidian 1.15.1 or newer is now required (was 1.11.4).
+- The model rows in the settings use the shared model row: status with icon and word, a progress bar while downloading, “Retry” after a failure; while a recording or transcription runs, “Remove” stays in place but is locked and says why (it used to disappear).
+
 ## [0.6.0] — 2026-12-01
 
 ### Changed

@@ -42,7 +42,7 @@ The plugin looks in the recordings folder and in the folders in which it started
 1. Open *Settings* → *Protocol Droid* → *Models* (desktop only).
 2. For everything transcription needs, press **Download what is missing**. The button names the size. It fetches the runtime, the speaker separation, the speech detection and the speech recognition model you chose under **Speech recognition model**.
 3. For a single set, use its row: **Download**, or **Resume** after a cancel or an error, or **Cancel** while it runs. Only one download runs at a time.
-4. To free the space, press **Remove** on the row and confirm. The files can be downloaded again at any time. **Remove** is not offered while a transcription or a recording is running.
+4. To free the space, press **Remove** on the row and confirm. The files can be downloaded again at any time. **Remove** is locked while a transcription or a recording is running.
 5. For live text, download the row *Speech recognition: Base (small, fast)* too, even if you use a larger model for transcripts; live text always uses `Base`.
 
 ## Transcribe a meeting

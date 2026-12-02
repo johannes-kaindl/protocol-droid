@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.115.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter-patch.ts — eigene Frontmatter-Felder setzen, fremde Zeilen byte-gleich lassen. Kein obsidian-Import.
 //
 // Zusammengeführt aus zwei unabhängigen Fassungen desselben Vorgangs (Diachronic wäre die dritte):
@@ -67,6 +67,7 @@
 //
 // Diese Datei muss unter `noUncheckedIndexedAccess` fehlerfrei sein — siehe npm-Skript `check:index-strict`.
 
+import { isRecord } from "../code-kit/is-record";
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, type FmValue } from "./frontmatter";
 
 /**
@@ -368,7 +369,7 @@ export function isFrontmatterKeyName(name: string): boolean {
 }
 
 function isLiteral(v: FmValue | FmLiteral): v is FmLiteral {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
+  return isRecord(v);
 }
 
 /** Die Zeilen EINES Schlüssels: ein Literal unverändert, alles andere über das Kit serialisiert (ohne die beiden Zäune); eine nicht leere Liste mit `listStyle: "block"` als Blockliste. */

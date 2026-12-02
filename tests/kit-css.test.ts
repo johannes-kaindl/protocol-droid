@@ -7,7 +7,7 @@ import { findVendoredCss, missingKitCss } from "./vendor/kit/kit-css";
 describe("Kit-CSS in styles.css", () => {
   const vendorDir = "src/vendor/kit-obsidian";
   it("der Waechter findet gevendorte Konstanten (sonst bewacht er nichts)", () => {
-    expect(findVendoredCss(vendorDir).map((c) => c.name).sort()).toEqual(["COPY_BUTTON_CSS", "HUB_CSS", "STREAM_AREA_CSS"]);
+    expect(findVendoredCss(vendorDir).map((c) => c.name).sort()).toEqual(["COPY_BUTTON_CSS", "HUB_CSS", "MODEL_ROW_CSS", "STATUS_INDICATOR_CSS", "STREAM_AREA_CSS"]);
   });
   it("jede steht wortgleich in styles.css", () => {
     expect(missingKitCss(vendorDir, readFileSync("styles.css", "utf8"))).toEqual([]);

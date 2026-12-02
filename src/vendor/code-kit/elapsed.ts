@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/elapsed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/elapsed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by protocol-droid (the recording panel shows the elapsed time of a meeting).
 
 /** Elapsed time for a display: "04:07", from one hour on "1:02:03". Whole seconds (fractions are cut off, not rounded);

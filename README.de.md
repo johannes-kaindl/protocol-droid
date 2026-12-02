@@ -4,7 +4,7 @@
 
 **Besprechungen in Obsidian absturzsicher aufnehmen und daraus ein Transkript mit Sprechern machen — auf deinem Rechner, ohne Cloud und ohne Konto.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.11.4%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS) [![Release](https://img.shields.io/gitea/v/release/jkaindl/protocol-droid?gitea_url=https%3A%2F%2Fgit.jkaindl.de&label=release)](https://git.jkaindl.de/jkaindl/protocol-droid/releases) ![Platform](https://img.shields.io/badge/platform-Obsidian%201.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Protocol Droid nimmt eine Besprechung in kurzen Stücken direkt auf die Platte auf, zeigt die Aufnahmequalität live an und stellt die Aufnahme wieder her, wenn Obsidian oder das Gerät abstürzt. Am Desktop kann es die Aufnahme danach lokal transkribieren und kennzeichnen, wer gesprochen hat. Es läuft am Desktop und auf iOS (`isDesktopOnly: false`); die Aufnahme selbst braucht kein weiteres Plugin.
 
@@ -26,7 +26,7 @@ Dies ist eine Entwicklungsversion (0.3.0); sie ist noch nicht im Community-Store
 
 ## Voraussetzungen
 
-- **Obsidian 1.11.4 oder neuer**, Desktop oder mobil (iOS). Aufnahme, Import und Wiederherstellung laufen auf beiden; Transkription und Live-Text gibt es nur am Desktop.
+- **Obsidian 1.15.1 oder neuer**, Desktop oder mobil (iOS). Aufnahme, Import und Wiederherstellung laufen auf beiden; Transkription und Live-Text gibt es nur am Desktop.
 - **Ein Mikrofon**, das Obsidian benutzen darf. Die erste Aufnahme fragt nach der Erlaubnis.
 - **Die Aufnahme ist nur auf macOS und iPhone gemessen.** Das Plugin nimmt `audio/mp4` (`.m4a`) auf und weicht auf WebM aus, wo die Plattform es nicht anbietet; auf Windows, Linux und Android sind weder die Formatwahl noch die Dauer der Datei gemessen, und Obsidian behandelt eine `.webm`-Datei als Video (Obsidian Sync überträgt sie nur, wenn die Video-Synchronisierung an ist).
 - **Für die Transkription (Desktop):** ein einmaliger Download der Modelle, den du in den Einstellungen bestätigst. Das Standardmodell der Spracherkennung braucht für die Geschwindigkeit eine Grafikkarte (WebGPU); ohne sie startet das Plugin mit dem kleineren Modell `Base`. Wie viel Platz jede Modellmenge braucht, steht in den Einstellungen und in der [Referenz](https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/reference.md) (englisch).
@@ -91,7 +91,7 @@ Einstellungen → Protocol Droid. Die Gruppen zur Transkription und die Modellli
 | Sprache während der Aufnahme per Modell erkennen | Macht die Hinweise zur Aufnahmequalität zuverlässiger; setzt das geladene Sprachmodell voraus | an |
 | Live-Text während der Aufnahme | Zeigt groben Text während der Besprechung; wird nicht gespeichert | aus |
 | Modelle für die Transkription | Ein Knopf, der lädt, was die Transkription braucht: Laufzeit, Sprechertrennung, Sprachfindung und das gewählte Spracherkennungsmodell | nicht geladen |
-| Modelle (eine Zeile je Menge) | Größe, Lizenz, Status und **Laden** / **Fortsetzen** / **Abbrechen** / **Entfernen** je Menge | nicht geladen |
+| Modelle (eine Zeile je Menge) | Größe, Lizenz, Status und **Laden** / **Fortsetzen** / **Erneut versuchen** / **Abbrechen** / **Entfernen** je Menge | nicht geladen |
 | Hilfe | Öffnet die Dokumentation und den Fehlermelder | |
 
 ## Funktionsweise

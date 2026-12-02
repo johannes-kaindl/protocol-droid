@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/chunk-journal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (a meeting recorder that must survive a crash).
 // A recording is written as small parts plus a manifest while it runs; `finalize` (or, after a crash, `recoverJournal`)
 // concatenates the parts into the audio file, reads the file back, and deletes parts and journal only when the length
@@ -14,6 +14,7 @@
 import { extensionForMime, sniffMime } from "./audio-mime";
 import { bytesEqual } from "./bytes-equal";
 import { baseName, isPathSegment } from "./rel-path";
+import { isRecord } from "./is-record";
 
 /** The storage the journal needs; the shape of Obsidian's `DataAdapter`. `list` returns FULL store paths (not bare names). `""` is the store root. */
 export interface BinaryStore {
@@ -88,19 +89,18 @@ function encodeManifest(manifest: JournalManifest): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 function isSegmentShape(v: unknown): boolean {
   return (
-    isObj(v) &&
+    isRecord(v) &&
     isCount(v.index) &&
     typeof v.mimeType === "string" &&
     Array.isArray(v.parts) &&
-    v.parts.every((p: unknown) => isObj(p) && isCount(p.seq) && isCount(p.bytes))
+    v.parts.every((p: unknown) => isRecord(p) && isCount(p.seq) && isCount(p.bytes))
   );
 }
 function isEventShape(v: unknown): boolean {
-  return isObj(v) && typeof v.kind === "string" && typeof v.at === "string" && typeof v.offsetMs === "number" && isCount(v.segment);
+  return isRecord(v) && typeof v.kind === "string" && typeof v.at === "string" && typeof v.offsetMs === "number" && isCount(v.segment);
 }
 
 /** The manifest of the unfinished recording in the recording folder `dir` (`""` = store root). A manifest that is missing, cannot

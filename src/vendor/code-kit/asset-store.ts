@@ -1,4 +1,4 @@
-// vendored from code-kit@0.96.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Lifted into code-kit (2026-11-03) from audio-interface/src/obsidian/asset-store.ts (Stand Tag 0.7.4), which in turn
 // took the pattern from local-image-generator/src/obsidian/model-store.ts. Second consumer: protocol-droid (Plan 2).
 // Differences from the original, all deliberate:
@@ -10,6 +10,8 @@
 //  - sets of files (`AssetSet`) replace the engine descriptors; the set id is the only identity.
 // Asset storage over the Cache API: lives in the Electron profile OUTSIDE the vault (never synced), survives
 // restarts, per-file granularity on retry. Integrity is checked against SHA-256 digests the caller embeds.
+import { abortError } from "./race-abort";
+import { sumBytes } from "./asset-bytes";
 import { streamIntoCache, type CacheLike, type CancellableTimer, type FetchLike } from "./cache-download";
 
 export interface AssetFile {
@@ -34,9 +36,10 @@ export function joinAssetUrl(base: string, relPath: string): string {
   return `${base.replace(/\/+$/, "")}/${relPath}`;
 }
 
-/** The summed `bytes` of a set (for the download size shown before the download). */
+/** The summed `bytes` of a set (for the download size shown before the download). {@link sumBytes} of `pure/asset-bytes`: an entry without a valid size
+ *  (negative, `NaN`, a string from a hand-edited manifest) throws a `RangeError` naming the entry instead of turning the sum into `NaN`. */
 export function totalBytes(set: AssetSet): number {
-  return set.assets.reduce((n, f) => n + f.bytes, 0);
+  return sumBytes(set.assets);
 }
 
 export type AssetStatus = "missing" | "partial" | "complete";
@@ -87,10 +90,6 @@ export class AssetIntegrityError extends Error {
     super(`checksum mismatch: ${fileName} (expected ${expected.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`);
     this.name = "AssetIntegrityError";
   }
-}
-
-function abortError(): Error {
-  return new DOMException("aborted", "AbortError");
 }
 
 export class AssetStore {

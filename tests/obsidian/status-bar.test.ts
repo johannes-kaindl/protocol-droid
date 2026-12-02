@@ -6,6 +6,7 @@ import { t } from "../../src/i18n/strings";
 import { bindStatusBar } from "../../src/obsidian/status-bar";
 import { DEFAULT_SETTINGS } from "../../src/main";
 import { ProtocolDroidSettingTab } from "../../src/obsidian/settings-tab";
+import { renderSettingDefinitions } from "../../src/vendor/kit-obsidian/settings_walker";
 import type { RecordingSession } from "../../src/obsidian/recording-session";
 
 type El = { remove(): void; className: string; style: { display?: string }; querySelector(s: string): { textContent: string } | null; querySelectorAll(s: string): unknown[]; click(): void };
@@ -131,9 +132,11 @@ describe("Einstellung showStatusBar", () => {
 
   it("Umlegen schreibt den Wert, legt den Eintrag um und speichert", async () => {
     const h = tabWith();
-    h.tab.display();
+    const box = makeFakeEl();
+    const app = makeFakeApp();
+    renderSettingDefinitions(box, h.tab.getSettingDefinitions(), h.tab as never, app);
     type Found = { __setting: { nameValue: string; components: unknown[] } };
-    const row = (h.tab.containerEl as unknown as { querySelectorAll(s: string): Found[] }).querySelectorAll(".setting-item").find((e) => e.__setting.nameValue === "Status bar");
+    const row = (box as unknown as { querySelectorAll(s: string): Found[] }).querySelectorAll(".setting-item").find((e) => e.__setting.nameValue === "Status bar");
     expect(row).toBeDefined();
     const toggle = row?.__setting.components.find((c): c is ToggleComponent => c instanceof ToggleComponent);
     expect(toggle?.getValue()).toBe(true);

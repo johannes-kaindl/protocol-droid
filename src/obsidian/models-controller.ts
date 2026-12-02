@@ -2,6 +2,7 @@ import type { AssetProgress, AssetStatus } from "../vendor/code-kit/asset-store"
 import { MODEL_SET_IDS } from "../core/model-sets";
 import type { AssetSetId } from "../core/engine-manifest";
 import { errorMessage } from "../vendor/code-kit/error-message";
+import type { ModelRowState } from "../vendor/kit-obsidian/model-row";
 
 /** Laden, Abbrechen und Entfernen der Modellmengen (Plan 2, Aufgabe 12). Importiert `obsidian` nicht. Ein Laden zugleich; der Abbruch lässt die fertigen
  *  Dateien liegen (der Speicher lädt beim nächsten Mal nur den Rest), die Menge steht dann auf „teilweise“. */
@@ -125,4 +126,22 @@ export class ModelsController {
     this.emit("state");
     this.deps.onStatusChanged?.();
   }
+}
+
+/** Zustand einer Zeile der Modellmenge für den Kit-Baustein `model-row`. Läuft das Laden einer anderen Menge, sind die Knöpfe gesperrt (`otherBusy`, ein Laden zugleich);
+ *  rechnet Stufe 1 oder läuft eine Aufnahme (`workRunning`), ist „Entfernen“ mit Grund gesperrt: eine laufende Stunde Arbeit oder der Live-Strom geht nicht an einem Klick verloren. */
+export function modelRowState(
+  ctl: Pick<ModelsController, "state" | "statusOf">,
+  id: AssetSetId,
+  text: { workRunning: boolean; size: string; removeBlocked: string; progress(done: number, total: number): string; failed(message: string): string },
+): ModelRowState {
+  const st = ctl.state();
+  const status = ctl.statusOf(id);
+  const lock = text.workRunning ? { removeBlocked: text.removeBlocked } : {};
+  const otherBusy = st.status === "running" && st.setId !== id;
+  if (st.status === "running" && st.setId === id) return { phase: "loading", done: st.done, total: st.total, detail: text.progress(st.done, st.total) };
+  if (st.status === "failed" && st.setId === id) return { phase: "error", message: text.failed(st.message), hasFiles: status !== "missing", ...lock };
+  if (status === "complete") return { phase: "ready", otherBusy, ...lock };
+  if (status === "partial") return { phase: "partial", otherBusy, ...lock };
+  return { phase: "missing", size: text.size, otherBusy };
 }

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Platform, makeFakeApp } from "../vendor/kit/obsidian-mock";
+import { Platform, makeFakeApp, makeFakeEl } from "../vendor/kit/obsidian-mock";
+import { renderSettingDefinitions } from "../../src/vendor/kit-obsidian/settings_walker";
+import { MODEL_ROW_STRINGS_EN as K } from "../../src/vendor/kit-obsidian/model-row";
 import { setLang } from "../../src/vendor/code-kit/i18n";
 import { STRINGS, t } from "../../src/i18n/strings";
 import { ProtocolDroidSettingTab } from "../../src/obsidian/settings-tab";
@@ -9,7 +11,7 @@ import { MODEL_SET_IDS, modelSetLabel } from "../../src/core/model-sets";
 import type { AssetSetId } from "../../src/core/engine-manifest";
 import type { AssetStatus } from "../../src/vendor/code-kit/asset-store";
 
-interface Row { name: string; desc: string; buttons: string[]; text: string }
+interface Row { name: string; desc: string; buttons: string[]; disabled: boolean[]; text: string }
 
 function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mobile?: boolean; work?: boolean } = {}): Promise<Row[]> {
   const statuses = opts.statuses ?? {};
@@ -20,7 +22,8 @@ function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mob
   };
   const models = new ModelsController({ engine: () => engine });
   (Platform as { isMobile: boolean }).isMobile = opts.mobile === true;
-  const tab = new ProtocolDroidSettingTab(makeFakeApp(), {} as never, {
+  const app = makeFakeApp();
+  const tab = new ProtocolDroidSettingTab(app, {} as never, {
     settings: { ...DEFAULT_SETTINGS },
     saveSettings: async () => undefined,
     listDevices: async () => [],
@@ -28,12 +31,14 @@ function render(opts: { statuses?: Partial<Record<AssetSetId, AssetStatus>>; mob
     workRunning: () => opts.work === true,
   });
   return models.refresh().then(() => {
-    tab.display();
-    type Found = { __setting: { nameValue: string; descValue: string; components: { buttonEl?: { __component?: { textValue: string } } }[] }; textContent: string };
-    return (tab.containerEl as unknown as { querySelectorAll(s: string): Found[] }).querySelectorAll(".setting-item").map((el) => ({
+    const box = makeFakeEl();
+    renderSettingDefinitions(box, tab.getSettingDefinitions(), tab as never, app);
+    type Found = { __setting: { nameValue: string; descValue: string; components: { buttonEl?: { __component?: { textValue: string; disabled?: boolean } } }[] }; textContent: string };
+    return (box as unknown as { querySelectorAll(s: string): Found[] }).querySelectorAll(".setting-item").map((el) => ({
       name: el.__setting.nameValue,
       desc: el.__setting.descValue,
       buttons: el.__setting.components.map((c) => c.buttonEl?.__component?.textValue).filter((x): x is string => x !== undefined),
+      disabled: el.__setting.components.filter((c) => c.buttonEl?.__component?.textValue !== undefined).map((c) => c.buttonEl?.__component?.disabled === true),
       text: el.textContent,
     }));
   });
@@ -46,21 +51,23 @@ describe("Einstellungen: Modelle", () => {
     const rows = await render({ statuses: { runtime: "complete", diarization: "partial" } });
     for (const id of MODEL_SET_IDS) expect(rows.some((r) => r.name === modelSetLabel(id)), id).toBe(true);
     const by = (id: AssetSetId): Row => rows.find((r) => r.name === modelSetLabel(id)) as Row;
-    expect(by("runtime").buttons).toEqual([t("model.remove")]);
-    expect(by("runtime").text).toContain(t("model.status.complete"));
-    expect(by("diarization").buttons).toEqual([t("model.resume"), t("model.remove")]);
-    expect(by("diarization").text).toContain(t("model.status.partial"));
+    expect(by("runtime").buttons).toEqual([K.remove]);
+    expect(by("runtime").text).toContain(K.statusReady);
+    expect(by("diarization").buttons).toEqual([K.resume, K.remove]);
+    expect(by("diarization").text).toContain(K.statusPartial);
     expect(by("vad").buttons[0]).toMatch(/^Download \(\d/);
-    expect(by("vad").text).toContain(t("model.status.missing"));
+    expect(by("vad").text).toContain(K.statusMissing);
     expect(by("vad").desc).toMatch(/MB/);
     expect(by("vad").desc).toContain("MIT");
   });
 
-  it("rechnet Stufe 1 oder läuft eine Aufnahme, zeigt keine Zeile „Entfernen“; Laden und Fortsetzen bleiben", async () => {
+  it("rechnet Stufe 1 oder läuft eine Aufnahme, ist „Entfernen“ gesperrt; Laden und Fortsetzen bleiben", async () => {
     const rows = await render({ statuses: { runtime: "complete", diarization: "partial" }, work: true });
     const by = (id: AssetSetId): Row => rows.find((r) => r.name === modelSetLabel(id)) as Row;
-    expect(by("runtime").buttons).toEqual([]);
-    expect(by("diarization").buttons).toEqual([t("model.resume")]);
+    expect(by("runtime").buttons).toEqual([K.remove]);
+    expect(by("runtime").disabled).toEqual([true]);
+    expect(by("diarization").buttons).toEqual([K.resume, K.remove]);
+    expect(by("diarization").disabled).toEqual([false, true]);
     expect(by("vad").buttons[0]).toMatch(/^Download \(\d/);
   });
 
