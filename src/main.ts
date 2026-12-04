@@ -4,7 +4,7 @@ import { openNote } from "./vendor/kit-obsidian/open-note";
 import { watchFolder } from "./vendor/kit-obsidian/watch-folder";
 import type { RecorderDeps } from "./vendor/code-kit/recorder";
 import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./obsidian/recording-session";
-import { findUnfinishedIn, findUnfinishedOrNull } from "./vendor/code-kit/chunk-journal";
+import { findUnfinishedOrNull } from "./vendor/code-kit/chunk-journal";
 import { canonVaultDir } from "./vendor/kit/vault-path";
 import { recoverAllIn, recoveryRoots, type RecoverEntry } from "./obsidian/recovery";
 import { VaultBinaryStore } from "./obsidian/vault-binary-store";
@@ -27,6 +27,8 @@ import { bindJobNotice, isRecordingState, noticeForResult, runTranscription, typ
 import { ModelsController } from "./obsidian/models-controller";
 import { TranscribeJobs } from "./obsidian/transcribe-jobs";
 import { createMeetingsHost, transcribeContext } from "./obsidian/meetings-host";
+import { registerCliActions } from "./vendor/kit-obsidian/cli-actions";
+import { cliState, protocolDroidCliActions, type CliEnv, type UnfinishedSearch } from "./obsidian/cli";
 import { transcribeBlock } from "./core/meetings-list";
 import { blockText } from "./obsidian/meetings-panel";
 import { importFromDevice, importFromVault, type ImportEnv } from "./obsidian/import-ui";
@@ -189,6 +191,17 @@ export default class ProtocolDroidPlugin extends Plugin {
     this.bindMeetingChanges(session);
     this.addRibbonIcon("mic", t("statusbar.tooltip"), () => { void this.openView(); });
     this.registerCommands(session);
+    // Die Befehle am Obsidian-CLI (`protocol-droid:status` und die lesenden Aktionen aus `obsidian/cli.ts`); ohne die API wird nichts angemeldet.
+    const cli: CliEnv = {
+      app: this.app,
+      settings: () => this.settings,
+      session: () => this.session,
+      jobs: this.jobs,
+      models: this.models,
+      unfinishedKnown: () => this.unfinished.length,
+      searchUnfinished: () => this.searchUnfinished(),
+    };
+    registerCliActions(this, protocolDroidCliActions(cli), { state: () => cliState(cli) });
     this.statusBar = bindStatusBar(this, this.settings.showStatusBar, session, () => { void this.openView(); });
     this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
     this.unbinders.push(bindRecordingPriority(session, this.jobs));
@@ -375,13 +388,27 @@ export default class ProtocolDroidPlugin extends Plugin {
   async refreshUnfinished(): Promise<string[]> {
     if (this.deps === null) return [];
     try {
-      const session = this.session;
-      this.unfinished = (await findUnfinishedIn(this.deps.store, this.searchRoots())).filter((f) => !(session?.isActive(f) ?? false));
+      await this.searchUnfinished();
     } catch (e) {
       console.error("protocol-droid: search for unfinished recordings failed", e);
       this.unfinished = [];
     }
     return this.unfinished;
+  }
+
+  /** Die eine Suche (Start, nach Fehlern, CLI-Aktion `unfinished`): merkt die Treffer und nennt die Wurzeln, die sich nicht auflisten ließen. */
+  async searchUnfinished(): Promise<UnfinishedSearch> {
+    if (this.deps === null) throw new Error("protocol-droid has not finished loading");
+    const found: string[] = [];
+    const unreadable: string[] = [];
+    for (const root of this.searchRoots()) {
+      const folders = await findUnfinishedOrNull(this.deps.store, root);
+      if (folders === null) unreadable.push(root);
+      else found.push(...folders);
+    }
+    const session = this.session;
+    this.unfinished = found.filter((f) => !(session?.isActive(f) ?? false));
+    return { folders: this.unfinished, unreadable };
   }
 
   /** Stellt alle unfertigen Aufnahmen wieder her (Befehl `recover`), auch die in gemerkten früheren Ordnern. */

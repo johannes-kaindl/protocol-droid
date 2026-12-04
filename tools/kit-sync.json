@@ -40,7 +40,8 @@
         "settings_schema",
         "num",
         "filename-policy",
-        "is-record",
+        { "name": "is-record", "ref": "0.103.0" },
+        { "name": "cli-contract", "ref": "0.103.0" },
         "race-abort",
         "timeout",
         "redact",
@@ -121,7 +122,8 @@
         "fetch-via-request-url",
         "model-row",
         "status-indicator",
-        "sidebar-view"
+        "sidebar-view",
+        { "name": "cli-actions", "ref": "0.121.0" }
       ],
       "rewrite": [
         [
@@ -144,7 +146,7 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        "obsidian-mock"
+        { "name": "obsidian-mock", "ref": "0.121.0" }
       ]
     }
   ]

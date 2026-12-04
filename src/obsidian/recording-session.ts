@@ -222,6 +222,9 @@ export class RecordingSession {
   /** Aktueller Zustand (für Befehle, die je nach Zustand verschieden wirken). */
   state(): SessionModel["state"] { return this.model.state; }
 
+  /** Aufgenommene Zeit der laufenden oder zuletzt beendeten Aufnahme (ohne Pausen). */
+  elapsedMs(): number { return this.model.elapsedMs; }
+
   pause(): void { void this.dispatch({ type: "pause" }); }
 
   async resume(): Promise<void> {

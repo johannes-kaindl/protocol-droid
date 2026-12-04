@@ -1,5 +1,5 @@
 import { Notice, Platform, type App } from "obsidian";
-import { meetingRows, requiredSets, type TranscribeContext } from "../core/meetings-list";
+import { meetingRows, requiredSets, type MeetingRow, type TranscribeContext } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";
 import { t } from "../i18n/strings";
 import { isRecordingState, stage1ResultText } from "./stage1-ui";
@@ -33,8 +33,8 @@ export function transcribeContext(env: Pick<MeetingsHostEnv, "settings" | "model
   };
 }
 
-/** Pfad des Transkripts einer Besprechung: der Link `transcript` der Notiz (Stufe 1 setzt ihn auf die neueste Fassung), sonst `transkript.json` im Ordner der Notiz. */
-async function readTranscriptOf(app: App, notePath: string) {
+/** Pfad des Transkripts einer Besprechung: der Link `transcript` der Notiz (Stufe 1 setzt ihn auf die neueste Fassung), sonst `transkript.json` im Ordner der Notiz. `null`, wenn keine der beiden Dateien da ist. */
+export async function findTranscriptPath(app: App, notePath: string): Promise<string | null> {
   const fm = app.metadataCache.getCache(notePath)?.frontmatter;
   const raw: unknown = fm?.["transcript"];
   const link = typeof raw === "string" ? /^\s*\[\[([^\]|#]+)/.exec(raw)?.[1]?.trim() : undefined;
@@ -44,20 +44,27 @@ async function readTranscriptOf(app: App, notePath: string) {
     folder === "" ? "transkript.json" : `${folder}/transkript.json`,
   ];
   for (const path of candidates) {
-    if (!(await app.vault.adapter.exists(path))) continue;
-    return parseTranscript(await app.vault.adapter.read(path));
+    if (await app.vault.adapter.exists(path)) return path;
   }
   return null;
+}
+
+async function readTranscriptOf(app: App, notePath: string) {
+  const path = await findTranscriptPath(app, notePath);
+  return path === null ? null : parseTranscript(await app.vault.adapter.read(path));
+}
+
+/** Die Besprechungen unter dem Zielordner: die Liste des Panels „Besprechungen“ und der CLI-Aktion `meetings`. */
+export function listMeetings(app: App, rootFolder: string): MeetingRow[] {
+  // Die Frontmatter-Spalte liest erst, wer im Zielordner liegt (`meetingRows` prüft den Ordner zuerst): kein Cache-Zugriff für den Rest des Vaults.
+  const entries = app.vault.getMarkdownFiles().map((f) => ({ path: f.path, get frontmatter() { return app.metadataCache.getFileCache(f)?.frontmatter; } }));
+  return meetingRows(entries, rootFolder);
 }
 
 export function createMeetingsHost(env: MeetingsHostEnv): MeetingsHost {
   const { app } = env;
   return {
-    rows: () => {
-      // Die Frontmatter-Spalte liest erst, wer im Zielordner liegt (`meetingRows` prüft den Ordner zuerst): kein Cache-Zugriff für den Rest des Vaults.
-      const entries = app.vault.getMarkdownFiles().map((f) => ({ path: f.path, get frontmatter() { return app.metadataCache.getFileCache(f)?.frontmatter; } }));
-      return meetingRows(entries, env.settings().rootFolder);
-    },
+    rows: () => listMeetings(app, env.settings().rootFolder),
     context: () => transcribeContext(env),
     job: () => env.jobs.current(),
     lastError: (path) => {
