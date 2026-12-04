@@ -10,7 +10,7 @@ Protocol Droid nimmt eine Besprechung in kurzen Stücken direkt auf die Platte a
 
 <img src="https://git.jkaindl.de/jkaindl/protocol-droid/raw/branch/main/docs/images/hero.png" alt="Das Obsidian-Fenster während einer Aufnahme: links der Datei-Explorer, in der Mitte eine Notiz und rechts das Panel von Protocol Droid mit dem Titel der Besprechung, der laufenden Zeit, dem Pegelbalken und der Zeile No issues detected unter Recording quality" width="600">
 
-Dies ist eine Entwicklungsversion (0.3.0); sie ist noch nicht im Community-Store.
+Dies ist eine Entwicklungsversion; sie ist noch nicht im Community-Store.
 
 ## Funktionen
 
@@ -93,6 +93,45 @@ Einstellungen → Protocol Droid. Die Gruppen zur Transkription und die Modellli
 | Modelle für die Transkription | Ein Knopf, der lädt, was die Transkription braucht: Laufzeit, Sprechertrennung, Sprachfindung und das gewählte Spracherkennungsmodell | nicht geladen |
 | Modelle (eine Zeile je Menge) | Größe, Lizenz, Status und **Laden** / **Fortsetzen** / **Erneut versuchen** / **Abbrechen** / **Entfernen** je Menge | nicht geladen |
 | Hilfe | Öffnet die Dokumentation und den Fehlermelder | |
+
+## Kommandozeile
+
+Das Plugin ergänzt Befehle in Obsidians Kommandozeile (sie muss in den allgemeinen Einstellungen von Obsidian eingeschaltet sein; es gibt sie seit Obsidian 1.12.2, und dieses Plugin braucht ohnehin 1.15.1). Sie laufen als `obsidian <befehl>`, arbeiten gegen die laufende Desktop-App und antworten auf Englisch. Alle **lesen nur**.
+
+| Befehl | Parameter | Was er tut |
+|---|---|---|
+| `protocol-droid:status` | | Nennt die Befehle, was das Plugin gerade tut (Aufnahme, Transkriptionslauf, Modell-Laden, Modelle bereit) und die wichtigen Einstellungen |
+| `protocol-droid:meetings` | `stage=recorded` oder `stage=transcribed`; `limit=` (Vorgabe 20) | Die Besprechungen im Aufnahmeordner, neueste zuerst |
+| `protocol-droid:unfinished` | | Sucht unterbrochene Aufnahmen, im Aufnahmeordner und in früher benutzten Ordnern |
+| `protocol-droid:transcript` | `path=` oder `file=` (eine Besprechungsnotiz); `limit=` (Vorgabe 50 Segmente) | Das Transkript einer Besprechung: Zeit, Person, Text. Der Befehl gibt Gesprochenes aus, also darauf achten, wohin die Ausgabe geht |
+
+`path=` ist ein genauer Pfad ab der Vault-Wurzel, `file=` wird wie ein Wikilink aufgelöst. Für Skripte `format=json` ergänzen und in der Antwort `ok` lesen: Der Exit-Code der Obsidian-Kommandozeile ist auch bei einem Fehler 0 (`obsidian-shell run` macht daraus 20). In einem Vault, der nicht der Standard-Vault ist, wird ein Plugin-Befehl nur mit `vault=<Name>` **vor** dem Befehl gefunden; ohne antwortet die Kommandozeile `Error: Command … not found`.
+
+```text
+$ obsidian protocol-droid:meetings
+4 meetings in Protocol Droid.
+2026-01-03 09:30 recorded 12 min Protocol Droid/Beta/Beta.md
+2026-01-02 10:00 transcribed 12 min Protocol Droid/Alpha/Alpha.md
+2026-01-01 14:00 transcribed 12 min Protocol Droid/Gamma/Gamma.md
+2025-12-30 08:00 transcribed 12 min Protocol Droid/Delta/Delta.md
+
+$ obsidian protocol-droid:transcript path="Protocol Droid/Alpha/Alpha.md"
+Transcript of Protocol Droid/Alpha/Alpha.md (Protocol Droid/Alpha/transkript-2.json): 3 segments.
+00:00 person-1: good morning everyone
+00:05 person-1: the second line
+00:10 person-1: the third line
+
+$ obsidian protocol-droid:unfinished
+2 unfinished recordings found.
+Protocol Droid/Crash
+Older/Lost
+To recover them, run the command "Recover unfinished recordings" in the app.
+
+$ obsidian protocol-droid:transcript path="Protocol Droid/Beta/Beta.md" format=json
+{"ok":false,"error":{"code":"not-found","message":"Protocol Droid/Beta/Beta.md has no transcript","hint":"Transcribe it in the app (command \"Transcribe meeting\", desktop only)."}, …}
+```
+
+Aufnahme starten, pausieren und beenden, Wiederherstellen, Import, Transkription und das Laden der Modelle bleiben in der App. Eine Aufnahme wird insbesondere nie von der Kommandozeile aus gestartet: Die Anwesenden müssen davon wissen.
 
 ## Funktionsweise
 

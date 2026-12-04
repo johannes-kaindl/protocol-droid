@@ -4,7 +4,7 @@ Orientierung für KI-Agenten und Mitwirkende an diesem Repository. Workspace-wei
 
 **Profil:** `ts-node` · `obsidian-plugin`.
 
-**Stand 2026-12-02:** 0.6.0 veröffentlicht, Unreleased trägt Floor 1.15.1 und die Modellzeilen aus dem Kit; Pins obsidian-kit 0.116.0, code-kit 0.97.0 (`tools/kit-sync.json`), `ASSET_RELEASE` 0.3.2 (die Assets sind dort abgelegt, siehe `docs/internal/architecture.md` § Release). Gate grün, GUI-Smoke 29 grün · 0 rot · 2 übersprungen von 31 (Prüfkorpus unter `~/.cache/protocol-droid-corpus/v1`). Kein Store-Eintrag (Entscheidung Johannes: erst nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14). Offen: Plan 3 (Stufe 2 Verlaufsprotokoll, Personen), Realtest mit echter Stimme und eine Stunde am iPhone, M1-Messungen, Wortverlust mit turbo im Stundentest (Cockpit-Tasks).
+**Stand 2026-12-04:** 0.7.0 veröffentlicht, Unreleased trägt die lesenden Befehle am Obsidian-CLI (`src/obsidian/cli.ts`, Beweisplan außerhalb des Repos); Pins obsidian-kit 0.116.0, code-kit 0.97.0, Einzelpins `cli-actions` und `obsidian-mock` 0.121.0, `cli-contract` und `is-record` 0.103.0 (`tools/kit-sync.json`), `ASSET_RELEASE` 0.3.2 (die Assets sind dort abgelegt, siehe `docs/internal/architecture.md` § Release). Gate grün, GUI-Smoke 29 grün · 0 rot · 2 übersprungen von 31 (Prüfkorpus unter `~/.cache/protocol-droid-corpus/v1`). Kein Store-Eintrag (Entscheidung Johannes: erst nach der vollständigen Kette); Releases fährt der Master (CORE-AGENT-14). Offen: Plan 3 (Stufe 2 Verlaufsprotokoll, Personen), Realtest mit echter Stimme und eine Stunde am iPhone, M1-Messungen, Wortverlust mit turbo im Stundentest (Cockpit-Tasks).
 
 ## Dach-Kontext (obsidian-plugins)
 
