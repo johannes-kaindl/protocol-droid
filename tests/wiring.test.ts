@@ -27,9 +27,7 @@ describe("styles.css", () => {
   it("trägt jede *_CSS-Konstante der vendorten Bausteine wortgleich, ohne Einsetzungs-Rest", () => {
     const dir = "src/vendor/kit-obsidian";
     expect(findVendoredCss(dir).map((c) => c.name).sort()).toEqual(["COPY_BUTTON_CSS", "HUB_CSS", "MODEL_ROW_CSS", "SETTING_BODY_HOST_CSS", "STATUS_INDICATOR_CSS", "STREAM_AREA_CSS"]);
-    // Ausnahme mit Grund: SETTING_BODY_HOST_CSS (seit obsidian-kit 0.117.0) gäbe den Modellzeilen-Blöcken der Einstellungen Innenabstand und Trennlinie, ein sichtbarer Umbau;
-    // der Umzug (Welle 42) ändert die Oberfläche nicht, die Angleichung gehört in die Design-Runden. Fällt die Ausnahme weg oder kommt eine neue Konstante, wird der Test rot.
-    expect(missingKitCss(dir, css)).toEqual(["SETTING_BODY_HOST_CSS"]);
+    expect(missingKitCss(dir, css)).toEqual([]);
     expect(css).not.toContain("${");
   });
 });
