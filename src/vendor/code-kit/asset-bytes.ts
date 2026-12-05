@@ -1,4 +1,4 @@
-// vendored from code-kit@0.106.0, src/ts/pure/asset-bytes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.106.1, src/ts/pure/asset-bytes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Download sizes of a list of model assets: what all of them weigh, and what the files not yet present still cost.
  *
  *  New in code-kit (Welle 38, divergence run 2026-11-25), shaped by three carriers that each summed their own manifest:

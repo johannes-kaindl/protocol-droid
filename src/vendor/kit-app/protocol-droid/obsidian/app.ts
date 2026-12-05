@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Platform, normalizePath, type App, type Plugin, type PluginManifest } from "obsidian";
 import { openNote } from "../../../kit-obsidian/open-note";
 import { watchFolder } from "../../../kit-obsidian/watch-folder";

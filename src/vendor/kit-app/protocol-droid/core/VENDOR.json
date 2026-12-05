@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.127.0",
-  "sha": "eba8d94",
+  "version": "0.128.0",
+  "sha": "3f19ab3",
   "vendored": "engine-manifest.ts, import-limit.ts, import-plan.ts, live-phrases.ts, meeting.ts, meetings-list.ts, model-sets.ts, quality-timeline.ts, recording-log.ts, session-machine.ts, transcript.ts, transcript-view.ts, worker-protocol.ts",
   "license": "AGPL-3.0-or-later"
 }

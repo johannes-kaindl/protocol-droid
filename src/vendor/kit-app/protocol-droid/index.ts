@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Protocol Droid als App im Kit: nimmt Besprechungen absturzsicher auf (fortlaufend in Stücken auf die Platte, mit Journal zur Wiederherstellung), zeigt die Aufnahmequalität live und macht am Desktop
  *  mit Modellen im eigenen Web-Worker (`./worker/`) ein Transkript mit Sprechern daraus. Das Plugin im Repo trägt Manifest, `main.ts` (Klasse `extends Plugin`, ruft `mountProtocolDroid` mit den Assets),
  *  den Asset-Build (er bündelt den Worker aus `./worker/pd-worker.ts`, lädt die Modelle und schreibt `src/core/engine-manifest.generated.ts`), die Release-Konstanten (`src/core/engine-manifest.ts`, vom Release-Werkzeug des Dachs gelesen)

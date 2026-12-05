@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/core/meetings-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/core/meetings-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isInFolder } from "../../../code-kit/folder-scope";
 import type { AssetSetId } from "./engine-manifest";
 

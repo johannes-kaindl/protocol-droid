@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/core/live-phrases.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/core/live-phrases.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Phrasenschnitt für den Live-Text (Plan 2, Aufgabe 11): eine Zustandsmaschine über die Silero-Wahrscheinlichkeiten (eine je 512-Samples-Schritt bei 16 kHz) und ein
 // Puffer, aus dem die Samples einer Phrase geschnitten werden. Rein: kein Worker, kein Modell, kein `obsidian`; der Worker (`src/worker/live.ts`) setzt beides zusammen.
 // Festlegungen aus dem Plan: Einschalten bei ≥ 0,5, Ausschalten unter 0,35, Phrasenende nach 700 ms Stille, längste Phrase 25 s mit Schnitt an der Stelle der niedrigsten

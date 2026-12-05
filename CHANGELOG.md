@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- Internal: the code of the plugin now lives in the shared library obsidian-kit and is copied into this repository at a pinned version. Nothing changes in how the plugin behaves.
+- Internal: the code of the plugin now lives in the shared library obsidian-kit and is copied into this repository at a pinned version (obsidian-kit 0.128.0, code-kit 0.106.1). Nothing changes in how the plugin behaves.
 
 ## [0.8.0] — 2026-12-05
 
