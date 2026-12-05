@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-05
+
 ### Added
 - Commands for Obsidian's command line, all of them reading: `protocol-droid:status`, `protocol-droid:meetings`, `protocol-droid:unfinished` and `protocol-droid:transcript`. Recording, recovering, importing, transcribing and model downloads stay in the app.
 
