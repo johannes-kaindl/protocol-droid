@@ -1,6 +1,6 @@
 {
   "name": "protocol-droid",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Records meetings crash-safe and turns them into notes",
   "type": "module",
   "scripts": {
