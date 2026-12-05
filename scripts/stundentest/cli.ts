@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { parseTranscript } from "../../src/core/transcript.js";
+import { parseTranscript } from "../../src/vendor/kit-app/protocol-droid/core/transcript.js";
 import { ATTRAPPEN_ARTEN, attrappe } from "./attrappe.js";
 import { SCHWELLEN_VORGABE, bewerte, hypotheseAusTranskript, kontrollproben, pruefe, tabelle, type Schwellen, type Wahrheit, type Zeile } from "./bewertung.js";
 import { faktorFuerZiel, passtZurDatei, tempoWahrheit, woerterJeMinute } from "./tempo.js";

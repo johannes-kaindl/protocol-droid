@@ -12,7 +12,7 @@
  * Die Wahrheit hat das Format der Korpus-Wahrheit (`<id>.truth.json` unter `PD_CORPUS_DIR`), damit dieselbe Datei auch als Korpus-Eintrag für `scripts/messung.ts` taugt.
  */
 import { speakerTimeAccuracy, type ScoredTurn } from "../../src/vendor/code-kit/diarization-score.js";
-import type { TranscriptV1 } from "../../src/core/transcript.js";
+import type { TranscriptV1 } from "../../src/vendor/kit-app/protocol-droid/core/transcript.js";
 import { alignWords, normalizeWords } from "../wer.js";
 
 export interface WahrheitSegment { start: number; end: number; speaker: string; text: string }

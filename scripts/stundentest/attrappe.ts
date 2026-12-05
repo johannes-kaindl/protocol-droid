@@ -7,7 +7,7 @@
  *    Sprecher gegeben. Erwartet (unabhängig gezählt): WER = ersetzte Wörter / Wörter, Sprecherzuordnung = 1 − Wörter der umgedrehten Abschnitte / Wörter.
  *  - `leer`: keine Abschnitte. Erwartet: WER 1, Sprecherzuordnung 0.
  */
-import type { TranscriptV1 } from "../../src/core/transcript.js";
+import type { TranscriptV1 } from "../../src/vendor/kit-app/protocol-droid/core/transcript.js";
 import { normalizeWords } from "../wer.js";
 import type { Wahrheit } from "./bewertung.js";
 

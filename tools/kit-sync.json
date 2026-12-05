@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.116.0"
+      "ref": "2080a265"
     },
     "code-kit": {
-      "ref": "0.97.0"
+      "ref": "0.105.0"
     }
   },
   "targets": [
@@ -40,8 +40,8 @@
         "settings_schema",
         "num",
         "filename-policy",
-        { "name": "is-record", "ref": "0.103.0" },
-        { "name": "cli-contract", "ref": "0.103.0" },
+        "is-record",
+        "cli-contract",
         "race-abort",
         "timeout",
         "redact",
@@ -123,7 +123,7 @@
         "model-row",
         "status-indicator",
         "sidebar-view",
-        { "name": "cli-actions", "ref": "0.121.0" }
+        "cli-actions"
       ],
       "rewrite": [
         [
@@ -146,7 +146,155 @@
       "from": "src/testing",
       "modules": [
         "kit-css",
-        { "name": "obsidian-mock", "ref": "0.121.0" }
+        "obsidian-mock"
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/protocol-droid",
+      "source": "obsidian-kit",
+      "from": "src/apps/protocol-droid",
+      "modules": [
+        "index",
+        "strings",
+        "styles"
+      ],
+      "rewrite": [
+        [
+          "../../obsidian/",
+          "../../kit-obsidian/"
+        ],
+        [
+          "../../pure/",
+          "../../kit/"
+        ],
+        [
+          "../../vendor/code-kit/pure/",
+          "../../code-kit/"
+        ],
+        [
+          "../../vendor/code-kit/web/",
+          "../../code-kit/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/protocol-droid/core",
+      "source": "obsidian-kit",
+      "from": "src/apps/protocol-droid/core",
+      "modules": [
+        "engine-manifest",
+        "import-limit",
+        "import-plan",
+        "live-phrases",
+        "meeting",
+        "meetings-list",
+        "model-sets",
+        "quality-timeline",
+        "recording-log",
+        "session-machine",
+        "transcript",
+        "transcript-view",
+        "worker-protocol"
+      ],
+      "rewrite": [
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../code-kit/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../code-kit/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/protocol-droid/obsidian",
+      "source": "obsidian-kit",
+      "from": "src/apps/protocol-droid/obsidian",
+      "modules": [
+        "app",
+        "audio-input",
+        "cli",
+        "engine-factory",
+        "engine-host",
+        "hub-view",
+        "import",
+        "import-ui",
+        "live-text",
+        "live-vad",
+        "meeting-folder",
+        "meetings-host",
+        "meetings-panel",
+        "models-controller",
+        "recording-panel",
+        "recording-session",
+        "recovery",
+        "session-notices",
+        "settings-tab",
+        "stage1",
+        "stage1-ui",
+        "status-bar",
+        "transcribe-jobs",
+        "vault-binary-store",
+        "vault-notes",
+        "write-new-file"
+      ],
+      "rewrite": [
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../code-kit/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../code-kit/"
+        ]
+      ]
+    },
+    {
+      "dir": "src/vendor/kit-app/protocol-droid/worker",
+      "source": "obsidian-kit",
+      "from": "src/apps/protocol-droid/worker",
+      "modules": [
+        "diarize",
+        "live",
+        "network-guard-install",
+        "pd-worker",
+        "transcribe",
+        "vad"
+      ],
+      "rewrite": [
+        [
+          "../../../obsidian/",
+          "../../../kit-obsidian/"
+        ],
+        [
+          "../../../pure/",
+          "../../../kit/"
+        ],
+        [
+          "../../../vendor/code-kit/pure/",
+          "../../../code-kit/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../code-kit/"
+        ]
       ]
     }
   ]

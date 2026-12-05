@@ -27,7 +27,7 @@ const worker = await esbuild.context({
   // Das Worker-Asset ist reproduzierbar gebaut: keine Inline-Sourcemap, damit die Prüfsumme nicht vom Dev-Modus abhängt.
   sourcemap: false,
   minify: true,
-  entryPoints: ["src/worker/pd-worker.ts"],
+  entryPoints: ["src/vendor/kit-app/protocol-droid/worker/pd-worker.ts"],
   format: "esm",
   platform: "browser",
   external: ["node:*"],

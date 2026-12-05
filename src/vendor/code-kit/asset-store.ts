@@ -1,4 +1,4 @@
-// vendored from code-kit@0.97.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.105.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Lifted into code-kit (2026-11-03) from audio-interface/src/obsidian/asset-store.ts (Stand Tag 0.7.4), which in turn
 // took the pattern from local-image-generator/src/obsidian/model-store.ts. Second consumer: protocol-droid (Plan 2).
 // Differences from the original, all deliberate:
@@ -91,6 +91,17 @@ export class AssetIntegrityError extends Error {
     this.name = "AssetIntegrityError";
   }
 }
+
+/** The message for a failed {@link AssetStore.verify}, to show or store. `verify` reports a file that is not there as `actual: ""`;
+ *  that is no checksum mismatch (the message would end in "got …" with nothing in front of the ellipsis) but "asset not downloaded".
+ *  A file that is there and wrong gets the message of {@link AssetIntegrityError}. Lifted from audio-interface
+ *  `src/obsidian/asset-store.ts:30` (Welle 41). */
+export function verifyFailureMessage(verdict: Extract<VerifyResult, { ok: false }>): string {
+  if (verdict.actual === "") return notDownloaded(verdict.fileName);
+  return new AssetIntegrityError(verdict.fileName, verdict.expected, verdict.actual).message;
+}
+
+const notDownloaded = (what: string): string => `asset not downloaded: ${what}`;
 
 export class AssetStore {
   /** One running download per cache key: two callers fetching the same file share one transfer (P1 review W1). */
@@ -222,7 +233,7 @@ export class AssetStore {
   private async matchOrThrow(set: AssetSet, key: string): Promise<Response> {
     const cache = await this.deps.openCache();
     const res = await cache.match(this.keyFor(this.fileFor(set, key)));
-    if (!res) throw new Error(`asset not downloaded: ${key}`);
+    if (!res) throw new Error(notDownloaded(key));
     return res;
   }
 

@@ -21,8 +21,8 @@ import { cwd } from "node:process";
 import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
 import { type Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../../tools/obsidian-cdp/cdp.js";
 import { requireEigenerBuild } from "../../../tools/obsidian-cdp/vault.js";
-import { ASR_MODELS } from "../../src/core/engine-manifest.js";
-import { parseTranscript } from "../../src/core/transcript.js";
+import { ASR_MODELS } from "../../src/vendor/kit-app/protocol-droid/core/engine-manifest.js";
+import { parseTranscript } from "../../src/vendor/kit-app/protocol-droid/core/transcript.js";
 import { starteServer } from "../asset-server.js";
 import { SCHWELLEN_VORGABE, bewerte, hypotheseAusTranskript, kontrollproben, pruefe, tabelle, type Wahrheit } from "./bewertung.js";
 

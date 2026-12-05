@@ -1,3 +1,6 @@
+/* Erzeugt von scripts/build-styles.mjs aus den vendorten CSS-Konstanten — nicht hier ändern, die Quelle liegt in obsidian-kit. Nur Theme-Variablen (UI-STANDARD §3). */
+
+/* ── PROTOCOL_DROID_CSS (src/vendor/kit-app/protocol-droid/styles.ts) ── */
 /* Protocol Droid: nur Theme-Variablen, Präfix pd-. Status nie nur über Farbe: Icon und Wort stehen immer daneben. */
 .pd-panel { display: flex; flex-direction: column; gap: var(--size-4-3); padding: var(--size-4-2); }
 .pd-row { display: flex; flex-direction: column; gap: var(--size-4-1); }
@@ -27,7 +30,7 @@
 .pd-statusbar { cursor: pointer; }
 .pd-statusbar-icon { margin-right: var(--size-4-1); }
 
-/* Hub-Tab-Leiste (obsidian-kit 0.116.0, HUB_CSS, wortgleich; Waechter tests/kit-css.test.ts) */
+/* ── HUB_CSS (src/vendor/kit-obsidian/hub.ts) ── */
 /* Hub-Tab-Leiste (obsidian-kit: buildHubInto). Die vier nummerierten Zutaten gehören
    zusammen — jede einzeln ist wirkungslos, s. Modulkopf von src/obsidian/hub.ts. */
 .okit-hub-root { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -107,7 +110,7 @@ button.okit-hub-more.is-hidden { display: none; }
 .okit-hub-panel { height: 100%; overflow: auto; }
 .okit-hub-panel.is-hidden { display: none; }
 
-/* Streaming-Antwortbereich (obsidian-kit stream-area, STREAM_AREA_CSS 0.75.0, Live-Text) */
+/* ── STREAM_AREA_CSS (src/vendor/kit-obsidian/stream-area.ts) ── */
 .okit-stream { display: flex; flex-direction: column; min-height: 0; gap: var(--size-4-2); }
 .okit-stream-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
@@ -144,13 +147,14 @@ button.okit-hub-more.is-hidden { display: none; }
    Statuszeile nicht nutzt (Befund aus der ersten Adoption, 2026-09-11). */
 .okit-stream-status:empty, .okit-stream-reasoning-slot:empty { display: none; }
 
-/* COPY_BUTTON_CSS (Kit createCopyButton, einmal kopiert). */
+/* ── COPY_BUTTON_CSS (src/vendor/kit-obsidian/copy-button.ts) ── */
 .okit-copy-button { color: var(--text-faint); height: auto; padding: var(--size-2-1) var(--size-2-2); }
 .okit-copy-button.is-copied { color: var(--text-success); }
 .okit-copy-button .svg-icon { width: var(--icon-xs); height: var(--icon-xs); }
 .is-mobile .okit-copy-button { position: relative; }
 .is-mobile .okit-copy-button::after { content: ""; position: absolute; top: 50%; left: 50%; width: calc(var(--size-4-10) + var(--size-4-1)); height: calc(var(--size-4-10) + var(--size-4-1)); transform: translate(-50%, -50%); }
 
+/* ── PROTOCOL_DROID_PANEL_CSS (src/vendor/kit-app/protocol-droid/styles.ts) ── */
 /* Live-Bereich im Panel Aufnahme */
 .pd-live { margin-top: var(--size-4-3); }
 .pd-live-heading { margin: 0 0 var(--size-4-1); font-size: var(--font-ui-small); color: var(--text-muted); }
@@ -185,7 +189,8 @@ button.okit-hub-more.is-hidden { display: none; }
 
 /* Einstellungen, Zeile „Modelle für die Transkription“: bricht der Bereit-Text um, bleibt er linksbündig neben dem Symbol. */
 .pd-models-ready .okit-status-label { text-align: left; }
-/* Einstellungen, Abschnitt Modelle (Kit model-row, STATUS_INDICATOR_CSS und MODEL_ROW_CSS wortgleich) */
+
+/* ── STATUS_INDICATOR_CSS (src/vendor/kit-obsidian/status-indicator.ts) ── */
 .okit-status { display: flex; gap: var(--size-2-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
 .okit-status-icon { display: inline-flex; align-items: center; }
 .okit-status-icon svg { width: 14px; height: 14px; }
@@ -195,6 +200,8 @@ button.okit-hub-more.is-hidden { display: none; }
 .okit-status.is-checking .okit-status-icon svg { animation: okit-status-spin 1.2s linear infinite; }
 @keyframes okit-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .okit-status.is-checking .okit-status-icon svg { animation: none; } }
+
+/* ── MODEL_ROW_CSS (src/vendor/kit-obsidian/model-row.ts) ── */
 .okit-model-row .setting-item-control { flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); }
 .okit-model-row-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; }
 .okit-model-row-detail { font-size: var(--font-ui-small); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

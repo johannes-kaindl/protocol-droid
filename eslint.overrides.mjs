@@ -16,7 +16,8 @@ export default [
     // Hand editiert und tragen deshalb keine eigene Lint-Verantwortung dieses Repos; der
     // Kern klammert src/vendor nicht selbst aus (geprueft: `grep -n vendor eslint.config.mjs`
     // ohne Treffer), deshalb hier.
-    ignores: ["src/vendor/**"],
+    // Die App (`src/vendor/kit-app/`) bleibt im Lint: sie ist der Code dieses Plugins, der Store-Scanner sieht sie mit.
+    ignores: ["src/vendor/code-kit/**", "src/vendor/kit/**", "src/vendor/kit-obsidian/**"],
   },
   {
     // Type-aware Linting braucht das Build-tsconfig des Repos. Achtung Falle

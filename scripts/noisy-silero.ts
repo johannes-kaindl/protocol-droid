@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import * as ort from "onnxruntime-node";
-import { VadStream } from "../src/worker/vad";
+import { VadStream } from "../src/vendor/kit-app/protocol-droid/worker/vad";
 import { DEFAULT_QUALITY_THRESHOLDS, createQualityState, frameStats, qualitySnapshot, updateQuality, type QualityThresholds } from "../src/vendor/code-kit/audio-quality";
 
 const FRAME_MS = 100;

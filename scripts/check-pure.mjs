@@ -1,11 +1,11 @@
-// src/core und die vendorten reinen Kit-Ordner dürfen `obsidian` nicht importieren (PROF-OBS-03/04).
+// src/core, der reine Kern der App und die vendorten reinen Kit-Ordner dürfen `obsidian` nicht importieren (PROF-OBS-03/04).
 // Bewusst ein Script und kein grep-Einzeiler: grep in package.json erfasst nur eine
 // Anfuehrungszeichen-Variante und laesst die andere still durch.
 // Nicht geprueft: src/vendor/kit-obsidian (die Obsidian-Schicht des Kits) und src/main.ts.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOTS = ["src/core", "src/vendor/code-kit", "src/vendor/kit"];
+const ROOTS = ["src/core", "src/vendor/code-kit", "src/vendor/kit", "src/vendor/kit-app/protocol-droid/core"];
 const FORBIDDEN = /(?:from|import)\s*\(?\s*["']obsidian(\/[^"']*)?["']/;
 
 // Git trackt keine leeren Verzeichnisse — ein frischer Klon, dessen src/core noch nichts

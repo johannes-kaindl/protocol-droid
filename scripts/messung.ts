@@ -71,7 +71,7 @@ import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bil
 import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
 import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
 import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
-import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/core/engine-manifest.js";
+import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/vendor/kit-app/protocol-droid/core/engine-manifest.js";
 import { starteServer } from "./asset-server.js";
 import { NetLog } from "./netlog.js";
 import { perzentil, wer } from "./wer.js";

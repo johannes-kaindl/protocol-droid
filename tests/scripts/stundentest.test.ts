@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseTranscript } from "../../src/core/transcript";
+import { parseTranscript } from "../../src/vendor/kit-app/protocol-droid/core/transcript";
 import { attrappe, FALSCHES_WORT } from "../../scripts/stundentest/attrappe";
 import { bewerte, hypotheseAusTranskript, kontrollproben, pruefe, SCHWELLEN_VORGABE, tabelle, type Wahrheit } from "../../scripts/stundentest/bewertung";
 import { faktorFuerZiel, passtZurDatei, tempoWahrheit, woerterJeMinute } from "../../scripts/stundentest/tempo";
