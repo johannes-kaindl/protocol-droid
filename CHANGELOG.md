@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - Commands for Obsidian's command line, all of them reading: `protocol-droid:status`, `protocol-droid:meetings`, `protocol-droid:unfinished` and `protocol-droid:transcript`. Recording, recovering, importing, transcribing and model downloads stay in the app.
 
+### Changed
+
+- Updated the shared building blocks (obsidian-kit 0.126.0, code-kit 0.105.0).
+
 ## [0.7.0] — 2026-12-02
 
 ### Changed
