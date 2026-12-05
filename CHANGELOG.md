@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- Internal: the code of the plugin now lives in the shared library obsidian-kit and is copied into this repository at a pinned version. Nothing changes in how the plugin behaves.
+
 ### Added
 - Commands for Obsidian's command line, all of them reading: `protocol-droid:status`, `protocol-droid:meetings`, `protocol-droid:unfinished` and `protocol-droid:transcript`. Recording, recovering, importing, transcribing and model downloads stay in the app.
 
