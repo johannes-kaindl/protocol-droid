@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/obsidian/session-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/session-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice } from "obsidian";
 import { t } from "../strings";
 import { errorText } from "./recording-panel";

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.105.0, src/ts/web/blob-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.106.0, src/ts/web/blob-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Start a module worker from source text: `makeBlobWorker(source, { name?, revokeAfterMs? })` → `Worker`.
  *
  *  ── The contract ────────────────────────────────────────────────────────────────────────

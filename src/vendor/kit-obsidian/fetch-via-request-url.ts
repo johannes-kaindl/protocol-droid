@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/obsidian/fetch-via-request-url.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/obsidian/fetch-via-request-url.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `fetchViaRequestUrl` und `realAssetStoreDeps` (Welle 40, kw40a, Teil C): `FetchLike` über Obsidians `requestUrl` mit Frist, und die echten
  * Abhängigkeiten des Asset-Stores von code-kit (`web/asset-store`) mit den Konstanten des Plugins als Parameter.

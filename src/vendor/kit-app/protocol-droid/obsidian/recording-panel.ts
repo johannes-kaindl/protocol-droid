@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/obsidian/recording-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/recording-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon } from "obsidian";
 import type { HubPanel } from "../../../kit-obsidian/hub";
 import type { QualityKind } from "../../../code-kit/audio-quality";

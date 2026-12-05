@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/core/worker-protocol.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/core/worker-protocol.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Nachrichten zwischen Engine-Host (Hauptthread) und pd-worker (Plan 2, Aufgabe 3). Nur Typen und eine Konstante; kein Import
 // von `obsidian`, damit der Worker-Bundle sie ohne Ballast einbindet.
 import type { AssetSetId } from "./engine-manifest";

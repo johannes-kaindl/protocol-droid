@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Platform, type App } from "obsidian";
 import { meetingRows, requiredSets, type MeetingRow, type TranscribeContext } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";

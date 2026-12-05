@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/worker/diarize.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/worker/diarize.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Sprechertrennung im Worker (Plan 2, Aufgabe 4): Fenster → Segmentierung (pyannote-segmentation-3.0) → Embeddings
 // (WeSpeaker ResNet34) → Clustering → Turns. Die reinen Teile liegen im Kit (`diarization`); dieses Modul verdrahtet sie mit den
 // Modellen von transformers.js. Die Eingabenamen der Modelle werden zur Laufzeit aus den Session-Metadaten gelesen, nicht fest

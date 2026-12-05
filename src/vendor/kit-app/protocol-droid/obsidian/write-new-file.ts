@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/obsidian/write-new-file.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/write-new-file.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das Stück des Obsidian-Adapters, das das Schreiben braucht (`app.vault.adapter`). */
 export interface NewFileAdapter {
   write(path: string, data: string): Promise<void>;

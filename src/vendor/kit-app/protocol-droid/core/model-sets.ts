@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/core/model-sets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/core/model-sets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t, type StringKey } from "../strings";
 import { totalBytes } from "../../../code-kit/asset-store";
 import { ASR_MODELS, assetSet, type AssetSetId } from "./engine-manifest";

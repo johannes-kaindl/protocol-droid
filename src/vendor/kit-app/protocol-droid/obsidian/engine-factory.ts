@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/obsidian/engine-factory.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/obsidian/engine-factory.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Verdrahtet den Engine-Host mit den echten Browser-Bausteinen (Plan 2, Aufgabe 3). Nur Desktop: auf dem iPhone gibt es keinen Host.
 import { EngineHost, type WorkerLike } from "./engine-host";
 import { realAssetStoreDeps } from "../../../kit-obsidian/fetch-via-request-url";

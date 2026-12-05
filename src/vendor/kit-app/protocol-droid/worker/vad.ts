@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.126.0, src/apps/protocol-droid/worker/vad.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/apps/protocol-droid/worker/vad.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Sprachaktivität im Worker (Plan 2, Aufgabe 10): Silero VAD v5 (ONNX, MIT) über transformers.js. Das Modell nimmt 512 Samples je Schritt bei 16 kHz,
 // dazu die letzten 64 Samples des vorigen Schritts als Kontext (Eingabe 576 Samples) und den Zustand [2, 1, 128]. Gemessen 2026-11-03 an K1 in onnxruntime-node:
 // MIT Kontext 0,93 mittlere Wahrscheinlichkeit in Sprache und 0,000 in Pausen, ohne Kontext 0,90 und 0,26 — der Kontext gehört dazu.
