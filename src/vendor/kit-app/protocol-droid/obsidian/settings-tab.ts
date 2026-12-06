@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { PluginSettingTab, Platform, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../../../code-kit/recorder";
-import { helpSettingDefinition } from "../../../kit-obsidian/help-setting";
+import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
 import { resolveStatusBarSettingStrings, statusBarEnabled, statusBarSettingDefinition } from "../../../kit-obsidian/status-bar-item";
 import { buildModelRow, resolveModelRowStrings, type ModelRowHandle } from "../../../kit-obsidian/model-row";
 import { buildStatus, paintStatus } from "../../../kit-obsidian/status-indicator";
@@ -33,72 +33,96 @@ export interface SettingsHost {
   setStatusBarVisible?(on: boolean): void;
 }
 
+/** Zeilen, wie der Tab sie deklariert (Name, Beschreibung, Steuerung oder Hatch); der strenge Typ verlangt je Art andere Felder. */
 type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
+const raw = (def: ItemDef): SettingDefinitionItem => def as unknown as SettingDefinitionItem;
 
 export class ProtocolDroidSettingTab extends PluginSettingTab {
   constructor(app: App, plugin: ConstructorParameters<typeof PluginSettingTab>[1], private readonly host: SettingsHost) {
     super(app, plugin);
+    installSettingsOverviewRefresh(this, () => this.areas());
   }
 
-  /** Obsidian zeichnet die Seite aus diesen Definitionen (Floor 1.15.1, kein `display()`).
-   *  Die Hilfe-Zeile ist immer das ERSTE Element (UI-STANDARD §8). */
+  /** Obsidian zeichnet die Seite aus diesen Definitionen (Floor 1.15.1, kein `display()`). Die Seite kommt aus der Kit-Übersicht
+   *  (Einstellungs-Angleichung Runde 2); die Hilfe-Zeile ist immer das ERSTE Element (UI-STANDARD §8). */
   getSettingDefinitions(): SettingDefinitionItem[] {
-    const mobile = Platform.isMobile;
-    const recording: ItemDef[] = [
-      { name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } },
-      { name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } },
-      { name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } },
-      { name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } },
-      this.statusBarRow(),
-    ];
-    const defs: unknown[] = [
-      helpSettingDefinition({
+    return settingsOverviewDefinitions({
+      help: {
         // Das Repo liegt nur auf Forgejo (kein GitHub); `githubHelpUrls` des Kits zeigte ins Leere.
         docsUrl: "https://git.jkaindl.de/jkaindl/protocol-droid/src/branch/main/docs/README.md",
         issuesUrl: "https://git.jkaindl.de/jkaindl/protocol-droid/issues",
         texts: { name: t("settings.helpName"), desc: t("settings.helpDesc"), openDocs: t("settings.helpOpenDocs"), reportIssue: t("settings.helpReport") },
-      }),
-      { type: "group", heading: t("settings.group.recording"), items: recording },
+      },
+      areas: this.areas(),
+      lang: getLang(),
+    });
+  }
+
+  /** Dieselbe Funktion speist `getSettingDefinitions()` und die Auffrischung nach `setControlValue`. */
+  private areas(): SettingsArea[] {
+    const areas: SettingsArea[] = [
+      {
+        kind: "fach",
+        name: t("settings.group.recording"),
+        desc: t("settings.area.recordingDesc"),
+        items: [
+          raw({ name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } }),
+          raw({ name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } }),
+          raw({ name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } }),
+        ],
+      },
     ];
     // Spracherkennung gibt es nur am Desktop (Plan 2): am Telefon bleiben Aufnahme, Pegel, Qualität und Import, dazu der Hinweis.
-    if (mobile) {
-      defs.push({ type: "group", heading: t("settings.group.transcription"), items: [{ name: t("settings.desktopOnly"), desc: t("settings.desktopOnlyDesc") }] });
-      return defs as SettingDefinitionItem[];
-    }
-    defs.push(
-      {
-        type: "group",
-        heading: t("settings.group.transcription"),
-        items: [
-          { name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } },
-          { name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } },
-          { name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } },
-        ],
-      },
-      {
-        type: "group",
-        heading: t("settings.group.live"),
-        items: [
-          { name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } },
-          { name: t("settings.liveText"), desc: t("settings.liveTextDesc"), control: { type: "toggle", key: "liveText" } },
-        ],
-      },
-    );
-    if (this.host.models !== undefined) {
-      defs.push({
-        type: "group",
-        heading: t("settings.group.models"),
-        items: [
-          { name: t("model.needed.name"), desc: t("model.needed.desc"), render: (s: Setting) => { this.renderNeeded(s); } },
-          ...MODEL_SET_IDS.map((id) => ({ name: modelSetLabel(id), render: (s: Setting) => { this.renderModelRow(s, id); } })),
-        ],
+    if (Platform.isMobile) {
+      areas.push({
+        kind: "fach",
+        name: t("settings.group.transcription"),
+        desc: t("settings.area.transcriptionDesc"),
+        items: [raw({ name: t("settings.desktopOnly"), desc: t("settings.desktopOnlyDesc") })],
       });
+    } else {
+      areas.push(
+        {
+          kind: "fach",
+          name: t("settings.group.transcription"),
+          desc: t("settings.area.transcriptionDesc"),
+          items: [
+            raw({ name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } }),
+            raw({ name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } }),
+            raw({ name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } }),
+          ],
+        },
+        {
+          kind: "fach",
+          name: t("settings.group.live"),
+          desc: t("settings.area.liveDesc"),
+          items: [
+            raw({ name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } }),
+            raw({ name: t("settings.liveText"), desc: t("settings.liveTextDesc"), control: { type: "toggle", key: "liveText" } }),
+          ],
+        },
+      );
+      if (this.host.models !== undefined) {
+        areas.push({
+          kind: "fach",
+          name: t("settings.group.models"),
+          desc: t("settings.area.modelsDesc"),
+          items: [
+            raw({ name: t("model.needed.name"), desc: t("model.needed.desc"), render: (s: Setting) => { this.renderNeeded(s); } }),
+            ...MODEL_SET_IDS.map((id) => raw({ name: modelSetLabel(id), render: (s: Setting) => { this.renderModelRow(s, id); } })),
+          ],
+        });
+      }
     }
-    return defs as SettingDefinitionItem[];
+    areas.push(
+      { kind: "storage", items: [raw({ name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } })] },
+      { kind: "appearance", items: [this.statusBarRow()] },
+    );
+    return areas;
   }
 
   /** Die Zeile „Statusleiste“ des Kits; der Wert wird beim Zeichnen gelesen, weil Obsidian die Definitionen beim Registrieren merkt (ein Wert beim Bauen wäre nach dem Umlegen veraltet). */
-  private statusBarRow(): ItemDef {
+  private statusBarRow(): SettingDefinitionItem {
     const def = (): ReturnType<typeof statusBarSettingDefinition> => statusBarSettingDefinition({
       value: statusBarEnabled(this.host.settings.showStatusBar),
       strings: { lang: getLang() },
@@ -109,7 +133,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       },
     });
     const text = resolveStatusBarSettingStrings({ lang: getLang() });
-    return { name: text.name, desc: text.desc, render: (s: Setting, group?: unknown) => { (def().render as (s: Setting, g?: unknown) => void)(s, group); } };
+    return raw({ name: text.name, desc: text.desc, render: (s: Setting, group?: unknown) => { (def().render as (s: Setting, g?: unknown) => void)(s, group); } });
   }
 
   /** Host-Vertrag der deklarativen Controls (nativ ab 1.13 und im Kit-Walker). */

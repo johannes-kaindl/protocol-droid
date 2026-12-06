@@ -26,7 +26,7 @@ describe("styles.css", () => {
   });
   it("trägt jede *_CSS-Konstante der vendorten Bausteine wortgleich, ohne Einsetzungs-Rest", () => {
     const dir = "src/vendor/kit-obsidian";
-    expect(findVendoredCss(dir).map((c) => c.name).sort()).toEqual(["COPY_BUTTON_CSS", "HUB_CSS", "MODEL_ROW_CSS", "SETTING_BODY_HOST_CSS", "STATUS_INDICATOR_CSS", "STREAM_AREA_CSS"]);
+    expect(findVendoredCss(dir).map((c) => c.name).sort()).toEqual(["COPY_BUTTON_CSS", "HUB_CSS", "MODEL_ROW_CSS", "SETTINGS_OVERVIEW_CSS", "SETTING_BODY_HOST_CSS", "STATUS_INDICATOR_CSS", "STREAM_AREA_CSS"]);
     expect(missingKitCss(dir, css)).toEqual([]);
     expect(css).not.toContain("${");
   });

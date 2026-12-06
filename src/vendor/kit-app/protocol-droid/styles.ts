@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Eigene Regeln von Protocol Droid (nur Theme-Variablen, Präfix `pd-`, UI-STANDARD §3). Die `styles.css` des Plugins setzt sie in dieser Reihenfolge zusammen:
- *  `PROTOCOL_DROID_CSS`, `HUB_CSS`, `STREAM_AREA_CSS`, `COPY_BUTTON_CSS`, `PROTOCOL_DROID_PANEL_CSS`, `STATUS_INDICATOR_CSS`, `MODEL_ROW_CSS`. */
+ *  `PROTOCOL_DROID_CSS`, `HUB_CSS`, `STREAM_AREA_CSS`, `COPY_BUTTON_CSS`, `PROTOCOL_DROID_PANEL_CSS`, `STATUS_INDICATOR_CSS`, `MODEL_ROW_CSS`, `SETTINGS_OVERVIEW_CSS` (Einstellungs-Angleichung Runde 2). */
 export const PROTOCOL_DROID_CSS = `
 /* Protocol Droid: nur Theme-Variablen, Präfix pd-. Status nie nur über Farbe: Icon und Wort stehen immer daneben. */
 .pd-panel { display: flex; flex-direction: column; gap: var(--size-4-3); padding: var(--size-4-2); }

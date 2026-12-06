@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.128.0"
+      "ref": "0.136.0"
     },
     "code-kit": {
-      "ref": "0.106.1"
+      "ref": "0.115.0"
     }
   },
   "targets": [
@@ -123,7 +123,8 @@
         "model-row",
         "status-indicator",
         "sidebar-view",
-        "cli-actions"
+        "cli-actions",
+        "settings-overview"
       ],
       "rewrite": [
         [

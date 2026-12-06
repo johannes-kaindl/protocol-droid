@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The settings page is now an overview with sections (Recording, Transcription, While recording, Models, Storage, Appearance) and a help line on top; the model settings sit in one area instead of separate sub-pages. Stored values keep working; no keys change.
 - Internal: the code of the plugin now lives in the shared library obsidian-kit and is copied into this repository at a pinned version (obsidian-kit 0.128.0, code-kit 0.106.1). Nothing changes in how the plugin behaves.
 
 ## [0.8.0] — 2026-12-05

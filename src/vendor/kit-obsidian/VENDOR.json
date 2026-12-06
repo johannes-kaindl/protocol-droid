@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.128.0",
-  "sha": "3f19ab3",
-  "vendored": "hub.ts, help-setting.ts, settings_walker.ts, confirm.ts, folder-suggest.ts, stream-area.ts, clipboard.ts, clock.ts, setting-body-host.ts, copy-button.ts, status-bar-item.ts, create-note.ts, safe-file-name.ts, plugin-api.ts, path-reservation.ts, request.ts, open-note.ts, resolve-link.ts, pick-note.ts, plugin-language.ts, watch-folder.ts, fetch-via-request-url.ts, model-row.ts, status-indicator.ts, sidebar-view.ts, cli-actions.ts",
+  "version": "0.136.0",
+  "sha": "1d73562",
+  "vendored": "hub.ts, help-setting.ts, settings_walker.ts, confirm.ts, folder-suggest.ts, stream-area.ts, clipboard.ts, clock.ts, setting-body-host.ts, copy-button.ts, status-bar-item.ts, create-note.ts, safe-file-name.ts, plugin-api.ts, path-reservation.ts, request.ts, open-note.ts, resolve-link.ts, pick-note.ts, plugin-language.ts, watch-folder.ts, fetch-via-request-url.ts, model-row.ts, status-indicator.ts, sidebar-view.ts, cli-actions.ts, settings-overview.ts",
   "license": "AGPL-3.0-or-later"
 }

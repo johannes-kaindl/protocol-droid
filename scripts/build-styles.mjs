@@ -14,6 +14,7 @@ const SOURCES = [
   ["src/vendor/kit-obsidian/copy-button.ts", "COPY_BUTTON_CSS"],
   [APP, "PROTOCOL_DROID_PANEL_CSS"],
   ["src/vendor/kit-obsidian/status-indicator.ts", "STATUS_INDICATOR_CSS"],
+  ["src/vendor/kit-obsidian/settings-overview.ts", "SETTINGS_OVERVIEW_CSS"],
   ["src/vendor/kit-obsidian/model-row.ts", "MODEL_ROW_CSS"],
   ["src/vendor/kit-obsidian/setting-body-host.ts", "SETTING_BODY_HOST_CSS"],
 ];

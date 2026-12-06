@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/obsidian/hub-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/hub-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ItemView, Platform, type App, type WorkspaceLeaf } from "obsidian";
 import { buildHubInto, type HubController, type HubPanel } from "../../../kit-obsidian/hub";
 import { openNote } from "../../../kit-obsidian/open-note";

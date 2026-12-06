@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defineStrings, getLang, t as kitT } from "../../code-kit/i18n";
 
 /**
@@ -181,6 +181,10 @@ export const STRINGS = {
     "settings.group.transcription": "Transcription",
     "settings.group.live": "While recording",
     "settings.group.models": "Models",
+    "settings.area.recordingDesc": "Microphone and screen while recording",
+    "settings.area.transcriptionDesc": "Language and speech model",
+    "settings.area.liveDesc": "Live text and voice detection",
+    "settings.area.modelsDesc": "Download and remove models",
     "settings.desktopOnly": "Transcription runs on the desktop",
     "settings.desktopOnlyDesc": "Open this vault in Obsidian on your computer to download the models and transcribe. Recordings and imports made here show up in the list there.",
   },
@@ -358,6 +362,10 @@ export const STRINGS = {
     "settings.group.transcription": "Transkription",
     "settings.group.live": "Während der Aufnahme",
     "settings.group.models": "Modelle",
+    "settings.area.recordingDesc": "Mikrofon und Bildschirm bei der Aufnahme",
+    "settings.area.transcriptionDesc": "Sprache und Spracherkennung",
+    "settings.area.liveDesc": "Live-Text und Spracherkennung beim Sprechen",
+    "settings.area.modelsDesc": "Modelle laden und entfernen",
     "settings.desktopOnly": "Transkription läuft am Desktop",
     "settings.desktopOnlyDesc": "Öffne diesen Vault in Obsidian auf deinem Rechner, um Modelle zu laden und zu transkribieren. Aufnahmen und Importe von hier erscheinen dort in der Liste.",
   },

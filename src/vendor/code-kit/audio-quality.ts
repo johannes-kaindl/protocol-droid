@@ -1,4 +1,4 @@
-// vendored from code-kit@0.106.1, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (live recording warnings).
 // Pure measurement logic for a running recording: level, noise floor, speech gate with hysteresis and
 // the findings "silent / too-quiet / noisy / clipping / no-speech". No DOM, no Node, no clock: the caller

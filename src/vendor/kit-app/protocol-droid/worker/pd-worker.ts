@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.128.0, src/apps/protocol-droid/worker/pd-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/worker/pd-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // pd-worker: der eine Web-Worker, in dem alle Modelle laufen (Plan 2, Spec §9). Wird als Release-Asset geladen, gegen SHA-256
 // geprüft und als Blob-Modul gestartet. Der Netz-Wächter ist der ALLERERSTE Import (ESM wertet in Importreihenfolge aus).
 import "./network-guard-install";
