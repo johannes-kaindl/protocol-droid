@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-06
+
 ### Changed
 
 - The settings page is now an overview with sections (Recording, Transcription, While recording, Models, Storage, Appearance) and a help line on top; the model settings sit in one area instead of separate sub-pages. Stored values keep working; no keys change.
