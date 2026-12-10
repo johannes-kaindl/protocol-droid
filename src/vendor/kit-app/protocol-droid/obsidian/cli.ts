@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`protocol-droid:<name>`), under the contract of the kit (`cli-actions`).
 // All of them only read. Each translates parameters into the call the surface makes and the result into an answer; the work itself is in
 // `meetings-host.ts`, `main.ts` (search for unfinished recordings) and `core/`. The answers are English and do not go through the plugin's i18n.
 // Starting a recording is not here: it is tied to a promise towards the people in the room, and a CLI call is not their notice.
 import { Platform, type App, type TFile } from "obsidian";
-import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, cliNumberParam, cliStateText, type CliOutcome } from "../../../code-kit/cli-contract";
+import { cliTargetNote, type CliAction, type CliCall } from "../../../kit-obsidian/cli-actions";
+import { CliActionError, cliChoiceParam, cliNumberParam, cliStateText, type CliOutcome } from "../../../code-kit/cli-contract";
 import { requiredSets, type MeetingRow, type MeetingStage } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";
 import { transcriptLines } from "../core/transcript-view";
@@ -70,13 +70,6 @@ export function cliState(env: CliEnv): Record<string, unknown> {
   };
 }
 
-function wantedStage(raw: string | undefined): MeetingStage | null {
-  if (raw === undefined) return null;
-  const found = STAGES.find((stage) => stage === raw);
-  if (found !== undefined) return found;
-  throw new CliActionError("usage", `parameter "stage" has to be ${STAGES.join(" or ")}`, "Leave it out to list every meeting.");
-}
-
 const limitOf = (call: CliCall, fallback: number): number => cliNumberParam(call.values, "limit", { fallback, min: 1, max: MAX_LIMIT, whole: true });
 
 const meetingData = (row: MeetingRow): Record<string, unknown> => ({
@@ -84,17 +77,18 @@ const meetingData = (row: MeetingRow): Record<string, unknown> => ({
 });
 
 function meetings(env: CliEnv, call: CliCall): CliOutcome {
-  const stage = wantedStage(call.values["stage"]);
+  // `any` stands for "left out"; it is not among the choices, so a caller cannot give it.
+  const stage = cliChoiceParam<MeetingStage | "any">(call.values, "stage", STAGES, "any");
   const limit = limitOf(call, MEETINGS_LIMIT);
   const root = env.settings().rootFolder;
-  const all = listMeetings(call.app, root).filter((r) => stage === null || r.stage === stage);
+  const all = listMeetings(call.app, root).filter((r) => stage === "any" || r.stage === stage);
   const shown = all.slice(0, limit);
   const where = root === "" ? "the vault" : root;
   return {
-    summary: `${plural(all.length, stage === null ? "meeting" : `${stage} meeting`)} in ${where}${shown.length < all.length ? `, the newest ${shown.length} shown` : ""}.`,
+    summary: `${plural(all.length, stage === "any" ? "meeting" : `${stage} meeting`)} in ${where}${shown.length < all.length ? `, the newest ${shown.length} shown` : ""}.`,
     details: shown.map((r) => `${r.date} ${r.start} ${r.stage}${r.durationMin === null ? "" : ` ${r.durationMin} min`} ${r.path}`),
     effect: "none",
-    data: { root_folder: root === "" ? "/" : root, stage: stage ?? "any", total: all.length, shown: shown.length, meetings: shown.map(meetingData) },
+    data: { root_folder: root === "" ? "/" : root, stage, total: all.length, shown: shown.length, meetings: shown.map(meetingData) },
   };
 }
 
@@ -112,9 +106,7 @@ async function unfinished(env: CliEnv): Promise<CliOutcome> {
 }
 
 function meetingNote(call: CliCall): TFile {
-  if (call.target?.kind !== "file") throw new CliActionError("usage", "transcript needs one meeting note", "Give path= or file=.");
-  const file = call.target.file;
-  if (file.extension !== "md") throw new CliActionError("usage", `${file.path} is not a Markdown note`, "Give the note of a meeting (.md).");
+  const file = cliTargetNote(call);
   if (call.app.metadataCache.getFileCache(file)?.frontmatter?.["type"] !== "meeting") {
     throw new CliActionError("refused", `${file.path} is not a meeting note (type: meeting)`, "protocol-droid:meetings lists the meeting notes.");
   }

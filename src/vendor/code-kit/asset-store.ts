@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.121.0, src/ts/web/asset-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Lifted into code-kit (2026-11-03) from audio-interface/src/obsidian/asset-store.ts (Stand Tag 0.7.4), which in turn
 // took the pattern from local-image-generator/src/obsidian/model-store.ts. Second consumer: protocol-droid (Plan 2).
 // Differences from the original, all deliberate:
@@ -12,6 +12,7 @@
 // restarts, per-file granularity on retry. Integrity is checked against SHA-256 digests the caller embeds.
 import { abortError } from "./race-abort";
 import { sumBytes } from "./asset-bytes";
+import { bytesToHex } from "./bytes-hex";
 import { streamIntoCache, type CacheLike, type CancellableTimer, type FetchLike } from "./cache-download";
 
 export interface AssetFile {
@@ -77,7 +78,7 @@ export function contentKey(namespace: string, file: AssetFile): string {
 /** Hex SHA-256 through `crypto.subtle` (async, native; the sync JS variant in `sha256` blocks the main thread). */
 export async function subtleSha256Hex(buf: ArrayBuffer, subtle: Pick<SubtleCrypto, "digest">): Promise<string> {
   const h = await subtle.digest("SHA-256", buf);
-  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(new Uint8Array(h));
 }
 
 /** A stored or fetched file does not match its digest. Carries the file name and both digests (shortened in the message). */

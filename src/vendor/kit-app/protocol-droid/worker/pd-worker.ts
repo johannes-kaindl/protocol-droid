@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/worker/pd-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/worker/pd-worker.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // pd-worker: der eine Web-Worker, in dem alle Modelle laufen (Plan 2, Spec §9). Wird als Release-Asset geladen, gegen SHA-256
 // geprüft und als Blob-Modul gestartet. Der Netz-Wächter ist der ALLERERSTE Import (ESM wertet in Importreihenfolge aus).
 import "./network-guard-install";
 import { env } from "@huggingface/transformers";
+import { errorMessage } from "../../../code-kit/error-message";
 import { MODEL_REMOTE_HOST, type TranscribeOptions, type WorkerRequest, type WorkerResponse } from "../core/worker-protocol";
 import { Diarizer } from "./diarize";
 import { Transcriber } from "./transcribe";
@@ -129,7 +130,7 @@ scope.onmessage = (e) => {
   const msg = e.data;
   void handle(msg).catch((err: unknown) => {
     const id = "id" in msg ? msg.id : undefined;
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorMessage(err);
     post(id === undefined ? { type: "error", message } : { type: "error", id, message });
   });
 };

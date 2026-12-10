@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/core/transcript.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/core/transcript.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isPlainObject } from "../../../code-kit/settings_schema";
 import type { QualityKind } from "../../../code-kit/audio-quality";
 import type { AttributedText, ClusterOptions, SpeakerTurn } from "../../../code-kit/diarization";

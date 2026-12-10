@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/transcribe-jobs.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/transcribe-jobs.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Stage1Progress, Stage1Result } from "./stage1";
 import { errorMessage } from "../../../code-kit/error-message";
 

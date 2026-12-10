@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/meetings-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/meetings-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon } from "obsidian";
 import type { HubPanel } from "../../../kit-obsidian/hub";
 import { t } from "../strings";

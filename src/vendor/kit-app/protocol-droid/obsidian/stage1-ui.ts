@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { t, type StringKey } from "../strings";
 import type { EngineHost } from "./engine-host";

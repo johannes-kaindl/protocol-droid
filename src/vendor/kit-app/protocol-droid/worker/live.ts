@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/worker/live.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/worker/live.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Live-Strom im Worker (Plan 2, Aufgaben 10 und 11): Sprachurteil je gefüttertem Block (Antwort `live-speech`) und, mit Live-Modell, Phrasenschnitt auf der
 // Silero-Wahrscheinlichkeit mit je einer Spracherkennung pro Phrase (Antwort `live-text`). Alle Zeiten kommen aus der Audio-Uhr des Workers (gefütterte Samples / 16000),
 // nie aus einer Wanduhr. Die Spracherkennung läuft neben dem Füttern, nicht darin: sonst stünde der Sprachstrom (und mit ihm die Qualitätsanzeige) während jeder Phrase still.

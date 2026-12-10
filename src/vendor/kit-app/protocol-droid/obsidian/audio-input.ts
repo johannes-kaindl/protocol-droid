@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/protocol-droid/obsidian/audio-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/audio-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Audio für die Verarbeitung lesen (Plan 2, Aufgabe 4): Dateien einer Besprechung der Reihe nach dekodieren (Mono, 16 kHz) und auf einer
 // gemeinsamen Zeitachse aneinanderhängen. Die Achse trägt je Datei den Versatz; Unterbrechungen der Aufnahme liegen zwischen den Dateien
 // (Segment 2 beginnt bei der Dauer von Segment 1), die Wanduhr-Lücken kennt `aufnahme.json`.

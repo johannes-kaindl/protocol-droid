@@ -5,7 +5,7 @@
 /** Release-Assets liegen am Forgejo-Release des Plugins (Spec §9). Nie GitHub, nie Hugging Face zur Laufzeit. */
 export const RELEASE_BASE_URL = "https://git.jkaindl.de/jkaindl/protocol-droid/releases/download";
 /** Release, an dem die Assets hängen; wandert nur, wenn sich Assets ändern (nicht mit jeder Plugin-Version). */
-export const ASSET_RELEASE = "0.3.2";
+export const ASSET_RELEASE = "0.9.1";
 
 /** Typ der Einträge im erzeugten Manifest. */
 export type { ModelFile } from "../vendor/kit-app/protocol-droid/core/engine-manifest";

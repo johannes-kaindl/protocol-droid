@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- A wrong `stage=` of the CLI command `protocol-droid:meetings` is answered with the allowed choices.
+- Internal cleanup in the model worker and updated shared building blocks (obsidian-kit 0.146.0, code-kit 0.121.0). Because the worker changed, the model files are downloaded from the 0.9.1 release.
+
 ## [0.9.0] — 2026-12-06
 
 ### Changed
