@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-10
+
 ### Changed
 
 - A wrong `stage=` of the CLI command `protocol-droid:meetings` is answered with the allowed choices.
