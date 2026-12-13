@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/import.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/import.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { PcmBuffer } from "../../../code-kit/pcm";
 import { meetingBaseName, meetingFrontmatter } from "../core/meeting";
 import { planImport } from "../core/import-plan";

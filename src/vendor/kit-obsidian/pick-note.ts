@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lets the user pick a file in Obsidian's own fuzzy dialog (`FuzzySuggestModal`, the quick switcher's control: no own frontend, UI-STANDARD
  *  §1) behind a promise: the picked file, or `null` when the user closes the dialog (Escape, click outside). Sister of `promptText`.
  *
@@ -22,7 +22,7 @@
  *  `src/obsidian/note-picker.ts:5` (a copy of vault-rag's), diachronic `src/obsidian/exchange-io.ts:49`, protocol-droid
  *  `src/obsidian/import-ui.ts:23`, local-image-generator `src/obsidian/image-picker.ts:11`. */
 
-import { FuzzySuggestModal, type App, type TFile, type TFolder } from "obsidian";
+import { FuzzySuggestModal, SuggestModal, renderResults, type App, type FuzzyMatch, type TFile, type TFolder } from "obsidian";
 import { isInFolder } from "../code-kit/folder-scope";
 
 export interface PickNoteStrings {
@@ -77,14 +77,46 @@ export function pickNoteItems(app: App, options: PickNoteOptions = {}): TFile[] 
   return list;
 }
 
-/** The shared core of `pickNote` and `pickFolder`: Obsidian's fuzzy dialog behind a promise over any list (Welle 39, K12: the folder pick is the
- *  same task with another set, so both run through this class rather than two copies). */
+/** The shared core of `pickItem`, `pickNote` and `pickFolder`: Obsidian's suggestion dialogs behind a promise (Welle 39, K12: the folder pick
+ *  is the same task with another set, so both run through this core rather than two copies). */
 interface PickCore<T> {
   items: () => T[];
+  /** Set: the caller filters (`SuggestModal`); unset: Obsidian's fuzzy search over `items` (`FuzzySuggestModal`). */
+  search?: (query: string) => readonly T[];
   itemText: (item: T) => string;
+  detail?: (item: T) => string | undefined;
   placeholder: string;
+  emptyText?: string;
   query?: string;
   instructions?: { command: string; purpose: string }[];
+}
+
+/** The two-line row of the quick switcher (`mod-complex`): no CSS of our own. */
+function renderRow(el: HTMLElement, title: (into: HTMLElement) => void, detail: string): void {
+  el.addClass("mod-complex");
+  const content = el.createDiv({ cls: "suggestion-content" });
+  title(content.createDiv({ cls: "suggestion-title" }));
+  content.createDiv({ cls: "suggestion-note", text: detail });
+}
+
+function setUp<T>(modal: SuggestModal<unknown> | FuzzySuggestModal<T>, core: PickCore<T>): void {
+  modal.setPlaceholder(core.placeholder);
+  if (core.instructions) modal.setInstructions(core.instructions);
+  if (core.emptyText !== undefined) modal.emptyStateText = core.emptyText;
+}
+
+/** Obsidian empties the search field on `open()`, so a value set in the constructor is gone (measured, pilot `auswahl-geraet`; vault-rag
+ *  `src/template_picker.ts` seeds there). Seed after opening and announce it, so the list filters as if typed. */
+function seed(input: HTMLInputElement, query: string | undefined): void {
+  if (query === undefined) return;
+  input.value = query;
+  input.dispatchEvent(new Event("input"));
+}
+
+/** `onClose` runs before `onChoose…` on a choice: report the cancel one macrotask later, so a choice wins. */
+// `done` is a promise's `resolve`: it settles once, so the first answer wins and a later one is dropped without a guard here.
+function cancelLater<T>(done: (item: T | null) => void): void {
+  window.setTimeout(() => { done(null); }, 0);
 }
 
 class PickModal<T> extends FuzzySuggestModal<T> {
@@ -92,34 +124,92 @@ class PickModal<T> extends FuzzySuggestModal<T> {
 
   constructor(app: App, private readonly core: PickCore<T>, private readonly done: (item: T | null) => void) {
     super(app);
-    this.setPlaceholder(core.placeholder);
-    if (core.instructions) this.setInstructions(core.instructions);
+    setUp(this, core);
   }
-
-  // `done` is a promise's `resolve`: it settles once, so the first answer wins and a later one is dropped without a guard here.
-  private settle(item: T | null): void { this.done(item); }
 
   onOpen(): void {
     void super.onOpen();
-    // Obsidian empties the search field on `open()`, so a value set in the constructor is gone (measured, pilot `auswahl-geraet`; vault-rag
-    // `src/template_picker.ts` seeds there). Seed after opening and announce it, so the list filters as if typed.
-    if (this.core.query === undefined) return;
-    this.inputEl.value = this.core.query;
-    this.inputEl.dispatchEvent(new Event("input"));
+    seed(this.inputEl, this.core.query);
   }
   // Obsidian asks on every keystroke; the list is the one of the moment the dialog opened.
   getItems(): T[] { return (this.items ??= this.core.items()); }
   getItemText(item: T): string { return this.core.itemText(item); }
-  onChooseItem(item: T): void { this.settle(item); }
+  renderSuggestion(match: FuzzyMatch<T>, el: HTMLElement): void {
+    const detail = this.core.detail?.(match.item);
+    if (detail === undefined) { super.renderSuggestion(match, el); return; }
+    renderRow(el, (title) => { renderResults(title, this.core.itemText(match.item), match.match); }, detail);
+  }
+  onChooseItem(item: T): void { this.done(item); }
   onClose(): void {
     super.onClose();
-    // `onClose` runs before `onChooseItem` on a choice: report the cancel one macrotask later, so a choice wins.
-    window.setTimeout(() => { this.settle(null); }, 0);
+    cancelLater(this.done);
+  }
+}
+
+/** The dialog for a caller that filters itself (substring search, a fixed first row, a capped list). */
+class SearchModal<T> extends SuggestModal<T> {
+  constructor(app: App, private readonly core: PickCore<T>, private readonly done: (item: T | null) => void) {
+    super(app);
+    setUp(this, core);
+  }
+
+  onOpen(): void {
+    void super.onOpen();
+    seed(this.inputEl, this.core.query);
+  }
+  getSuggestions(query: string): T[] { return [...(this.core.search?.(query) ?? [])]; }
+  renderSuggestion(item: T, el: HTMLElement): void {
+    const detail = this.core.detail?.(item);
+    if (detail === undefined) { el.setText(this.core.itemText(item)); return; }
+    renderRow(el, (title) => { title.setText(this.core.itemText(item)); }, detail);
+  }
+  onChooseSuggestion(item: T): void { this.done(item); }
+  onClose(): void {
+    super.onClose();
+    cancelLater(this.done);
   }
 }
 
 function openPick<T>(app: App, core: PickCore<T>): Promise<T | null> {
-  return new Promise((resolve) => { new PickModal(app, core, resolve).open(); });
+  return new Promise((resolve) => {
+    const modal = core.search ? new SearchModal(app, core, resolve) : new PickModal(app, core, resolve);
+    modal.open();
+  });
+}
+
+export interface PickItemOptions<T> {
+  /** A list, searched fuzzily over `itemText`, or a function of the search text that returns the rows to show (own filter, a fixed first
+   *  row such as "New …", a list that depends on the text). */
+  items: readonly T[] | ((query: string) => readonly T[]);
+  itemText: (item: T) => string;
+  /** A second line under the text, in Obsidian's own two-line suggestion layout; `undefined` leaves the row single-line. */
+  detail?: (item: T) => string | undefined;
+  /** Required: what is being picked differs from caller to caller. */
+  placeholder: string;
+  /** The line when nothing matches (Obsidian's default otherwise; a capped list says so here). */
+  emptyText?: string;
+  /** Seeds the search field. */
+  query?: string;
+  instructions?: { command: string; purpose: string }[];
+}
+
+/** Lets the user pick one of any list behind a promise: the item, or `null` when the dialog is closed (Escape, click outside). The sibling
+ *  of `pickNote`/`pickFolder` for every other list; same trap and same answer as there (`onClose` runs before the choice).
+ *
+ *  Carriers (read, not converted): vault-crews `obsidian/app.ts` (team picker), vault-retrieval `reformat_picker`, calendar-notes (contact,
+ *  collection, profile kind, template, sender), settings-assistant `export-state`, finance-ledger `csvVersions`, mailstone test-mail
+ *  sender (whose own `onClose` answered `null` before the choice arrived), pseudonymizer (owner with a fixed first row, person with a second
+ *  line), slide-deck `insert-slot` (second line), json-editor go-to-path (capped list with its own empty line). Their differences:
+ *  - **Fuzzy or substring:** a list is searched fuzzily; a function keeps the caller's own filter (pseudonymizer person fields, the fixed
+ *    first row, json-editor's capped path list).
+ *  - **Cancel after a tick, a microtask or at once:** one behaviour (`setTimeout 0`); "at once" was the bug. */
+export function pickItem<T>(app: App, options: PickItemOptions<T>): Promise<T | null> {
+  const { items } = options;
+  const { itemText, detail, placeholder, emptyText, query, instructions } = options;
+  const core: PickCore<T> = typeof items === "function"
+    ? { items: () => [], search: items, itemText, detail, placeholder, emptyText, query, instructions }
+    : { items: () => [...items], itemText, detail, placeholder, emptyText, query, instructions };
+  return openPick(app, core);
 }
 
 /** Opens the fuzzy dialog over the files of `options`; resolves with the picked file or `null` on cancel. See the module comment. */

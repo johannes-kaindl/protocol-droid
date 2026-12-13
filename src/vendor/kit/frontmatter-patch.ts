@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter-patch.ts — eigene Frontmatter-Felder setzen, fremde Zeilen byte-gleich lassen. Kein obsidian-Import.
 //
 // Zusammengeführt aus zwei unabhängigen Fassungen desselben Vorgangs (Diachronic wäre die dritte):
@@ -51,7 +51,8 @@
 //   (1) Im gefundenen Block beginnt eine Zeile auf Spalte 0 mit `---` (`---x`, `----`, `--- b`, auch `---` plus Leerraum; der schließende Zaun selbst steht nicht im Block): der Cache schließt den Block an dieser Zeile, `getFrontMatterInfo` erst am echten Zaun,
 //       ein geschriebener Schlüssel stünde hinter dem Ende, das die Eigenschaften-Ansicht sieht.
 //   (2) Eine Zeile auf Spalte 0 gehört keinem Schlüssel (kein Schlüssel, Kommentar, Leerzeile oder Fortsetzung, deren Ende der Leser bestimmt hat): der Block ist kein Mapping (Fließtext zwischen zwei Trennlinien, `...`). Ein Block nur aus Leerzeilen und Kommentaren bleibt beschreibbar.
-//   (3) Der Text beginnt mit einem BOM, direkt dahinter eine Zaunzeile `---` samt Zeilenende: `getFrontMatterInfo` sieht keinen Block, der Cache liest den BOM mit; `create: true` schriebe einen zweiten Block VOR den alten. Ein BOM ohne Zaun dahinter bleibt wie vorher (kein Block, mit `create` kommt der Block davor).
+//   (3) Der Text beginnt mit einem BOM, direkt dahinter eine Zaunzeile `---` samt Zeilenende: `getFrontMatterInfo` sieht keinen Block, der Cache liest den BOM mit; `create: true` schriebe einen zweiten Block VOR den alten. Ein BOM ohne Zaun dahinter ist kein Block; mit `create` steht der neue Block am Dateianfang und das BOM ENTFÄLLT (Welle 47): davor stehen gelassen landete es in der ersten
+//       Textzeile, wieder vor den Block gesetzt machte es eine Notiz, deren Block Obsidians `processFrontMatter` nicht erkennt und deshalb verdoppelt (`vault.read` streicht das BOM, `adapter.read` nicht; gemessen 2026-12-13, Obsidian 1.15.1).
 //
 // VERWEIGERT, WO OBSIDIAN DEN BLOCK NICHT LIEST, UND FREIGEGEBEN, WO ER IHN LIEST (Welle 35, Paket 4 C; gemessen 2026-11-15, Obsidian 1.15.1, Pilot `frontmatter-leser` Teil D, zwei Läufe, Rohzeilen im Bericht kitw3). Regel (Vertrag): `patchFrontmatter` schreibt genau dann, wenn BEIDE Leser den Block lesen
 // (`metadataCache` und Eigenschaften-Ansicht liefern den erwarteten Schlüsselsatz); liest einer ihn nicht, ist die Antwort `unparseable` für jede Operation und der Text bleibt unberührt. js-yaml ist dafür kein Maßstab (es liest f4 und f6, Obsidian nicht). Die Formen:
@@ -68,6 +69,7 @@
 // Diese Datei muss unter `noUncheckedIndexedAccess` fehlerfrei sein — siehe npm-Skript `check:index-strict`.
 
 import { isRecord } from "../code-kit/is-record";
+import { detectEol } from "../code-kit/text-window";
 import { locateFrontmatter, quoteScalar, serializeFrontmatter, type FmValue } from "./frontmatter";
 
 /**
@@ -287,11 +289,12 @@ function readDoc(text: string): { doc: Doc; bodyFrom: number } | null {
   const span = locateFrontmatter(text);
   if (!span) return null;
   if (span.empty) {
-    return { doc: { open: span.open, close: span.close, lines: [], entries: new Map(), eol: span.open.includes("\r\n") ? "\r\n" : "\n", empty: true }, bodyFrom: span.bodyFrom };
+    return { doc: { open: span.open, close: span.close, lines: [], entries: new Map(), eol: detectEol(span.open), empty: true }, bodyFrom: span.bodyFrom };
   }
   const lines = span.raw.split(/\r?\n/);
   return {
-    doc: { open: span.open, close: span.close, lines, entries: scanEntries(lines), eol: span.raw.includes("\r\n") || span.open.includes("\r\n") ? "\r\n" : "\n", empty: false },
+    // `open` endet auf `\n`, an der Naht zu `raw` entsteht also kein neues `\r\n`.
+    doc: { open: span.open, close: span.close, lines, entries: scanEntries(lines), eol: detectEol(span.open + span.raw), empty: false },
     bodyFrom: span.bodyFrom,
   };
 }
@@ -431,15 +434,16 @@ export function patchFrontmatter(text: string, spec: FrontmatterPatchSpec): Fron
   if (/^\uFEFF---\r?\n/.test(text)) return { ok: false, reason: "unparseable" };
   const read = readDoc(text);
   if (!read) {
+    const rest = text.replace(/^\uFEFF/, "");
     // Beginnt der Text mit einem Zaun, der nie schließt, ist das kein „Notiz ohne Block“, sondern ein Block, den wir nicht lesen können.
-    if (text.startsWith("---")) return { ok: false, reason: "unparseable" };
+    if (rest.startsWith("---")) return { ok: false, reason: "unparseable" };
     if (!spec.create) return { ok: true, content: text, changed: false };
     const writes = collect(setEntries, ensureEntries, () => false, spec.onlyExisting === true);
     if (writes.length === 0) return { ok: true, content: text, changed: false };
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const eol = detectEol(text);
     // Jeder Eintrag über `keyLines`, damit ein Literal hier denselben Weg nimmt wie in einem vorhandenen Block.
     const block = ["---", ...writes.flatMap(([k, v]) => keyLines(k, v, spec.listStyle)), "---", ""].join(eol);
-    return { ok: true, content: `${block}${text}`, changed: true };
+    return { ok: true, content: `${block}${rest}`, changed: true };
   }
 
   const { doc, bodyFrom } = read;
@@ -511,7 +515,7 @@ export type InsertBlockResult =
 
 /**
  * Fügt einer Notiz einen fertigen YAML-Block (verschachteltes Mapping, Liste, Mapping in Liste) unter EINEM neuen Schlüssel an (Welle 36, h2c, Bestellung 23; Anlass hypertext-exporter: `processFrontMatter` formt den ganzen Block um,
- * `patchFrontmatter` kennt keine verschachtelten Werte). Jede andere Zeile, der Text hinter dem Block und das Zeilenende bleiben byte-gleich; der Block kommt ans Ende des Frontmatters. Wirft nie.
+ * `patchFrontmatter` kennt keine verschachtelten Werte). Jede andere Zeile, der Text hinter dem Block und das Zeilenende bleiben byte-gleich; der Block kommt ans Ende des Frontmatters. Ausnahme: ohne Block entfällt ein führendes BOM (Regel (3) im Kopf). Wirft nie.
  *
  * `body` sind die Zeilen UNTER dem Schlüssel, jede Zeile mit Inhalt um mindestens ein Leerzeichen eingerückt (die Einrückung bestimmt der Aufrufer, sie bleibt wie übergeben); Zeilenenden in `body` (`\n` oder `\r\n`) werden
  * auf das Zeilenende des Blocks gebracht, führende und endende Leerzeilen entfallen. Ohne Block in der Notiz entsteht einer (wie `create: true` in `patchFrontmatter`).
@@ -536,11 +540,12 @@ export function insertFrontmatterBlock(text: string, key: string, body: string):
   if (/^\uFEFF---\r?\n/.test(text)) return { ok: false, reason: "unparseable" };
   const read = readDoc(text);
   if (!read) {
-    if (text.startsWith("---")) return { ok: false, reason: "unparseable" };
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const rest = text.replace(/^\uFEFF/, "");
+    if (rest.startsWith("---")) return { ok: false, reason: "unparseable" };
+    const eol = detectEol(text);
     const lines = [`${key}:`, ...bodyLines];
     if (!insertedAsOne(lines, 0, [])) return { ok: false, reason: "invalid-block", key };
-    return { ok: true, content: ["---", ...lines, "---", ""].join(eol) + text, changed: true };
+    return { ok: true, content: ["---", ...lines, "---", ""].join(eol) + rest, changed: true };
   }
   const { doc, bodyFrom } = read;
   if (!doc.empty && !writableBlock(doc.lines)) return { ok: false, reason: "unparseable" };

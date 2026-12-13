@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/engine-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/engine-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Engine-Host (Plan 2, Aufgabe 3): hält den einen pd-worker, prüft die Assets vor dem ersten Start gegen SHA-256
 // und übersetzt Worker-Nachrichten in Promises/Fortschritt. Muster: audio-interface/src/obsidian/engines/piper-engine.ts.
 // Worker, Store und Uhr sind injiziert, damit alles Node-testbar bleibt.

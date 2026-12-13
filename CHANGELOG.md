@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Percent-encoded links in a meeting note (`audio`, `transcript`) and Markdown links in `audio` are found.
+
 ## [0.9.1] — 2026-12-10
 
 ### Changed

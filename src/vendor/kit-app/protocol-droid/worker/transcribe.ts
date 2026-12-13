@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/worker/transcribe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/worker/transcribe.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Spracherkennung im Worker (Plan 2, Aufgabe 9): Whisper über die Pipeline `automatic-speech-recognition` von transformers.js. Die Modelldateien kommen aus dem
 // Speicher-Cache des Workers (vom Host nach der Prüfsumme geschickt), nie aus dem Netz. Das Audio wird in Stücken von 30 s mit 5 s Überlappung je Seite
 // gelesen (`chunk_length_s`, `stride_length_s`); die Zeiten liegen danach auf der Achse des ganzen Audios.

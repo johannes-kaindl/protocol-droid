@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`protocol-droid:<name>`), under the contract of the kit (`cli-actions`).
 // All of them only read. Each translates parameters into the call the surface makes and the result into an answer; the work itself is in
 // `meetings-host.ts`, `main.ts` (search for unfinished recordings) and `core/`. The answers are English and do not go through the plugin's i18n.

@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { t, type StringKey } from "../strings";
+import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
 import type { EngineHost } from "./engine-host";
 import { runStage1, type Stage1Deps, type Stage1Progress, type Stage1Result } from "./stage1";
 import type { JobState } from "./transcribe-jobs";
@@ -37,7 +38,10 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
     writeText: (p, text) => writeNewFile(adapter, p, text),
     frontmatter: (n) => ({ ...(app.metadataCache.getCache(n.path)?.frontmatter ?? {}) }),
     patchFrontmatter: (n, patch) => env.notes.updateFrontmatter(n.path, patch),
-    resolveLink: (link, from) => app.metadataCache.getFirstLinkpathDest(link, from.path)?.path ?? null,
+    resolveLink: (link, from) => {
+      const found = resolveLinkTarget(app, link, from.path);
+      return found.ok ? found.file.path : null;
+    },
     createContext: (c, n, r) => new OfflineAudioContext(c, n, r),
     settings: () => {
       const s = env.settings();

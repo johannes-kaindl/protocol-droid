@@ -1,7 +1,9 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Platform, type App } from "obsidian";
 import { meetingRows, requiredSets, type MeetingRow, type TranscribeContext } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";
+import { parseLinkTarget } from "../../../kit/link-target";
+import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
 import { t } from "../strings";
 import { isRecordingState, stage1ResultText } from "./stage1-ui";
 import type { MeetingsHost } from "./meetings-panel";
@@ -38,10 +40,13 @@ export function transcribeContext(env: Pick<MeetingsHostEnv, "settings" | "model
 export async function findTranscriptPath(app: App, notePath: string): Promise<string | null> {
   const fm = app.metadataCache.getCache(notePath)?.frontmatter;
   const raw: unknown = fm?.["transcript"];
-  const link = typeof raw === "string" ? /^\s*\[\[([^\]|#]+)/.exec(raw)?.[1]?.trim() : undefined;
+  // Nur ein Wikilink zählt, wie Stufe 1 ihn schreibt.
+  const link = typeof raw === "string" && parseLinkTarget(raw)?.syntax === "wikilink" ? resolveLinkTarget(app, raw, notePath) : null;
+  const linked = link === null ? null : link.ok ? link.file.path : link.target?.path;
   const folder = notePath.slice(0, Math.max(0, notePath.lastIndexOf("/")));
   const candidates = [
-    ...(link === undefined ? [] : [app.metadataCache.getFirstLinkpathDest(link, notePath)?.path ?? link]),
+    // `[[#Abschnitt]]` löst auf die Notiz selbst auf; die ist kein Transkript.
+    ...(linked && linked !== notePath ? [linked] : []),
     folder === "" ? "transkript.json" : `${folder}/transkript.json`,
   ];
   for (const path of candidates) {

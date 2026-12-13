@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/core/recording-log.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/recording-log.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isPlainObject } from "../../../code-kit/settings_schema";
 import type { JournalEventKind } from "../../../code-kit/chunk-journal";
 

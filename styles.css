@@ -209,6 +209,8 @@ button.okit-hub-more.is-hidden { display: none; }
 /* ── MODEL_ROW_CSS (src/vendor/kit-obsidian/model-row.ts) ── */
 .okit-model-row .setting-item-control { flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); }
 .okit-model-row-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; }
+/* Der Status bleibt in einer Zeile: „Not downloaded“ brach im Einstellungsfenster um (1.15.1). */
+.okit-model-row-status { white-space: nowrap; }
 .okit-model-row-detail { font-size: var(--font-ui-small); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .okit-model-row-bar { width: 8em; max-width: 100%; height: var(--size-4-2); }
 .okit-model-row-error { flex-basis: 100%; text-align: right; font-size: var(--font-ui-small); color: var(--text-error); overflow-wrap: anywhere; }
@@ -225,6 +227,8 @@ button.okit-hub-more.is-hidden { display: none; }
 }
 /* Eigene Zeilen im Block stehen schon eingerückt: ihr seitlicher Abstand entfällt, auch in einer Hülle. */
 .setting-group .okit-setting-body:not(.setting-item) > * { --setting-items-padding-x: 0px; }
+/* Eine Überschrift (setHeading) rückt Obsidian mit eigenem seitlichem Innenabstand ein, nicht über die Variable oben: ohne diese Regel stünde sie doppelt eingerückt (gemessen 318 statt 302 px, llm-endpoint-manager). */
+.setting-group .okit-setting-body:not(.setting-item) .setting-item.setting-item-heading { padding-inline: 0; }
 /* Anderer Inhalt bekommt oben und unten den Zeilenabstand; steht vorn oder hinten eine eigene Zeile, bringt sie ihn mit. */
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) { margin-top: var(--setting-items-padding-y); }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) { margin-bottom: var(--setting-items-padding-y); }

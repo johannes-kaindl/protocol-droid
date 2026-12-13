@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.146.0",
-  "sha": "788eee3",
+  "version": "0.152.0",
+  "sha": "ba792f8",
   "vendored": "diarize.ts, live.ts, network-guard-install.ts, pd-worker.ts, transcribe.ts, vad.ts",
   "license": "AGPL-3.0-or-later"
 }

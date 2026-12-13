@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.146.0"
+      "ref": "0.152.0"
     },
     "code-kit": {
-      "ref": "0.121.0"
+      "ref": "0.124.0"
     }
   },
   "targets": [
@@ -49,7 +49,13 @@
         "debounce",
         "asset-bytes",
         "answer-retry",
-        "bytes-hex"
+        "bytes-hex",
+        "capabilities",
+        "data-url",
+        "reasoning",
+        "sampling-profiles",
+        "text-window",
+        "think-splitter"
       ]
     },
     {

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/core/meeting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/meeting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { buildFilename, sanitizeFilename } from "../../../code-kit/filename-template";
 import { localDate, localParts, localTime } from "../../../code-kit/local-stamp";
 import { wrapZone, type ZoneMarkers } from "../../../code-kit/marker-zone";

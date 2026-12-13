@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/obsidian/model-row.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/obsidian/model-row.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
@@ -279,6 +279,8 @@ export function buildModelRow(containerEl: HTMLElement, opts: ModelRowOptions): 
 export const MODEL_ROW_CSS = `
 .okit-model-row .setting-item-control { flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); }
 .okit-model-row-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; }
+/* Der Status bleibt in einer Zeile: „Not downloaded“ brach im Einstellungsfenster um (1.15.1). */
+.okit-model-row-status { white-space: nowrap; }
 .okit-model-row-detail { font-size: var(--font-ui-small); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .okit-model-row-bar { width: 8em; max-width: 100%; height: var(--size-4-2); }
 .okit-model-row-error { flex-basis: 100%; text-align: right; font-size: var(--font-ui-small); color: var(--text-error); overflow-wrap: anywhere; }

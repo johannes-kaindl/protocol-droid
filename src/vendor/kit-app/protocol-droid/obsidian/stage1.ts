@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { OfflineContextLike } from "../../../code-kit/decode-audio";
 import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../../../code-kit/diarization";
 import { filterBySpeech, speechRegions, type SpeechRegion } from "../../../code-kit/speech-regions";
@@ -12,6 +12,7 @@ import type { WorkerProgress } from "../core/worker-protocol";
 import { AudioDecodeError, readMeetingAudio, type MeetingAudio } from "./audio-input";
 import type { EngineHost } from "./engine-host";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
+import { parseLinkTarget } from "../../../kit/link-target";
 
 /** Stufe 1 (Plan 2, Aufgabe 9): aus den Audiodateien einer Besprechung ein `transkript.json` mit Sprechern, Zeiten, Pausen, Unterbrechungen und Qualitätsbefunden.
  *  Importiert `obsidian` nicht; Vault, Engine und Uhr kommen über `Stage1Deps`. Überschreibt nie (`nextTranscriptName`). */
@@ -33,7 +34,7 @@ export interface Stage1Deps {
   writeText(path: string, text: string): Promise<void>;
   frontmatter(note: NoteHandle): Record<string, unknown>;
   patchFrontmatter(note: NoteHandle, patch: Record<string, unknown>): Promise<void>;
-  /** `metadataCache.getFirstLinkpathDest`: Pfad der verlinkten Datei oder `null`. */
+  /** Pfad der verlinkten Datei, aufgelöst wie von Obsidian (`resolveLinkTarget`), oder `null`. */
   resolveLink(link: string, from: NoteHandle): string | null;
   createContext: (channels: number, length: number, sampleRate: number) => OfflineContextLike;
   settings(): { meetingLanguage: "de" | "en" | "auto"; asrModel: AssetSetId };
@@ -44,11 +45,10 @@ export interface Stage1Deps {
 export type Stage1Result = { transcriptPath: string } | { error: Stage1Error; detail: string };
 
 
-/** `[[Pfad|Anzeige]]` oder `[[Pfad#Anker]]` → Pfad. */
+/** Der Pfad eines `audio`-Eintrags (Wikilink, Markdown-Link oder bloßer Pfad), ohne Anzeige und Anker. */
 function linkTarget(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const m = /^\s*\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]\s*$/.exec(raw);
-  return m?.[1]?.trim() ?? (raw.trim() === "" ? null : raw.trim());
+  return parseLinkTarget(raw)?.path || null;
 }
 
 /** Die Audiodateien in Reihenfolge: zuerst über `aufnahme.json` im Ordner der Notiz (überlebt Umbenennen der Notiz), liegt die Datei dort nicht mehr (verschoben),

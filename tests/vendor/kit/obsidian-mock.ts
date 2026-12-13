@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.146.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.152.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -110,6 +110,8 @@ export function makeFakeEl(tagName = "DIV"): any {
 
   const el: any = {
     children,
+    /** Wie ein Knoten ohne Dokument. Der Wächter aus code-kit (`emptiedForObjects`, ab 0.122.0) liest `ownerDocument.defaultView` und wirft bei `undefined`. */
+    ownerDocument: null,
     style,
     dataset: {} as Record<string, string>,
     className: "",
@@ -511,6 +513,16 @@ export class PluginSettingTab {
   hide(): void {}
 }
 
+/** Basis einer Unterseite (`page`-Fabrik eines Einstellungs-Tabs, seit 1.13). Der Mock zeichnet nichts: ein Test ruft `display()` selbst und liest `containerEl`. */
+export class SettingPage {
+  rootEl: any = makeFakeEl();
+  titlebarEl: any = makeFakeEl();
+  containerEl: any = makeFakeEl();
+  title = "";
+  display(): void {}
+  hide(): void {}
+}
+
 // ---------------------------------------------------------------------------
 // Setting: chainable; every add* INVOKES its callback with a chainable
 // component (powerful superset over kuro/markdown which skipped the call).
@@ -868,12 +880,19 @@ export class Menu {
 // ---------------------------------------------------------------------------
 // Free functions & consts.
 // ---------------------------------------------------------------------------
+/** Wie Obsidian: Titel einer Fuzzy-Zeile mit hervorgehobenen Treffern. Der Stub setzt nur den Text. */
+export function renderResults(el: any, text: string, _result: unknown, _offset?: number): void {
+  el.setText(text);
+}
+
 export function setIcon(el: any, iconId: string): void {
   if (!el) return;
   if (el.dataset) el.dataset.icon = iconId;
   el.setAttribute?.("data-icon", iconId);
 }
+/** Das echte Obsidian schreibt `aria-label` (gemessen an 1.15.1); `data-tooltip` ist eine Zutat des Mocks, die bestehende Tests lesen. */
 export function setTooltip(el: any, tooltip: string): void {
+  el.setAttribute?.("aria-label", tooltip);
   el.setAttribute?.("data-tooltip", tooltip);
 }
 let mockLanguage = "en";
@@ -977,7 +996,8 @@ export function normalizePath(path: string): string {
     .replace(/^\/+/, "")   // seit 0.61.1 wie Obsidian: „/a“ → „a“ (vorher blieb der führende Schrägstrich)
     .replace(/^\.\//, "")
     .replace(/\/$/, "")
-    .trim();
+    .trim()
+    .normalize("NFC"); // wie Obsidian
   return out === "" ? "/" : out;
 }
 export function setCssStyles(el: any, styles: Record<string, any>): void {
