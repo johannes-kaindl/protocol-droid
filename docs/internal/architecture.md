@@ -52,5 +52,5 @@ Ein Release fährt der Master (CORE-AGENT-14): Forgejo ist `origin`, GitHub (pri
 
 ## Wo der Arbeitsstand liegt
 
-- Spec, Pläne, Messberichte und Tasks im Coding-Cockpit (`$CODING_COCKPIT_VAULT/25_Coding/protocol-droid/`: `_SDD/`, `_Log/`, `_Tasks/`, Handover-Note), CORE-META-14.
+- Spec, Pläne, Messberichte und Tasks im Coding-Cockpit (`$CODING_COCKPIT_VAULT/25_Coding/obsidian-plugins/protocol-droid/`: `_SDD/`, `_Log/`, `_Tasks/`, Handover-Note), CORE-META-14.
 - Das Ausführungs-Ledger von Plan 2 (Aufträge, Handoffs, Prüferberichte P1 bis P6, `progress.md`) liegt git-ignoriert unter `.superpowers/sdd/2026-11-03-plan-2-transkript/`, nur im Checkout auf dem M5.
