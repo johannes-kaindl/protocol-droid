@@ -1,4 +1,4 @@
-// Release-Fakten dieses Plugins: wo die Release-Assets liegen und an welchem Release. Das Release-Werkzeug des Dachs (`../../tools/release/lib/asset-manifest.mjs`)
+// Release-Fakten dieses Plugins: wo die Release-Assets liegen und an welchem Release. Das Release-Werkzeug des Dachs (`../tools/release/lib/asset-manifest.mjs`)
 // liest diese beiden Konstanten hier, `mountProtocolDroid` bekommt sie aus `main.ts`. Alles Übrige am Engine-Manifest (Modelle, Vorgaben, Mengen) liegt in der App
 // (`src/vendor/kit-app/protocol-droid/core/engine-manifest.ts`); Größen und Prüfsummen schreibt `npm run assets` nach `engine-manifest.generated.ts`.
 

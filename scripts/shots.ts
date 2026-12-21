@@ -22,10 +22,10 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cwd } from "node:process";
 
-import { parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, clearNotices, pollUntil, requireUntil, requireVisible, schliesseEinstellungen } from "../../../tools/obsidian-cdp/cdp.js";
-import { boxOf, capture, setWindowSize, withMetrics, writeShot, type Rect } from "../../../tools/obsidian-cdp/shot.js";
-import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+import { parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
+import { Cdp, attachTo, bereiteInstanzVor, clearNotices, pollUntil, requireUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { boxOf, capture, setWindowSize, withMetrics, writeShot, type Rect } from "../../tools/obsidian-cdp/shot.js";
+import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
 
 const REPO_NAME = "protocol-droid";
 const PLUGIN_ID = "protocol-droid";

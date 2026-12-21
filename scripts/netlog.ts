@@ -1,6 +1,6 @@
 /** Netz-Protokoll über die CDP-Brücke (`tools/obsidian-cdp/`) mit Sitzungen (Workers inklusive); Messtreiber und GUI-Smoke teilen es. */
 
-import { Cdp } from "../../../tools/obsidian-cdp/cdp.js";
+import { Cdp } from "../../tools/obsidian-cdp/cdp.js";
 
 export interface NetEintrag { sitzung: string; art: string; url: string; methode: string; zeit: number }
 

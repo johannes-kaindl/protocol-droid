@@ -14,7 +14,7 @@
  *
  *   export REPO=protocol-droid PORT=9394 BILDER=<ordner> EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=$PWD/fixtures/smoke/signal.wav --disable-features=AudioServiceSandbox"
  *   python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label protocol-droid --intent "GUI-Smoke" --exclusive focus --port 9394 --ttl 900 --warten 540 \
- *     && ../../tools/obsidian-cdp/messlauf.sh
+ *     && ../tools/obsidian-cdp/messlauf.sh
  *
  * Flags: `--port` (Pflicht), `--setup` (Staging-Vault bauen), `--bilder <ordner>` (Screenshots).
  * Bilanz: `createBilanz` mit Soll-Liste `PUNKTE` als Nenner. Exit 1 bei Rot ODER „nichts gemessen“, Exit 2 bei Abbruch.
@@ -25,11 +25,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
-import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, clearNotices, clickReal, ladePluginNeu, pollUntil, requireVisible, schliesseEinstellungen } from "../../../tools/obsidian-cdp/cdp.js";
-import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
-import { optOutPflicht } from "../../../tools/obsidian-cdp/pflichtpunkte.js";
-import { capture, setWindowSize } from "../../../tools/obsidian-cdp/shot.js";
+import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
+import { Cdp, attachTo, bereiteInstanzVor, clearNotices, clickReal, ladePluginNeu, pollUntil, requireVisible, schliesseEinstellungen } from "../../tools/obsidian-cdp/cdp.js";
+import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
+import { optOutPflicht } from "../../tools/obsidian-cdp/pflichtpunkte.js";
+import { capture, setWindowSize } from "../../tools/obsidian-cdp/shot.js";
 import { starteServer } from "./asset-server.js";
 import { NetLog } from "./netlog.js";
 
