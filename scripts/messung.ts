@@ -52,7 +52,7 @@
  *
  *   REPO=protocol-droid PORT=9395 SMOKE_ARGS="--messung ladeprobe" \
  *     python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label protocol-droid --intent "Ladeprobe" --exclusive focus --port 9395 --ttl 600 --warten 540 \
- *     && ../tools/obsidian-cdp/messlauf.sh
+ *     && ../../tools/obsidian-cdp/messlauf.sh
  *
  * `gui-smoke.ts` übergibt bei `--messung <modus>` an diesen Treiber (`npm run messung -- --modus <modus> --port <port>`).
  *
@@ -67,9 +67,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cwd } from "node:process";
 
-import { createBilanz, parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
-import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../tools/obsidian-cdp/cdp.js";
-import { requireEigenerBuild } from "../../tools/obsidian-cdp/vault.js";
+import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
+import { Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../../tools/obsidian-cdp/cdp.js";
+import { requireEigenerBuild } from "../../../tools/obsidian-cdp/vault.js";
 import { speakerTimeAccuracy, type ScoredTurn } from "../src/vendor/code-kit/diarization-score.js";
 import { ASR_MODELS, DEFAULT_DIARIZE, type AsrModel } from "../src/vendor/kit-app/protocol-droid/core/engine-manifest.js";
 import { starteServer } from "./asset-server.js";

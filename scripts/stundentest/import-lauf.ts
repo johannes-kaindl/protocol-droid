@@ -11,16 +11,16 @@
  *   export REPO=protocol-droid-w38 VAULT=protocol-droid PORT=<port> RUNNER=stundentest:import LAUF_FRIST=7200 \
  *     SMOKE_ARGS="--audio <ST1.wav> --wahrheit <ST1.truth.json> --aus <ordner> --modell asr-large-v3-turbo" \
  *     && python3 ~/.claude/hooks/obsidian-cdp-lock.py acquire --label protocol-droid --intent "Stundentest Import" --exclusive all --port <port> --ttl 7800 --warten 540 \
- *     && ../tools/obsidian-cdp/messlauf.sh
+ *     && ../../tools/obsidian-cdp/messlauf.sh
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { cwd } from "node:process";
 
-import { createBilanz, parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
-import { type Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../../tools/obsidian-cdp/cdp.js";
-import { requireEigenerBuild } from "../../../tools/obsidian-cdp/vault.js";
+import { createBilanz, parseArgs, runDriver } from "../../../../tools/obsidian-cdp/bilanz.js";
+import { type Cdp, attachTo, bereiteInstanzVor, requireVisible } from "../../../../tools/obsidian-cdp/cdp.js";
+import { requireEigenerBuild } from "../../../../tools/obsidian-cdp/vault.js";
 import { ASR_MODELS } from "../../src/vendor/kit-app/protocol-droid/core/engine-manifest.js";
 import { parseTranscript } from "../../src/vendor/kit-app/protocol-droid/core/transcript.js";
 import { starteServer } from "../asset-server.js";
