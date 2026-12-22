@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Command line action `protocol-droid:recover` (with dry run).
+- A warning in the settings overview while models are missing.
+
 ## [0.9.2] — 2026-12-13
 
 ### Fixed
