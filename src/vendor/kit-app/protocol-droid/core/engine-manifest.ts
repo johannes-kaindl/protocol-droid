@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/engine-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/engine-manifest.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Redaktionelle Seite des Engine-Manifests (Plan 2, Aufgabe 3). Prüfsummen und Größen schreibt `npm run assets` im Plugin nach dessen
 // `src/core/engine-manifest.generated.ts` (nie von Hand); die Release-Basis und `ASSET_RELEASE` stehen in `src/core/engine-manifest.ts` des Plugins
 // (das Release-Werkzeug des Dachs liest sie dort). `mountProtocolDroid` setzt beides mit `setEngineAssets` ein. Muster: App audio-interface.

@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/import-plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/import-plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { isAudioPath } from "../../../code-kit/audio-mime";
 import { splitFileName } from "../../../code-kit/rel-path";
 
 /** Import fertiger Audiodateien: was aus einem Dateinamen und einer Änderungszeit wird. Rein, ohne `obsidian`-Import.
@@ -16,7 +17,7 @@ export interface ImportPlan {
 }
 
 export function isImportExtension(ext: string): ext is ImportExtension {
-  return (IMPORT_EXTENSIONS as readonly string[]).includes(ext);
+  return isAudioPath(`.${ext}`, IMPORT_EXTENSIONS);
 }
 
 export function planImport(fileName: string, modified: Date): ImportPlan | { error: "unsupported"; ext: string } {

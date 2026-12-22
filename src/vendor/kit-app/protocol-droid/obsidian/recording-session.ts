@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/recording-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/recording-session.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createSignal } from "../../../code-kit/typed-emitter";
 import {
   JOURNAL_DIR,
   openJournal,
@@ -157,7 +158,7 @@ export class RecordingSession {
   private startedAt: Date = new Date(0);
   private stoppedAt: Date | null = null;
   private lock: { release(): Promise<void> } | null = null;
-  private readonly listeners = new Set<(v: SessionView) => void>();
+  private readonly changes = createSignal<SessionView>({ onListenerError: (e) => { console.error("protocol-droid: a session subscriber failed", e); } });
   private pending = 0;
   private tail: Promise<void> = Promise.resolve();
   /** Zählt jeden Start und jedes Fortsetzen nach Unterbrechung: ein Öffnungs-Effekt, dessen Epoche überholt ist, gehört zu einem verworfenen Start. */
@@ -175,9 +176,9 @@ export class RecordingSession {
 
   /** Meldet sofort den aktuellen Stand und danach jede Änderung. */
   subscribe(fn: (v: SessionView) => void): () => void {
-    this.listeners.add(fn);
+    const off = this.changes.on(fn);
     try { fn(this.view()); } catch (e) { console.error("protocol-droid: a session subscriber failed", e); }
-    return () => { this.listeners.delete(fn); };
+    return off;
   }
 
   async start(title: string, announced: boolean): Promise<void> {
@@ -358,9 +359,7 @@ export class RecordingSession {
   /** Ein Abonnent, der wirft, darf weder die anderen noch den Ablauf der Sitzung (finalizing!) anhalten; der Fehler bleibt in der Konsole sichtbar (M10). */
   private publish(): void {
     const v = this.view();
-    for (const fn of [...this.listeners]) {
-      try { fn(v); } catch (e) { console.error("protocol-droid: a session subscriber failed", e); }
-    }
+    this.changes.emit(v);
   }
 
   private dispatch(input: SessionInput): Promise<void> {

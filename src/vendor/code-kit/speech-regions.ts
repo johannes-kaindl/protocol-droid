@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/speech-regions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/speech-regions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), shaped by protocol-droid (speech/pause decisions from a VAD model's frame probabilities).
 
 export interface SpeechRegion {

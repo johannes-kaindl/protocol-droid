@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/session-machine.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/session-machine.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { JournalEventKind } from "../../../code-kit/chunk-journal";
 
 /** Reiner Zustandsautomat der Aufnahme: kennt keine APIs, nur Eingaben und Effekte. Task 9 verdrahtet ihn mit Rekorder, Journal und Vault.

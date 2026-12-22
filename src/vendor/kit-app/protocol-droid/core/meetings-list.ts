@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/meetings-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/meetings-list.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { baseName } from "../../../code-kit/rel-path";
 import { isInFolder } from "../../../code-kit/folder-scope";
 import type { AssetSetId } from "./engine-manifest";
 
@@ -28,7 +29,7 @@ function inFolder(path: string, root: string): boolean {
 function rowOf(entry: MeetingEntry): MeetingRow | null {
   const fm = entry.frontmatter;
   if (fm === undefined || fm["type"] !== "meeting") return null;
-  const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+  const name = baseName(entry.path);
   const duration = fm["duration_min"];
   const transcribed = fm["pd_stage"] === "transcribed" || (typeof fm["transcript"] === "string" && fm["transcript"] !== "");
   return {

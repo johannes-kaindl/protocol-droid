@@ -1,4 +1,6 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { vaultDirname } from "../../../kit/vault-path";
+import { noteName } from "../../../code-kit/rel-path";
 import { normalizePath, type App } from "obsidian";
 import { createNote } from "../../../kit-obsidian/create-note";
 import { safeFileName } from "../../../kit-obsidian/safe-file-name";
@@ -38,8 +40,7 @@ export function vaultNotes(app: App): {
     async createNote(path, frontmatter, body) {
       // Kit-Baustein „Notiz anlegen“: Name nach der Dateinamen-Richtlinie (filename-sanitizer, sonst Kit), Elternordner, ein belegter Name wird ` 2`.
       const p = normalizePath(path);
-      const cut = p.lastIndexOf("/");
-      const r = await createNote(app, { folder: cut < 0 ? "" : p.slice(0, cut), name: p.slice(cut + 1).replace(/\.md$/, ""), content: body, caller: CALLER });
+      const r = await createNote(app, { folder: vaultDirname(p), name: noteName(p), content: body, caller: CALLER });
       if (!r.ok) throw new Error(`note could not be created: ${path} (${r.message})`);
       const file = r.file;
       await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {

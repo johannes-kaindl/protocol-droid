@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/session-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/session-notices.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice } from "obsidian";
 import { t } from "../strings";
 import { errorText } from "./recording-panel";
 import type { RecordingSession } from "./recording-session";
 import { isRecordingState } from "./stage1-ui";
 import type { SessionState } from "../core/session-machine";
-import type { JobState } from "./transcribe-jobs";
+import type { JobState } from "./stage1";
 
 interface Shown { hide(): void }
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/live-vad.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/live-vad.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { WorkerResponse } from "../core/worker-protocol";
 import type { EngineHost } from "./engine-host";
 import type { LiveText } from "./live-text";

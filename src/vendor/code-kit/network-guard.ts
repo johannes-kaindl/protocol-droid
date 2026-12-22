@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/web/network-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/web/network-guard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), lifted out of protocol-droid (`worker/network-guard.ts`, Plan 2 task 3; spec: network access is honest and happens once,
 // never inside the worker). A web worker that runs a third-party model runtime (transformers.js, ONNX Runtime) must not be able to reach the network
 // by itself: the runtime may fall back to `fetch`, and a compromised model file or dependency could send data out.

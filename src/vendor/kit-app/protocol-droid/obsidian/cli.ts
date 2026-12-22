@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`protocol-droid:<name>`), under the contract of the kit (`cli-actions`).
 // All of them only read. Each translates parameters into the call the surface makes and the result into an answer; the work itself is in
 // `meetings-host.ts`, `main.ts` (search for unfinished recordings) and `core/`. The answers are English and do not go through the plugin's i18n.
 // Starting a recording is not here: it is tied to a promise towards the people in the room, and a CLI call is not their notice.
 import { Platform, type App, type TFile } from "obsidian";
 import { cliTargetNote, type CliAction, type CliCall } from "../../../kit-obsidian/cli-actions";
-import { CliActionError, cliChoiceParam, cliNumberParam, cliStateText, type CliOutcome } from "../../../code-kit/cli-contract";
+import { CliActionError, cliCount, cliChoiceParam, cliNumberParam, cliStateText, type CliOutcome } from "../../../code-kit/cli-contract";
 import { requiredSets, type MeetingRow, type MeetingStage } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";
 import { transcriptLines } from "../core/transcript-view";
@@ -13,7 +13,7 @@ import type { ProtocolDroidSettings } from "./app";
 import { findTranscriptPath, listMeetings } from "./meetings-host";
 import type { ModelsController } from "./models-controller";
 import type { RecordingSession } from "./recording-session";
-import type { TranscribeJobs } from "./transcribe-jobs";
+import type { TranscribeJobs } from "./stage1";
 
 /** What a search for unfinished recordings found, and the recordings folders it could not list. */
 export interface UnfinishedSearch { folders: string[]; unreadable: string[] }
@@ -36,7 +36,6 @@ const MAX_LIMIT = 10000;
 const STAGES: readonly MeetingStage[] = ["recorded", "transcribed"];
 
 const shownFolder = (folder: string): string => cliStateText(folder === "" ? "/" : folder);
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** What `protocol-droid:status` shows: what the plugin is doing and a named list of settings; no device id, no development address. */
 export function cliState(env: CliEnv): Record<string, unknown> {
@@ -50,7 +49,7 @@ export function cliState(env: CliEnv): Record<string, unknown> {
     recording_elapsed_s: Math.floor((session?.elapsedMs() ?? 0) / 1000),
     recording_folder: cliStateText(session?.activeFolder() ?? "none"),
     transcription_running: job !== null,
-    transcription_note: cliStateText(job?.path ?? "none"),
+    transcription_note: cliStateText(job?.key ?? "none"),
     transcription_stage: job?.progress?.stage ?? "none",
     models_ready: missing.length === 0,
     models_missing: cliStateText(missing.join(", ") || "none"),
@@ -85,7 +84,7 @@ function meetings(env: CliEnv, call: CliCall): CliOutcome {
   const shown = all.slice(0, limit);
   const where = root === "" ? "the vault" : root;
   return {
-    summary: `${plural(all.length, stage === "any" ? "meeting" : `${stage} meeting`)} in ${where}${shown.length < all.length ? `, the newest ${shown.length} shown` : ""}.`,
+    summary: `${cliCount(all.length, stage === "any" ? "meeting" : `${stage} meeting`)} in ${where}${shown.length < all.length ? `, the newest ${shown.length} shown` : ""}.`,
     details: shown.map((r) => `${r.date} ${r.start} ${r.stage}${r.durationMin === null ? "" : ` ${r.durationMin} min`} ${r.path}`),
     effect: "none",
     data: { root_folder: root === "" ? "/" : root, stage, total: all.length, shown: shown.length, meetings: shown.map(meetingData) },
@@ -98,7 +97,7 @@ async function unfinished(env: CliEnv): Promise<CliOutcome> {
     throw new CliActionError("failed", `the search is incomplete: ${unreadable.map((r) => r || "/").join(", ")} could not be listed`, "Check that the folder can be read, then run it again.");
   }
   return {
-    summary: folders.length === 0 ? "No unfinished recording was found." : `${plural(folders.length, "unfinished recording")} found.`,
+    summary: folders.length === 0 ? "No unfinished recording was found." : `${cliCount(folders.length, "unfinished recording")} found.`,
     details: [...folders, ...(folders.length > 0 ? ['To recover them, run the command "Recover unfinished recordings" in the app.'] : [])],
     effect: "none",
     data: { count: folders.length, folders },
@@ -124,7 +123,7 @@ async function transcript(call: CliCall): Promise<CliOutcome> {
   const shown = spoken.slice(0, limit);
   const lines = transcriptLines({ segments: shown });
   return {
-    summary: `Transcript of ${note} (${path}): ${plural(spoken.length, "segment")}${shown.length < spoken.length ? `, the first ${shown.length} shown` : ""}.`,
+    summary: `Transcript of ${note} (${path}): ${cliCount(spoken.length, "segment")}${shown.length < spoken.length ? `, the first ${shown.length} shown` : ""}.`,
     details: lines.map((l) => `${l.time} ${l.speaker === null ? "unknown speaker" : `person-${l.speaker}`}: ${l.text}`),
     effect: "none",
     data: {

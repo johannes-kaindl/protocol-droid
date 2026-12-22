@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/pure/frontmatter-patch.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter-patch.ts — eigene Frontmatter-Felder setzen, fremde Zeilen byte-gleich lassen. Kein obsidian-Import.
 //
 // Zusammengeführt aus zwei unabhängigen Fassungen desselben Vorgangs (Diachronic wäre die dritte):
@@ -485,6 +485,106 @@ export function patchFrontmatter(text: string, spec: FrontmatterPatchSpec): Fron
   const leerNachRemove = !doc.empty && out.length === 0;
   const content = `${doc.open}${raw}${leerNachRemove ? doc.close.replace(/^\r?\n/, "") : doc.close}${text.slice(bodyFrom)}`;
   return { ok: true, content, changed: content !== text };
+}
+
+export type FrontmatterListAppendResult =
+  | { ok: true; content: string; changed: boolean }
+  | { ok: false; reason: "unparseable" | "block-scalar" | "not-a-list" | "invalid-key" };
+
+const LIST_ITEM_RE = /^([ \t]*)-(?:[ \t]+(.*))?$/;
+
+function unquoted(raw: string): string {
+  const s = raw.trim();
+  if (s.length < 2 || !s.endsWith(s[0] ?? "")) return s;
+  if (s[0] === "'") return s.slice(1, -1).replace(/''/g, "'");
+  if (s[0] !== '"') return s;
+  try { return JSON.parse(s) as string; } catch { return s.slice(1, -1); }
+}
+
+/** Zerlegt eine Zeile in ihren Wert ohne Zeilenkommentar (`value`), den Kommentar samt Leerraum davor (`comment`) und, bei einer Flow-Liste, ihre Einträge (`items`). Kommas und `#` in Quotes oder Klammern zählen nicht. */
+function splitLine(s: string): { value: string; comment: string; items: string[] } {
+  const items: string[] = [];
+  let depth = 0;
+  let from = 1;
+  let p = 0;
+  while (p < s.length) {
+    const ch = s[p] ?? "";
+    if (ch === "#" && (p === 0 || s[p - 1] === " " || s[p - 1] === "\t")) break;
+    if ((ch === '"' || ch === "'") && tokenStart(s, p)) {
+      const end = skipQuoted([s], { ln: 0, s, p: p + 1 }, ch);
+      if (end) { p = end.p; continue; }
+    }
+    if (ch === "[" || ch === "{") depth++;
+    else if (ch === "]" || ch === "}") { depth--; if (depth === 0) items.push(s.slice(from, p)); }
+    else if (ch === "," && depth === 1) { items.push(s.slice(from, p)); from = p + 1; }
+    p++;
+  }
+  const value = s.slice(0, p).trimEnd();
+  return { value, comment: s.slice(value.length), items: items.map((i) => i.trim()).filter((i) => i !== "") };
+}
+
+/** Quotet wie der letzte vorhandene Eintrag (einfache Quote, sonst doppelte). */
+function quoteLike(sample: string, value: string): string {
+  return sample.trim().startsWith("'") ? `'${value.replace(/'/g, "''")}'` : `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** Hängt `value` an die Liste unter `key`, jede vorhandene Zeile bleibt byte-gleich (Block- und einzeilige Flow-Liste; `patchFrontmatter` setzt den ganzen Schlüssel neu und kann das nicht).
+ *  `isPresent` bekommt jeden vorhandenen Eintrag einzeln, ohne Quotes und Zeilenkommentar: trifft er, bleibt der Text unberührt. Verweigert wird wie bei `patchFrontmatter`,
+ *  außerdem ein Skalar, eine mehrzeilige Flow-Liste und ein verschachteltes Mapping (`not-a-list`: ein `- x` darunter ergäbe kaputtes YAML). Ohne Block entsteht einer.
+ *  Herkunft: App `vault-retrieval` `core/link_writer.ts` `appendFrontmatterLink` (gehoben Welle 48, E21; dessen Zeilenleser stammt aus mailstone `core/merge`).
+ *  Fehler der Vorlage, die hier nicht mitkommen: ein BOM stellte den neuen Block vor den alten; ein verschachteltes Mapping bekam einen Listenpunkt; eine verschachtelte Liste nahm ihn als Unterpunkt. */
+export function appendFrontmatterListItem(text: string, key: string, value: string, isPresent: (item: string) => boolean = (item) => item === value): FrontmatterListAppendResult {
+  if (!isFrontmatterKeyName(key)) return { ok: false, reason: "invalid-key" };
+  if (hasControl(value)) return { ok: false, reason: "unparseable" };
+  if (/^\uFEFF---\r?\n/.test(text)) return { ok: false, reason: "unparseable" };
+  const read = readDoc(text);
+  if (!read) {
+    const rest = text.replace(/^\uFEFF/, "");
+    if (rest.startsWith("---")) return { ok: false, reason: "unparseable" };
+    const eol = detectEol(text);
+    return { ok: true, changed: true, content: ["---", `${key}:`, `  - ${quoteLike('"', value)}`, "---", ""].join(eol) + rest };
+  }
+  const { doc, bodyFrom } = read;
+  if (!doc.empty && !writableBlock(doc.lines)) return { ok: false, reason: "unparseable" };
+  const rebuild = (lines: string[]): FrontmatterListAppendResult => ({
+    ok: true, changed: true,
+    content: `${doc.open}${lines.join(doc.eol)}${doc.empty ? doc.eol : ""}${doc.close}${text.slice(bodyFrom)}`,
+  });
+  const e = doc.entries.get(key);
+  const fresh = [`${key}:`, `  - ${quoteLike('"', value)}`];
+  if (!e) return rebuild([...doc.lines, ...fresh]);
+  if (e.kind === "block-scalar") return { ok: false, reason: "block-scalar" };
+  if (e.kind === "unclear" || e.anchor) return { ok: false, reason: "unparseable" };
+  const before = doc.lines.slice(0, e.start);
+  const after = doc.lines.slice(e.end);
+
+  if (e.flow) {
+    const { value: list, comment, items } = splitLine(e.rest);
+    if (e.end !== e.start + 1 || !list.startsWith("[") || !list.endsWith("]")) return { ok: false, reason: "not-a-list" };
+    const inner = list.slice(1, -1).trim();
+    if (inner === "") return rebuild([...before, ...fresh, ...after]);
+    if (items.some((item) => isPresent(unquoted(item)))) return { ok: true, content: text, changed: false };
+    return rebuild([...before, `${key}: [${inner}, ${quoteLike(items[items.length - 1] ?? "", value)}]${comment}`, ...after]);
+  }
+  if (!e.emptyValue || e.rest !== "") return { ok: false, reason: "not-a-list" };
+
+  const body = doc.lines.slice(e.start + 1, e.end).filter((l) => l.trim() !== "" && !l.trimStart().startsWith("#"));
+  if (body.length === 0) return rebuild([...before, ...fresh, ...after]);
+  const first = LIST_ITEM_RE.exec(body[0] ?? "");
+  if (!first) return { ok: false, reason: "not-a-list" };
+  const indent = first[1] ?? "";
+  let sample = '"';
+  for (const line of body) {
+    const item = LIST_ITEM_RE.exec(line);
+    const depth = line.length - line.trimStart().length;
+    if (item && item[1] === indent) {
+      const raw = splitLine(item[2] ?? "").value;
+      if (raw.trim() === "") continue;
+      if (isPresent(unquoted(raw))) return { ok: true, content: text, changed: false };
+      sample = raw;
+    } else if (depth <= indent.length) return { ok: false, reason: "not-a-list" };
+  }
+  return rebuild([...doc.lines.slice(0, e.end), `${indent}- ${quoteLike(sample, value)}`, ...after]);
 }
 
 /** Die Schreibvorgänge in Reihenfolge: erst `set`, dann `ensure` (nur wo der Schlüssel fehlt und `set` ihn nicht schon schreibt). */

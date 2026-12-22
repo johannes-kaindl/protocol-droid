@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/models-controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/models-controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createSignal } from "../../../code-kit/typed-emitter";
 import type { AssetProgress, AssetStatus } from "../../../code-kit/asset-store";
 import { MODEL_SET_IDS } from "../core/model-sets";
 import type { AssetSetId } from "../core/engine-manifest";
@@ -33,7 +34,7 @@ export class ModelsController {
   private readonly statuses = new Map<AssetSetId, AssetStatus>();
   private current: DownloadState = { status: "idle" };
   private abortController: AbortController | null = null;
-  private readonly listeners = new Set<(e: ModelsEvent) => void>();
+  private readonly changes = createSignal<ModelsEvent>({ onListenerError: (e) => { console.error("protocol-droid: a models subscriber failed", e); } });
   private readonly setIds: readonly AssetSetId[];
 
   constructor(private readonly deps: ModelsControllerDeps) {
@@ -41,14 +42,11 @@ export class ModelsController {
   }
 
   subscribe(fn: (e: ModelsEvent) => void): () => void {
-    this.listeners.add(fn);
-    return () => { this.listeners.delete(fn); };
+    return this.changes.on(fn);
   }
 
   private emit(e: ModelsEvent): void {
-    for (const fn of this.listeners) {
-      try { fn(e); } catch (err) { console.error("protocol-droid: a models subscriber failed", err); }
-    }
+    this.changes.emit(e);
   }
 
   state(): DownloadState { return this.current; }

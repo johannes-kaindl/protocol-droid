@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Protocol Droid als App im Kit: nimmt Besprechungen absturzsicher auf (fortlaufend in Stücken auf die Platte, mit Journal zur Wiederherstellung), zeigt die Aufnahmequalität live und macht am Desktop
  *  mit Modellen im eigenen Web-Worker (`./worker/`) ein Transkript mit Sprechern daraus. Das Plugin im Repo trägt Manifest, `main.ts` (Klasse `extends Plugin`, ruft `mountProtocolDroid` mit den Assets),
  *  den Asset-Build (er bündelt den Worker aus `./worker/pd-worker.ts`, lädt die Modelle und schreibt `src/core/engine-manifest.generated.ts`), die Release-Konstanten (`src/core/engine-manifest.ts`, vom Release-Werkzeug des Dachs gelesen)
@@ -14,7 +14,8 @@ import type { ModelsController } from "./obsidian/models-controller";
 import type { RecordingSession } from "./obsidian/recording-session";
 import type { RecoverEntry } from "./obsidian/recovery";
 import type { StatusBarBinding } from "./obsidian/status-bar";
-import type { TranscribeJobs } from "./obsidian/transcribe-jobs";
+import type { TranscribeJobs } from "./obsidian/stage1";
+import { watchExternalSettings } from "../../kit-obsidian/external-settings";
 
 export { PROTOCOL_DROID_STRINGS, PROTOCOL_DROID_STRINGS_EN, PROTOCOL_DROID_STRINGS_DE } from "./strings";
 export { ProtocolDroidApp, DEFAULT_SETTINGS, DEFAULT_MIC_PROCESSING } from "./obsidian/app";
@@ -77,6 +78,9 @@ export async function mountProtocolDroid(plugin: Plugin, assets: EngineAssets): 
   // Zuerst angemeldet, läuft also nach allen anderen Abmeldungen des Plugins (Obsidian räumt rückwärts ab).
   plugin.register(() => { app.unload(); });
   installSeam(plugin, app);
+  // Vor dem ersten loadData: Sync vom anderen Gerät neu einlesen (Kit `external-settings`).
+  const external = watchExternalSettings(plugin, () => app.settings, (data) => app.reloadSettings(data));
   await app.load();
+  external.ready();
   return app;
 }

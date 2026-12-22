@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.152.0"
+      "ref": "0.160.0"
     },
     "code-kit": {
-      "ref": "0.124.0"
+      "ref": "0.131.0"
     }
   },
   "targets": [
@@ -55,7 +55,16 @@
         "reasoning",
         "sampling-profiles",
         "text-window",
-        "think-splitter"
+        "think-splitter",
+        "decode-limit",
+        "frontmatter-field",
+        "iso-date",
+        "keyed-job",
+        "list-summary",
+        "run-slot",
+        "string-list",
+        "typed-emitter",
+        "validate-input"
       ]
     },
     {
@@ -87,7 +96,9 @@
         "frontmatter",
         "vault-path",
         "filename-sanitizer-source",
-        "link-target"
+        "link-target",
+        "output-target",
+        "shared-settings"
       ],
       "rewrite": [
         [
@@ -131,7 +142,15 @@
         "status-indicator",
         "sidebar-view",
         "cli-actions",
-        "settings-overview"
+        "settings-overview",
+        "desktop-require",
+        "external-settings",
+        "file-dialog",
+        "replace-file-safely",
+        "safe-redirect-request",
+        "setting-rows",
+        "shared-settings",
+        "vault-adapter-port"
       ],
       "rewrite": [
         [
@@ -197,7 +216,6 @@
         "meeting",
         "meetings-list",
         "model-sets",
-        "quality-timeline",
         "recording-log",
         "session-machine",
         "transcript",
@@ -229,7 +247,6 @@
       "from": "src/apps/protocol-droid/obsidian",
       "modules": [
         "app",
-        "audio-input",
         "cli",
         "engine-factory",
         "engine-host",
@@ -250,10 +267,7 @@
         "stage1",
         "stage1-ui",
         "status-bar",
-        "transcribe-jobs",
-        "vault-binary-store",
-        "vault-notes",
-        "write-new-file"
+        "vault-notes"
       ],
       "rewrite": [
         [

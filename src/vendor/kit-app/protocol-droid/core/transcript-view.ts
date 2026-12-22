@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/core/transcript-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/transcript-view.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { formatElapsed } from "../../../code-kit/elapsed";
 import type { TranscriptV1 } from "./transcript";
 

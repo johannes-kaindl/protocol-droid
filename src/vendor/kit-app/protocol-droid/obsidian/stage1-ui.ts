@@ -1,14 +1,15 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/stage1-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { baseName } from "../../../code-kit/rel-path";
 import { Notice, type App } from "obsidian";
 import { t, type StringKey } from "../strings";
 import { resolveLinkTarget } from "../../../kit-obsidian/resolve-link";
 import type { EngineHost } from "./engine-host";
 import { runStage1, type Stage1Deps, type Stage1Progress, type Stage1Result } from "./stage1";
-import type { JobState } from "./transcribe-jobs";
+import type { JobState } from "./stage1";
 import type { ProtocolDroidSettings } from "./app";
 import type { SessionModel } from "../core/session-machine";
 import type { vaultNotes } from "./vault-notes";
-import { writeNewFile } from "./write-new-file";
+import { replaceTextSafely } from "../../../kit-obsidian/replace-file-safely";
 
 /** Alles, was der Befehl „Besprechung transkribieren“ vom Plugin braucht. */
 export interface Stage1Env {
@@ -34,8 +35,9 @@ function depsFor(env: Stage1Env, engine: EngineHost): Stage1Deps {
     pluginVersion: env.pluginVersion,
     readText: async (p) => ((await adapter.exists(p)) ? adapter.read(p) : null),
     readBinary: (p) => adapter.readBinary(p),
-    list: async (folder) => (await adapter.list(folder)).files.map((f) => f.slice(f.lastIndexOf("/") + 1)),
-    writeText: (p, text) => writeNewFile(adapter, p, text),
+    list: async (folder) => (await adapter.list(folder)).files.map(baseName),
+    // Nur NEUE Dateien: ein Ziel, das schon da ist, wird nie ersetzt (P6 k9).
+    writeText: async (p, text) => { const r = await replaceTextSafely(adapter, p, text, { ifExists: "reject" }); if (!r.ok) throw new Error(r.message); },
     frontmatter: (n) => ({ ...(app.metadataCache.getCache(n.path)?.frontmatter ?? {}) }),
     patchFrontmatter: (n, patch) => env.notes.updateFrontmatter(n.path, patch),
     resolveLink: (link, from) => {

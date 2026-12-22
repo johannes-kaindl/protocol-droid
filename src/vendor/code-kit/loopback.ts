@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/loopback.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/loopback.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03), lifted out of protocol-droid (`acceptedAssetBase`), after the same check had been built three times with different
 // coverage: protocol-droid (a regex, no `[::1]`), audio-interface `isLocalServiceUrl` (URL-parsed, `[::1]`, tested against `127.0.0.1.evil.test`) and
 // mailstone `isLoopback` (host only). This is the strictest of the three.
@@ -56,4 +56,16 @@ export function isHttpsOrLoopbackUrl(value: unknown): boolean {
   }
   if (url.protocol === "https:") return url.hostname !== "";
   return isLoopbackHttpUrl(value);
+}
+
+/** May a credential (token, password) travel to `url`? `https`, `http` to this machine, and — only with the user's per-source opt-in
+ *  `allowInsecureHttp` — any other `http` address. Never another scheme. (Decision of the workspace owner, 2026-12-15.) */
+export function mayCarryCredentials(url: string, allowInsecureHttp = false): boolean {
+  if (isHttpsOrLoopbackUrl(url)) return true;
+  if (allowInsecureHttp !== true) return false; // a "false" read from data.json is not an opt-in
+  try {
+    return new URL(url).protocol === "http:";
+  } catch {
+    return false;
+  }
 }

@@ -1,21 +1,26 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { OfflineContextLike } from "../../../code-kit/decode-audio";
 import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../../../code-kit/diarization";
 import { filterBySpeech, speechRegions, type SpeechRegion } from "../../../code-kit/speech-regions";
 import { collapseRepeatedRuns } from "../../../code-kit/repeat-collapse";
 import { asrModel, DEFAULT_DIARIZE, type AssetSetId } from "../core/engine-manifest";
 import { parseRecordingLog, RECORDING_LOG_FILE, type RecordingLogV1 } from "../core/recording-log";
-import { qualityTimeline } from "../core/quality-timeline";
+import { qualityTimeline } from "../../../code-kit/audio-quality";
 import { buildTranscript, MAX_STAGE1_MIN, nextTranscriptName, type TranscriptV1 } from "../core/transcript";
 import { errorMessage } from "../../../code-kit/error-message";
 import type { WorkerProgress } from "../core/worker-protocol";
-import { AudioDecodeError, readMeetingAudio, type MeetingAudio } from "./audio-input";
+import { AudioDecodeError, decodeToTimeline, type AudioTimeline } from "../../../code-kit/decode-audio";
+import type { KeyedJob, KeyedJobState } from "../../../code-kit/keyed-job";
 import type { EngineHost } from "./engine-host";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { parseLinkTarget } from "../../../kit/link-target";
 
 /** Stufe 1 (Plan 2, Aufgabe 9): aus den Audiodateien einer Besprechung ein `transkript.json` mit Sprechern, Zeiten, Pausen, Unterbrechungen und Qualitätsbefunden.
  *  Importiert `obsidian` nicht; Vault, Engine und Uhr kommen über `Stage1Deps`. Überschreibt nie (`nextTranscriptName`). */
+/** Der eine Lauf von Stufe 1 (code-kit `keyed-job`), Schlüssel ist der Notizpfad. */
+export type TranscribeJobs = KeyedJob<Stage1Progress, Stage1Result>;
+export type JobState = KeyedJobState<Stage1Progress>;
+
 export type Stage1Error = "recording-active" | "engine-missing" | "audio-missing" | "undecodable" | "too-long" | "cancelled" | "worker-failed" | "write-failed";
 
 export interface Stage1Progress { stage: "decode" | "vad" | "diarization" | "asr" | "write"; done: number; total: number }
@@ -83,7 +88,7 @@ async function findAudio(note: NoteHandle, deps: Stage1Deps, log: RecordingLogV1
 }
 
 /** Ereignisse aus `aufnahme.json` auf die Achse: Unterbrechung am Ende des laufenden Segments, Fortsetzen am Anfang des nächsten. */
-function recordingEventsOnAxis(log: RecordingLogV1 | null, axis: MeetingAudio["segments"]): { t: number; kind: "interrupted" | "resumed" }[] {
+function recordingEventsOnAxis(log: RecordingLogV1 | null, axis: AudioTimeline["segments"]): { t: number; kind: "interrupted" | "resumed" }[] {
   if (log === null) return [];
   const out: { t: number; kind: "interrupted" | "resumed" }[] = [];
   for (const e of log.events) {
@@ -141,11 +146,11 @@ export async function runStage1(note: NoteHandle, deps: Stage1Deps, onProgress: 
 
   if (cancelled()) return fail("cancelled", "");
   onProgress({ stage: "decode", done: 0, total: 1 });
-  let audio: MeetingAudio;
+  let audio: AudioTimeline;
   try {
-    audio = await readMeetingAudio(found.files, { readBinary: (p) => deps.readBinary(p), createContext: deps.createContext });
+    audio = await decodeToTimeline(found.files, 16000, { readBinary: (p) => deps.readBinary(p), createContext: deps.createContext });
   } catch (e) {
-    if (e instanceof AudioDecodeError) return fail(e.message.includes("cannot read") ? "audio-missing" : "undecodable", e.message.includes("cannot read") ? e.file : e.message);
+    if (e instanceof AudioDecodeError) return fail(e.stage === "read" ? "audio-missing" : "undecodable", e.stage === "read" ? e.file : e.message);
     return fail("undecodable", errorMessage(e));
   }
   onProgress({ stage: "decode", done: 1, total: 1 });

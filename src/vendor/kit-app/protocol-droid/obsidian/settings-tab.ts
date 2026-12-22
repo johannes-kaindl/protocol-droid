@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { rawSettingItem } from "../../../kit-obsidian/setting-rows";
 import { PluginSettingTab, Platform, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../../../code-kit/recorder";
 import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
@@ -34,8 +35,6 @@ export interface SettingsHost {
 }
 
 /** Zeilen, wie der Tab sie deklariert (Name, Beschreibung, Steuerung oder Hatch); der strenge Typ verlangt je Art andere Felder. */
-type ItemDef = { name?: string; desc?: string; control?: { type: string; key: string }; render?: (setting: Setting) => void };
-const raw = (def: ItemDef): SettingDefinitionItem => def as unknown as SettingDefinitionItem;
 
 export class ProtocolDroidSettingTab extends PluginSettingTab {
   constructor(app: App, plugin: ConstructorParameters<typeof PluginSettingTab>[1], private readonly host: SettingsHost) {
@@ -66,9 +65,9 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
         name: t("settings.group.recording"),
         desc: t("settings.area.recordingDesc"),
         items: [
-          raw({ name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } }),
-          raw({ name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } }),
-          raw({ name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } }),
+          rawSettingItem({ name: t("settings.device"), desc: t("settings.deviceDesc"), render: (s: Setting) => { this.renderDevice(s); } }),
+          rawSettingItem({ name: t("settings.keepScreenOn"), desc: t("settings.keepScreenOnDesc"), control: { type: "toggle", key: "keepScreenOn" } }),
+          rawSettingItem({ name: t("settings.micProcessing"), desc: t("settings.micProcessingDesc"), render: (s: Setting) => { this.renderMicProcessing(s); } }),
         ],
       },
     ];
@@ -78,7 +77,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
         kind: "fach",
         name: t("settings.group.transcription"),
         desc: t("settings.area.transcriptionDesc"),
-        items: [raw({ name: t("settings.desktopOnly"), desc: t("settings.desktopOnlyDesc") })],
+        items: [rawSettingItem({ name: t("settings.desktopOnly"), desc: t("settings.desktopOnlyDesc") })],
       });
     } else {
       areas.push(
@@ -87,9 +86,9 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
           name: t("settings.group.transcription"),
           desc: t("settings.area.transcriptionDesc"),
           items: [
-            raw({ name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } }),
-            raw({ name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } }),
-            raw({ name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } }),
+            rawSettingItem({ name: t("settings.meetingLanguage"), desc: t("settings.meetingLanguageDesc"), render: (s: Setting) => { this.renderLanguage(s); } }),
+            rawSettingItem({ name: t("settings.autoTranscribe"), desc: t("settings.autoTranscribeDesc"), control: { type: "toggle", key: "autoTranscribe" } }),
+            rawSettingItem({ name: t("settings.asrModel"), desc: t("settings.asrModelDesc"), render: (s: Setting) => { this.renderAsrModel(s); } }),
           ],
         },
         {
@@ -97,8 +96,8 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
           name: t("settings.group.live"),
           desc: t("settings.area.liveDesc"),
           items: [
-            raw({ name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } }),
-            raw({ name: t("settings.liveText"), desc: t("settings.liveTextDesc"), control: { type: "toggle", key: "liveText" } }),
+            rawSettingItem({ name: t("settings.modelVad"), desc: t("settings.modelVadDesc"), control: { type: "toggle", key: "modelVad" } }),
+            rawSettingItem({ name: t("settings.liveText"), desc: t("settings.liveTextDesc"), control: { type: "toggle", key: "liveText" } }),
           ],
         },
       );
@@ -108,14 +107,14 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
           name: t("settings.group.models"),
           desc: t("settings.area.modelsDesc"),
           items: [
-            raw({ name: t("model.needed.name"), desc: t("model.needed.desc"), render: (s: Setting) => { this.renderNeeded(s); } }),
-            ...MODEL_SET_IDS.map((id) => raw({ name: modelSetLabel(id), render: (s: Setting) => { this.renderModelRow(s, id); } })),
+            rawSettingItem({ name: t("model.needed.name"), desc: t("model.needed.desc"), render: (s: Setting) => { this.renderNeeded(s); } }),
+            ...MODEL_SET_IDS.map((id) => rawSettingItem({ name: modelSetLabel(id), render: (s: Setting) => { this.renderModelRow(s, id); } })),
           ],
         });
       }
     }
     areas.push(
-      { kind: "storage", items: [raw({ name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } })] },
+      { kind: "storage", items: [rawSettingItem({ name: t("settings.rootFolder"), desc: t("settings.rootFolderDesc"), render: (s: Setting) => { this.renderRoot(s); } })] },
       { kind: "appearance", items: [this.statusBarRow()] },
     );
     return areas;
@@ -133,7 +132,7 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
       },
     });
     const text = resolveStatusBarSettingStrings({ lang: getLang() });
-    return raw({ name: text.name, desc: text.desc, render: (s: Setting, group?: unknown) => { (def().render as (s: Setting, g?: unknown) => void)(s, group); } });
+    return rawSettingItem({ name: text.name, desc: text.desc, render: (s: Setting, group?: unknown) => { (def().render as (s: Setting, g?: unknown) => void)(s, group); } });
   }
 
   /** Host-Vertrag der deklarativen Controls (nativ ab 1.13 und im Kit-Walker). */

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/audio-mime.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/audio-mime.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03): moved out of `web/recorder.ts` (where it was born for protocol-droid) so the pure chunk-journal can
 // sniff the container of a recovered recording without importing browser code. `web/recorder` re-exports both functions.
 // The same mime question comes back with every recording (also video), hence a module of its own.
@@ -12,6 +12,8 @@ export function extensionForMime(mime: string): string | null {
     case "audio/webm":
     case "video/webm": return "webm";
     case "audio/ogg": return "ogg";
+    case "audio/flac": return "flac";
+    case "audio/3gpp": return "3gp";
     case "audio/mpeg": return "mp3";
     case "audio/wav":
     case "audio/wave":
@@ -20,13 +22,29 @@ export function extensionForMime(mime: string): string | null {
   }
 }
 
-const MIME_BY_EXTENSION: Readonly<Record<string, string>> = { m4a: "audio/mp4", webm: "audio/webm", ogg: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav" };
+const MIME_BY_EXTENSION = {
+  "3gp": "audio/3gpp", flac: "audio/flac", m4a: "audio/mp4", mp3: "audio/mpeg", oga: "audio/ogg", ogg: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", webm: "audio/webm",
+} as const;
+
+export type AudioExtension = keyof typeof MIME_BY_EXTENSION;
+
+/** The file extensions (lower case, without dot) that count as audio. `webm` and `m4a` are in it on purpose: Obsidian's recorder writes
+ *  them. `mp4` and `mov` are not (mostly video). An app that reads fewer passes its own list to {@link isAudioPath}. */
+export const AUDIO_EXTENSIONS: readonly AudioExtension[] = ["3gp", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav", "webm"];
+
+/** Whether the path ends in one of `extensions` (case-insensitive). Origin (Welle 48, F34): audio-interface `isTranscribableAudio`. */
+export function isAudioPath(path: string, extensions: readonly string[] = AUDIO_EXTENSIONS): boolean {
+  const dot = path.lastIndexOf(".");
+  return dot >= 0 && extensions.includes(path.slice(dot + 1).toLowerCase());
+}
 
 /** Mime type of an audio file by its extension (case-insensitive); `null` for an unknown or missing one. The inverse of {@link extensionForMime}
  *  for audio containers (`.webm` is `audio/webm`, never `video/webm`; `.mp4` is not listed because it is mostly video). */
 export function mimeForFileName(fileName: string): string | null {
   const dot = fileName.lastIndexOf(".");
-  return dot === -1 ? null : (MIME_BY_EXTENSION[fileName.slice(dot + 1).toLowerCase()] ?? null);
+  if (dot === -1) return null;
+  const ext = fileName.slice(dot + 1).toLowerCase();
+  return Object.hasOwn(MIME_BY_EXTENSION, ext) ? MIME_BY_EXTENSION[ext as AudioExtension] : null;
 }
 
 /** Container aus den ersten Bytes erkennen (für Dateien, deren Mime verloren ging). */

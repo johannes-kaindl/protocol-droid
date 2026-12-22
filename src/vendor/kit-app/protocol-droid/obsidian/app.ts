@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { createSignal } from "../../../code-kit/typed-emitter";
 import { Notice, Platform, normalizePath, type App, type Plugin, type PluginManifest } from "obsidian";
 import { openNote } from "../../../kit-obsidian/open-note";
 import { watchFolder } from "../../../kit-obsidian/watch-folder";
@@ -7,7 +8,7 @@ import { RecordingSession, type RecordingSessionDeps, type SessionSettings } fro
 import { findUnfinishedOrNull } from "../../../code-kit/chunk-journal";
 import { canonVaultDir } from "../../../kit/vault-path";
 import { recoverAllIn, recoveryRoots, type RecoverEntry } from "./recovery";
-import { VaultBinaryStore } from "./vault-binary-store";
+import { vaultAdapterPort } from "../../../kit-obsidian/vault-adapter-port";
 import { vaultNotes } from "./vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./hub-view";
 import { bindStatusBar, type StatusBarBinding } from "./status-bar";
@@ -18,14 +19,16 @@ import { ProtocolDroidSettingTab, browserDevices } from "./settings-tab";
 import { t } from "../strings";
 import type { EngineHost } from "./engine-host";
 import { createEngineHost } from "./engine-factory";
-import { readMeetingAudio, type MeetingAudio } from "./audio-input";
+import { decodeToTimeline, type AudioTimeline } from "../../../code-kit/decode-audio";
 import { defaultAsrModel, type AssetSetId } from "../core/engine-manifest";
 import { buildStreamArea } from "../../../kit-obsidian/stream-area";
 import { createLiveVad } from "./live-vad";
 import { createLiveText, type LiveText } from "./live-text";
+import type { Stage1Progress, Stage1Result, TranscribeJobs } from "./stage1";
 import { bindJobNotice, isRecordingState, noticeForResult, runTranscription, type Stage1Env } from "./stage1-ui";
 import { ModelsController } from "./models-controller";
-import { TranscribeJobs } from "./transcribe-jobs";
+import { errorMessage } from "../../../code-kit/error-message";
+import { createKeyedJob } from "../../../code-kit/keyed-job";
 import { createMeetingsHost, transcribeContext } from "./meetings-host";
 import { registerCliActions } from "../../../kit-obsidian/cli-actions";
 import { cliState, protocolDroidCliActions, type CliEnv, type UnfinishedSearch } from "./cli";
@@ -78,6 +81,8 @@ function browserRecorderDeps(): RecorderDeps {
 
 /** Zustand und Abläufe des Plugins (Verdrahtung): hält Einstellungen, Sitzung, Modell-Laufzeit und den Lauf von Stufe 1. Einstieg ist `mountProtocolDroid`. */
 export class ProtocolDroidApp {
+  private settingTab: ProtocolDroidSettingTab | null = null;
+
   constructor(readonly plugin: Plugin) {}
 
   private get app(): App { return this.plugin.app; }
@@ -91,8 +96,8 @@ export class ProtocolDroidApp {
   engine: EngineHost | null = null;
   /** Audio einer Besprechung als Mono 16 kHz auf einer Achse (für Stufe 1 und die Messungen). */
   readonly audioInput = {
-    readMeetingAudio: (files: string[]): Promise<MeetingAudio> =>
-      readMeetingAudio(files, {
+    readMeetingAudio: (files: string[]): Promise<AudioTimeline> =>
+      decodeToTimeline(files, 16000, {
         readBinary: (path) => this.app.vault.adapter.readBinary(path),
         createContext: (channels, length, sampleRate) => new OfflineAudioContext(channels, length, sampleRate),
       }),
@@ -111,7 +116,7 @@ export class ProtocolDroidApp {
   models!: ModelsController;
   /** Der eine Lauf von Stufe 1; Panel, Befehl und Automatik teilen ihn. */
   jobs!: TranscribeJobs;
-  private readonly meetingListeners = new Set<() => void>();
+  private readonly meetingChanges = createSignal({ onListenerError: (e) => { console.error("protocol-droid: a meetings subscriber failed", e); } });
   private unbindJobNotice: (() => void) | null = null;
   private unbindAuto: (() => void) | null = null;
   /** Abmeldungen, die `unload` ruft (Modelle, Lauf, Einstellungen). */
@@ -123,14 +128,32 @@ export class ProtocolDroidApp {
   statusBarBinding(): StatusBarBinding | null { return this.statusBar; }
   vadReady(): boolean { return this.vadComplete; }
 
+  /** Der eine Prüfweg für das Gespeicherte: Start und externe Änderung. */
+  private parseSettings(saved: Partial<ProtocolDroidSettings> | null): ProtocolDroidSettings {
+    const settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+    settings.showStatusBar = statusBarEnabled(settings.showStatusBar);
+    settings.rootFolder = normalizePath(settings.rootFolder); // der Vergleich mit Adapter-Pfaden (activeFolder) braucht die normalisierte Form
+    return settings;
+  }
+
+  /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start; abhängige Zustände und der Einstellungs-Tab ziehen nach. */
+  reloadSettings(data: Record<string, unknown>): void {
+    const next = this.parseSettings(data);
+    // Gemerkte Ordner beider Geräte: in jedem kann eine unfertige Aufnahme dieses Geräts liegen.
+    const roots = [...(this.settings.knownRoots ?? []), ...(Array.isArray(next.knownRoots) ? next.knownRoots : [])];
+    if (roots.length > 0) next.knownRoots = roots.filter((r, i) => roots.findIndex((o) => canonVaultDir(o) === canonVaultDir(r)) === i);
+    // An Ort und Stelle: der Einstellungs-Tab hält dieses Objekt.
+    Object.assign(this.settings, next);
+    this.statusBar?.item.setVisible(this.settings.showStatusBar);
+    this.settingTab?.update();
+  }
+
   async load(): Promise<void> {
     const saved = (await this.plugin.loadData()) as Partial<ProtocolDroidSettings> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
-    this.settings.showStatusBar = statusBarEnabled(this.settings.showStatusBar);
-    this.settings.rootFolder = normalizePath(this.settings.rootFolder); // der Vergleich mit Adapter-Pfaden (activeFolder) braucht die normalisierte Form
+    this.settings = this.parseSettings(saved);
 
     const notes = vaultNotes(this.app);
-    const store = new VaultBinaryStore(this.app.vault.adapter);
+    const store = vaultAdapterPort(this.app.vault.adapter);
     this.importEnv = { app: this.app, store, notes, rootFolder: () => this.settings.rootFolder };
     this.stage1Env = {
       app: this.app, notes, engine: () => this.engine, settings: () => this.settings, sessionState: () => this.session?.state() ?? "idle", pluginVersion: this.manifest.version,
@@ -141,10 +164,13 @@ export class ProtocolDroidApp {
       language: () => this.settings.meetingLanguage,
     });
     this.models = new ModelsController({ engine: () => this.engine, onStatusChanged: () => { void this.refreshVadReady(); } });
-    this.jobs = new TranscribeJobs(
-      (path, onProgress, signal) => runTranscription(this.stage1Env as Stage1Env, path, onProgress, signal),
-      (_path, result) => { noticeForResult(result); },
-    );
+    // Der eine Lauf von Stufe 1: Panel, Befehl und „automatisch transkribieren“ teilen ihn, damit nie zwei Läufe zugleich den Worker beanspruchen; Schlüssel ist der Notizpfad.
+    this.jobs = createKeyedJob<Stage1Progress, Stage1Result>({
+      run: (path, onProgress, signal) => runTranscription(this.stage1Env as Stage1Env, path, onProgress, signal),
+      toFailure: (e) => ({ error: "worker-failed", detail: errorMessage(e) }),
+      onFinished: (_path, result) => { noticeForResult(result); },
+      onError: (err) => console.error("protocol-droid: a job subscriber failed", err),
+    });
     this.unbindJobNotice = bindJobNotice(this.jobs);
     this.deps = {
       store,
@@ -194,7 +220,7 @@ export class ProtocolDroidApp {
       openNote: (path) => { void openNote(this.app, path); },
       importVault: () => { if (this.importEnv !== null) void importFromVault(this.importEnv, (p) => { this.onImported(p); }); },
       importFile: () => { if (this.importEnv !== null) void importFromDevice(this.importEnv, (p) => { this.onImported(p); }); },
-      subscribe: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
+      subscribe: (fn) => this.meetingChanges.on(fn),
     });
     this.plugin.registerView(VIEW_TYPE_PROTOCOL_DROID, (leaf) => new ProtocolDroidView(leaf, session, live, meetings, () => { void this.recoverWithNotice(); }, () => { this.warmLiveText(); }));
     this.bindMeetingChanges(session);
@@ -214,13 +240,13 @@ export class ProtocolDroidApp {
     this.statusBar = bindStatusBar(this.plugin, this.settings.showStatusBar, session, () => { void this.openView(); });
     this.unbindNotices = bindSessionNotices(session, { onFailed: () => { void this.refreshUnfinished(); } });
     this.unbinders.push(bindRecordingPriority(session, this.jobs));
-    const tab = new ProtocolDroidSettingTab(this.app, this.plugin, {
+    const tab = this.settingTab = new ProtocolDroidSettingTab(this.app, this.plugin, {
       settings: this.settings,
       saveSettings: () => this.saveSettings(),
       listDevices: browserDevices,
       ...(Platform.isMobile ? {} : { models: this.models }),
       workRunning: () => this.jobs.current() !== null || isRecordingState(session.state()),
-      subscribeWork: (fn) => { this.meetingListeners.add(fn); return () => { this.meetingListeners.delete(fn); }; },
+      subscribeWork: (fn) => this.meetingChanges.on(fn),
       setStatusBarVisible: (on) => { this.statusBar?.item.setVisible(on); },
     });
     this.plugin.addSettingTab(tab);
@@ -318,9 +344,7 @@ export class ProtocolDroidApp {
   }
 
   private notifyMeetings(): void {
-    for (const fn of this.meetingListeners) {
-      try { fn(); } catch (e) { console.error("protocol-droid: a meetings subscriber failed", e); }
-    }
+    this.meetingChanges.emit();
   }
 
   /** Das Panel „Besprechungen“ zeichnet neu, wenn sich Notizen, Aufnahmezustand, Modelle oder der Lauf ändern; ein gespeicherte Aufnahme startet die Automatik. */

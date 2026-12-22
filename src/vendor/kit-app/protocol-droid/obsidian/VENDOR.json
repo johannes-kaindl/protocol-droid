@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.152.0",
-  "sha": "ba792f8",
-  "vendored": "app.ts, audio-input.ts, cli.ts, engine-factory.ts, engine-host.ts, hub-view.ts, import.ts, import-ui.ts, live-text.ts, live-vad.ts, meeting-folder.ts, meetings-host.ts, meetings-panel.ts, models-controller.ts, recording-panel.ts, recording-session.ts, recovery.ts, session-notices.ts, settings-tab.ts, stage1.ts, stage1-ui.ts, status-bar.ts, transcribe-jobs.ts, vault-binary-store.ts, vault-notes.ts, write-new-file.ts",
+  "version": "0.160.0",
+  "sha": "4e7ead8",
+  "vendored": "app.ts, cli.ts, engine-factory.ts, engine-host.ts, hub-view.ts, import.ts, import-ui.ts, live-text.ts, live-vad.ts, meeting-folder.ts, meetings-host.ts, meetings-panel.ts, models-controller.ts, recording-panel.ts, recording-session.ts, recovery.ts, session-notices.ts, settings-tab.ts, stage1.ts, stage1-ui.ts, status-bar.ts, vault-notes.ts",
   "license": "AGPL-3.0-or-later"
 }

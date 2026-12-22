@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.152.0",
-  "sha": "ba792f8",
-  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts, filename-sanitizer-source.ts, link-target.ts",
+  "version": "0.160.0",
+  "sha": "4e7ead8",
+  "vendored": "frontmatter-patch.ts, frontmatter.ts, vault-path.ts, filename-sanitizer-source.ts, link-target.ts, output-target.ts, shared-settings.ts",
   "license": "AGPL-3.0-or-later"
 }

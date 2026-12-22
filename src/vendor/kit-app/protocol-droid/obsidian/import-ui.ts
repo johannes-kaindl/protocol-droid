@@ -1,14 +1,16 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/import-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/import-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Platform, type App } from "obsidian";
 import { pickNote } from "../../../kit-obsidian/pick-note";
 import { decodeToMono } from "../../../code-kit/decode-audio";
 import { meetingBody } from "../core/meeting";
+import { pickFile } from "../../../kit-obsidian/file-dialog";
 import { IMPORT_EXTENSIONS, isImportExtension } from "../core/import-plan";
-import { DESKTOP_IMPORT_LIMIT, MOBILE_IMPORT_LIMIT, sizeVerdict, type ImportLimit } from "../core/import-limit";
+import { sizeVerdict } from "../../../code-kit/decode-limit";
+import { DESKTOP_IMPORT_LIMIT, MOBILE_IMPORT_LIMIT, type ImportLimit } from "../core/import-limit";
 import { decimalSeparator, t } from "../strings";
 import { importAudio, type ImportDeps, type ImportResult, type ImportSource } from "./import";
 import { createMeetingFolder } from "./meeting-folder";
-import type { VaultBinaryStore } from "./vault-binary-store";
+import type { BinaryStore } from "../../../code-kit/chunk-journal";
 import type { vaultNotes } from "./vault-notes";
 
 /** Die Audiodateien des Vaults, die sich importieren lassen (Endung aus `IMPORT_EXTENSIONS`), nach Pfad sortiert. */
@@ -22,20 +24,15 @@ export function importErrorText(r: Extract<ImportResult, { error: string }>): st
   return t(key, r.durationUnknown === true ? `${r.detail} ${t("import.durationUnknown")}` : r.detail);
 }
 
-/** Öffnet den Dateidialog des Geräts (auch am iPhone). `null`, wenn der Nutzer abbricht. */
+/** Öffnet den Dateidialog des Geräts (auch am iPhone, Kit `pickFile`). `null`, wenn der Nutzer abbricht. */
 export function pickDeviceFile(): Promise<File | null> {
-  return new Promise((resolve) => {
-    const input = activeDocument.createEl("input", { attr: { type: "file", accept: IMPORT_EXTENSIONS.map((e) => `.${e}`).join(",") } });
-    input.addEventListener("change", () => { resolve(input.files?.[0] ?? null); input.remove(); });
-    input.addEventListener("cancel", () => { resolve(null); input.remove(); });
-    input.click();
-  });
+  return pickFile(activeDocument, IMPORT_EXTENSIONS.map((e) => `.${e}`).join(","));
 }
 
 /** Die Fäden, die der Import braucht; `main.ts` reicht sie durch. */
 export interface ImportEnv {
   app: App;
-  store: VaultBinaryStore;
+  store: BinaryStore;
   notes: ReturnType<typeof vaultNotes>;
   rootFolder(): string;
 }

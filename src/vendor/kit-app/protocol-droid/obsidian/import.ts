@@ -1,11 +1,13 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/import.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/import.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { baseName } from "../../../code-kit/rel-path";
 import type { PcmBuffer } from "../../../code-kit/pcm";
 import { meetingBaseName, meetingFrontmatter } from "../core/meeting";
 import { planImport } from "../core/import-plan";
 import { buildRecordingLog, RECORDING_LOG_FILE } from "../core/recording-log";
 import { errorMessage } from "../../../code-kit/error-message";
 import { mimeForFileName } from "../../../code-kit/audio-mime";
-import { importVerdict, sizeVerdict, type ImportLimit } from "../core/import-limit";
+import { decodeVerdict, sizeVerdict } from "../../../code-kit/decode-limit";
+import type { ImportLimit } from "../core/import-limit";
 import { decimalSeparator } from "../strings";
 
 /** Import fertiger Audiodateien (Plan 2, Aufgabe 8): aus dem Vault oder vom Gerät. Importiert `obsidian` nicht; alles Äußere kommt über `ImportDeps`.
@@ -18,7 +20,7 @@ export type ImportSource =
 export interface ImportDeps {
   readBinary(path: string): Promise<ArrayBuffer>;
   stat(path: string): Promise<{ mtime: number; size?: number } | null>;
-  /** Längen- und Größengrenze je Plattform; die Datei wird vor dem Lesen und vor dem Dekodieren gegen sie geprüft (`core/import-limit.ts`). */
+  /** Längen- und Größengrenze je Plattform; die Datei wird vor dem Lesen und vor dem Dekodieren gegen sie geprüft (Werte in `core/import-limit.ts`). */
   limit: ImportLimit;
   /** `decodeToMono(…, 16000, …)`. Darf den übergebenen Puffer verbrauchen. */
   decode(bytes: ArrayBuffer): Promise<PcmBuffer>;
@@ -40,7 +42,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
   if (src.kind === "file") {
     ({ name, modified, bytes } = src);
   } else {
-    name = src.path.slice(src.path.lastIndexOf("/") + 1);
+    name = baseName(src.path);
     try {
       const st = await deps.stat(src.path);
       if (st === null) return { error: "undecodable", detail: `${src.path}: file not found` };
@@ -56,7 +58,7 @@ export async function importAudio(src: ImportSource, deps: ImportDeps): Promise<
   const plan = planImport(name, modified);
   if ("error" in plan) return { error: "unsupported", detail: plan.ext === "" ? name : `.${plan.ext}` };
 
-  const verdict = importVerdict(bytes, deps.limit, { decimalSeparator: decimalSeparator() });
+  const verdict = decodeVerdict(bytes, deps.limit, { decimalSeparator: decimalSeparator() });
   if (verdict !== null) return { ...verdict, detail: `${name}: ${verdict.detail}` };
 
   // Probedekodieren auf einer Kopie: das Dekodieren darf den Puffer verbrauchen, geschrieben wird das Original.

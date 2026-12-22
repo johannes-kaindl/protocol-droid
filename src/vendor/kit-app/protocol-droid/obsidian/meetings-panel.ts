@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/meetings-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/meetings-panel.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { setIcon } from "obsidian";
 import type { HubPanel } from "../../../kit-obsidian/hub";
 import { t } from "../strings";
@@ -14,7 +14,7 @@ export interface MeetingsHost {
   rows(): MeetingRow[];
   context(): TranscribeContext;
   /** Der laufende Lauf (höchstens einer). */
-  job(): { path: string; progress: JobProgressLike | null } | null;
+  job(): { key: string; progress: JobProgressLike | null } | null;
   /** Fehlertext des letzten Laufs für diese Notiz oder `null`. */
   lastError(path: string): string | null;
   transcribe(path: string): void;
@@ -102,7 +102,7 @@ export class MeetingsPanel implements HubPanel<"meetings"> {
     this.jobEl.toggleClass("pd-hidden", job === null);
     if (job === null) return;
     const view = jobProgressView(job.progress);
-    const title = this.host.rows().find((r) => r.path === job.path)?.title ?? job.path;
+    const title = this.host.rows().find((r) => r.path === job.key)?.title ?? job.key;
     if (this.jobTitle.textContent !== title) this.jobTitle.setText(title);
     // Fortschritt je Stufe aus gezählten Schritten, nie geschätzt (`stage1ProgressText`).
     const text = stage1ProgressText(job.progress);

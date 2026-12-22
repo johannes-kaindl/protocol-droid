@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.152.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/meetings-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { vaultDirname } from "../../../kit/vault-path";
 import { Notice, Platform, type App } from "obsidian";
 import { meetingRows, requiredSets, type MeetingRow, type TranscribeContext } from "../core/meetings-list";
 import { parseTranscript } from "../core/transcript";
@@ -8,7 +9,7 @@ import { t } from "../strings";
 import { isRecordingState, stage1ResultText } from "./stage1-ui";
 import type { MeetingsHost } from "./meetings-panel";
 import type { ModelsController } from "./models-controller";
-import type { TranscribeJobs } from "./transcribe-jobs";
+import type { TranscribeJobs } from "./stage1";
 import type { ProtocolDroidSettings } from "./app";
 import type { SessionModel } from "../core/session-machine";
 
@@ -43,7 +44,7 @@ export async function findTranscriptPath(app: App, notePath: string): Promise<st
   // Nur ein Wikilink zählt, wie Stufe 1 ihn schreibt.
   const link = typeof raw === "string" && parseLinkTarget(raw)?.syntax === "wikilink" ? resolveLinkTarget(app, raw, notePath) : null;
   const linked = link === null ? null : link.ok ? link.file.path : link.target?.path;
-  const folder = notePath.slice(0, Math.max(0, notePath.lastIndexOf("/")));
+  const folder = vaultDirname(notePath);
   const candidates = [
     // `[[#Abschnitt]]` löst auf die Notiz selbst auf; die ist kein Transkript.
     ...(linked && linked !== notePath ? [linked] : []),

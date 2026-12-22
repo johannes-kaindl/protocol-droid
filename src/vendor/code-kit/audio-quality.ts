@@ -1,4 +1,4 @@
-// vendored from code-kit@0.124.0, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/audio-quality.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-02), shaped by its first consumer protocol-droid (live recording warnings).
 // Pure measurement logic for a running recording: level, noise floor, speech gate with hysteresis and
 // the findings "silent / too-quiet / noisy / clipping / no-speech". No DOM, no Node, no clock: the caller
@@ -371,4 +371,52 @@ export function qualitySnapshot(state: QualityState): QualitySnapshot {
     speaking: state.speaking,
     active,
   };
+}
+
+/** A finding over a span of a recording, in seconds. */
+export interface QualityInterval { kind: QualityKind; start: number; end: number }
+
+export const QUALITY_FRAME_MS = 100;
+
+export interface QualityTimelineOptions {
+  /** Length of one measured frame, default `QUALITY_FRAME_MS`. */
+  frameMs?: number;
+  /** Overrides single values of `DEFAULT_QUALITY_THRESHOLDS`. */
+  thresholds?: Partial<QualityThresholds>;
+}
+
+/** The findings over a whole decoded recording, by the same path as the live display (`frameStats`, `updateQuality`), so that a
+ *  recording and an import are judged alike. `speech` is an optional verdict per point in time (a VAD); without it the energy
+ *  hysteresis decides. A rest shorter than one frame is not measured; a rate that gives no whole sample per frame gives `[]`.
+ *  Origin: protocol-droid `core/quality-timeline.ts` (Welle 48, F32). */
+export function qualityTimeline(
+  pcm: Float32Array,
+  sampleRate: number,
+  speech?: (tSec: number) => boolean,
+  opts: QualityTimelineOptions = {},
+): QualityInterval[] {
+  const frameMs = opts.frameMs ?? QUALITY_FRAME_MS;
+  const frame = Math.round((sampleRate * frameMs) / 1000);
+  if (!(frame >= 1)) return [];
+  const thresholds = { ...DEFAULT_QUALITY_THRESHOLDS, ...opts.thresholds };
+  let state = createQualityState();
+  const open = new Map<QualityKind, number>();
+  const out: QualityInterval[] = [];
+  const frames = Math.floor(pcm.length / frame);
+  for (let i = 0; i < frames; i++) {
+    const t = (i * frame) / sampleRate;
+    const stats = frameStats(pcm.subarray(i * frame, (i + 1) * frame));
+    state = updateQuality(state, speech ? { ...stats, speech: speech(t) } : stats, frameMs, thresholds);
+    const active = new Set(qualitySnapshot(state).active);
+    for (const kind of active) if (!open.has(kind)) open.set(kind, t);
+    for (const [kind, start] of [...open]) {
+      if (!active.has(kind)) {
+        out.push({ kind, start, end: t });
+        open.delete(kind);
+      }
+    }
+  }
+  const end = (frames * frame) / sampleRate;
+  for (const [kind, start] of open) out.push({ kind, start, end });
+  return out.sort((a, b) => a.start - b.start || a.kind.localeCompare(b.kind));
 }
