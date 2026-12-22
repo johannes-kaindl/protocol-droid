@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/model-row.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/model-row.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";

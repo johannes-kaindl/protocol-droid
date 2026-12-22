@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/models-controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/models-controller.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createSignal } from "../../../code-kit/typed-emitter";
 import type { AssetProgress, AssetStatus } from "../../../code-kit/asset-store";
 import { MODEL_SET_IDS } from "../core/model-sets";

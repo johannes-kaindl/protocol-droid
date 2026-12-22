@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { rawSettingItem } from "../../../kit-obsidian/setting-rows";
 import { PluginSettingTab, Platform, normalizePath, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import { listInputDevices, type InputDevice } from "../../../code-kit/recorder";
@@ -106,6 +106,8 @@ export class ProtocolDroidSettingTab extends PluginSettingTab {
           kind: "fach",
           name: t("settings.group.models"),
           desc: t("settings.area.modelsDesc"),
+          // Warnzeichen nur, wo ein Pflichtwert fehlt (Spec E4): ohne die Modelle transkribiert nichts.
+          status: () => (this.host.models!.missing(requiredSets(this.host.settings.asrModel)).length > 0 ? "warning" : null),
           items: [
             rawSettingItem({ name: t("model.needed.name"), desc: t("model.needed.desc"), render: (s: Setting) => { this.renderNeeded(s); } }),
             ...MODEL_SET_IDS.map((id) => rawSettingItem({ name: modelSetLabel(id), render: (s: Setting) => { this.renderModelRow(s, id); } })),

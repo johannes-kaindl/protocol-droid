@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/obsidian/file-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/obsidian/file-dialog.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** file-dialog — Datei des Geräts wählen und eine Datei zum Speichern anbieten (Welle 47).
  *
  *  Vertrag: `pickFile(doc, accept) → Promise<File | null>` öffnet den Dialog des Geräts (auch am iPhone) über ein verstecktes `<input type="file">` und liefert die erste gewählte Datei, sonst `null`

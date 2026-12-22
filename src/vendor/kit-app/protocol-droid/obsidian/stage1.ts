@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/stage1.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { OfflineContextLike } from "../../../code-kit/decode-audio";
 import { attributeSpeakers, type SpeakerTurn, type TimedText } from "../../../code-kit/diarization";
 import { filterBySpeech, speechRegions, type SpeechRegion } from "../../../code-kit/speech-regions";

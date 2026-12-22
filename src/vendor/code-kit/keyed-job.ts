@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/keyed-job.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/keyed-job.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins protocol-droid `obsidian/transcribe-jobs.ts` (Welle 48, F38). Exactly one background run at a time
 // (several views and commands share one worker), named by a key, with subscribers, abort and the last result per key.
 // Built on `run-slot`: `Run.abort()` stops the work and keeps the slot until the run has settled, so a second run cannot start

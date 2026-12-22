@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/web/recorder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Mikrofon aufnehmen — Mime-Aushandlung, Teile in Reihenfolge, Pegel-Frames (obsidian-frei).
  *
  *  Der Rekorder öffnet das Mikrofon, nimmt mit `MediaRecorder` in Zeitscheiben auf und liefert

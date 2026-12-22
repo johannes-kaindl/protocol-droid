@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/import-limit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/core/import-limit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DecodeLimit } from "../../../code-kit/decode-limit";
 
 /** Grenze für den Import, bevor irgendetwas dekodiert wird (Task „Import dekodiert ohne Längengrenze“, P6 W6). Die Prüfung selbst ist code-kit `pure/decode-limit`; hier stehen nur die Grenzen. Das Probedekodieren (`decodeToMono`, Web Audio) braucht rund 55 MB je Minute

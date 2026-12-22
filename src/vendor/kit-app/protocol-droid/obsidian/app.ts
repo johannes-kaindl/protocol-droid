@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { createSignal } from "../../../code-kit/typed-emitter";
 import { Notice, Platform, normalizePath, type App, type Plugin, type PluginManifest } from "obsidian";
 import { openNote } from "../../../kit-obsidian/open-note";
@@ -7,7 +7,7 @@ import type { RecorderDeps } from "../../../code-kit/recorder";
 import { RecordingSession, type RecordingSessionDeps, type SessionSettings } from "./recording-session";
 import { findUnfinishedOrNull } from "../../../code-kit/chunk-journal";
 import { canonVaultDir } from "../../../kit/vault-path";
-import { recoverAllIn, recoveryRoots, type RecoverEntry } from "./recovery";
+import { planRecoveryIn, recoverAllIn, recoveryRoots, type RecoverEntry } from "./recovery";
 import { vaultAdapterPort } from "../../../kit-obsidian/vault-adapter-port";
 import { vaultNotes } from "./vault-notes";
 import { ProtocolDroidView, VIEW_TYPE_PROTOCOL_DROID, activateView } from "./hub-view";
@@ -235,6 +235,8 @@ export class ProtocolDroidApp {
       models: this.models,
       unfinishedKnown: () => this.unfinished.length,
       searchUnfinished: () => this.searchUnfinished(),
+      planRecover: () => this.planRecover(),
+      recover: () => this.recover(),
     };
     registerCliActions(this.plugin, protocolDroidCliActions(cli), { state: () => cliState(cli) });
     this.statusBar = bindStatusBar(this.plugin, this.settings.showStatusBar, session, () => { void this.openView(); });
@@ -444,8 +446,22 @@ export class ProtocolDroidApp {
     return { folders: this.unfinished, unreadable };
   }
 
+  /** Was `recover` täte (CLI `recover dry-run`), ohne zu schreiben. */
+  async planRecover(): ReturnType<typeof planRecoveryIn> {
+    if (this.deps === null) throw new Error("protocol-droid has not finished loading");
+    return planRecoveryIn(this.deps, this.searchRoots(), [this.session?.activeFolder() ?? null]);
+  }
+
   /** Stellt alle unfertigen Aufnahmen wieder her (Befehl `recover`), auch die in gemerkten früheren Ordnern. */
   async recover(): Promise<RecoverEntry[]> {
+    // Befehl, Panel und CLI können sich überschneiden: zwei Läufe über dasselbe Journal würden sich Teile wegräumen.
+    this.recovering ??= this.recoverOnce().finally(() => { this.recovering = null; });
+    return this.recovering;
+  }
+
+  private recovering: Promise<RecoverEntry[]> | null = null;
+
+  private async recoverOnce(): Promise<RecoverEntry[]> {
     if (this.deps === null) return [];
     const res = await recoverAllIn(this.deps, this.searchRoots(), () => [this.session?.activeFolder() ?? null]);
     await this.pruneKnownRoots();

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/core/import-plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/core/import-plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isAudioPath } from "../../../code-kit/audio-mime";
 import { splitFileName } from "../../../code-kit/rel-path";
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { vaultDirname } from "../../../kit/vault-path";
 import { noteName } from "../../../code-kit/rel-path";
 import { normalizePath, type App } from "obsidian";

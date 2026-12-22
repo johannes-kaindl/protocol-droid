@@ -1,6 +1,8 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/recovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/recovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import {
   findUnfinished,
+  JOURNAL_DIR,
+  planRecovery,
   readManifest,
   recoverJournal,
   type BinaryStore,
@@ -56,7 +58,46 @@ export async function writeRecordingLog(store: BinaryStore, folder: string, log:
   return true;
 }
 
-export interface RecoverEntry { folder: string; files: string[]; error?: string }
+export interface RecoverEntry {
+  folder: string;
+  files: string[];
+  error?: string;
+  /** Geänderte Besprechungsnotiz. */
+  note?: string;
+  /** Geschriebene `aufnahme.json`. */
+  log?: string;
+}
+
+/** Was eine Wiederherstellung täte, ohne zu schreiben: je unfertigem Ordner die Audio-Dateien und, wenn vorhanden, die Notiz, die einen Verweis bekäme.
+ *  Dieselbe Namensregel und Überspringliste wie {@link recoverAll}. */
+export async function planRecoveryIn(deps: RecoveryDeps, roots: readonly string[], skip: readonly (string | null)[] = []): Promise<RecoverEntry[]> {
+  const skipped = (f: string): boolean => skip.some((x) => x !== null && canonVaultDir(x) === canonVaultDir(f));
+  const out: RecoverEntry[] = [];
+  for (const root of roots) {
+    try {
+      if (root !== "" && !(await deps.store.exists(root))) continue;
+      for (const folder of await findUnfinished(deps.store, root)) {
+        if (skipped(folder)) continue;
+        try {
+          const planned = await planRecovery(deps.store, folder, (segment, mime) => audioFileName(segment, extensionForMime(mime) ?? "webm"));
+          const files = planned.map((p) => p.path);
+          const note = joinVaultPath(folder, `${baseName(folder)}.md`);
+          const entry: RecoverEntry = { folder, files };
+          if (files.length > 0) entry.log = joinVaultPath(folder, RECORDING_LOG_FILE);
+          if (files.length === 0) entry.error = "no-audio";
+          else if (await deps.store.exists(note)) entry.note = note;
+          else entry.error = `note-update-failed: ${files.join(", ")} (${note} not found)`;
+          out.push(entry);
+        } catch (e) {
+          out.push({ folder, files: [], error: `finalize-failed: ${errorMessage(e)}` });
+        }
+      }
+    } catch (e) {
+      out.push({ folder: root, files: [], error: `finalize-failed: ${errorMessage(e)}` });
+    }
+  }
+  return out;
+}
 
 /** Stellt jede unfertige Aufnahme unter `rootFolder` wieder her und trägt `audio` (und `end`, wenn das Journal ein stop-Ereignis hat) in die Notiz ein.
  *  Schreibt außerdem `aufnahme.json` (ein vorhandenes bleibt unverändert). Ein kaputter Ordner blockiert die anderen nicht: sein Eintrag trägt `error`. */
@@ -71,6 +112,8 @@ export async function recoverAll(
   const skipped = (f: string): boolean => (typeof skip === "function" ? skip() : skip).some((x) => x !== null && canonVaultDir(x) === canonVaultDir(f));
   for (const folder of await findUnfinished(deps.store, rootFolder)) {
     if (skipped(folder)) continue;
+    // Eine Aufnahme, die während des Laufs zu Ende ging, hat ihr Journal schon selbst zusammengesetzt.
+    if (!(await deps.store.exists(joinVaultPath(folder, JOURNAL_DIR)))) continue;
     const manifest = await readManifest(deps.store, folder);
     let segments: FinalizedSegment[];
     try {
@@ -95,7 +138,7 @@ export async function recoverAll(
     const start = validDate(manifest?.startedAt) ?? deps.now();
     try {
       const mimeOf = new Map((manifest?.segments ?? []).map((s) => [s.index, s.mimeType]));
-      await writeRecordingLog(deps.store, folder, buildRecordingLog({
+      const wrote = await writeRecordingLog(deps.store, folder, buildRecordingLog({
         startedAt: start.toISOString(),
         source: "recording",
         segments: segments.map((s) => {
@@ -105,6 +148,7 @@ export async function recoverAll(
         }),
         events: [...logEvents(manifest), { at: deps.now().toISOString(), kind: "recovered" as const }],
       }));
+      if (wrote) entry.log = joinVaultPath(folder, RECORDING_LOG_FILE);
     } catch (e) {
       entry.error = `finalize-failed: ${errorMessage(e)}`;
     }
@@ -115,6 +159,7 @@ export async function recoverAll(
         const end = stop !== undefined ? validDate(stop.at) ?? undefined : undefined;
         const fm = meetingFrontmatter({ start, title: "", announced: false, audio: files, end });
         await deps.updateFrontmatter(notePath, end === undefined ? { audio: fm["audio"] } : { audio: fm["audio"], end: localTime(end), duration_min: fm["duration_min"] });
+        entry.note = notePath;
       } else {
         // Notiz oder Ordner wurde umbenannt: das Audio ist da, die Notiz bekommt keinen Verweis. Nicht still bleiben (P4 B6).
         entry.error ??= `note-update-failed: ${files.join(", ")} (${notePath} not found)`;

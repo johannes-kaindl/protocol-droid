@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/import-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/import-ui.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Platform, type App } from "obsidian";
 import { pickNote } from "../../../kit-obsidian/pick-note";
 import { decodeToMono } from "../../../code-kit/decode-audio";

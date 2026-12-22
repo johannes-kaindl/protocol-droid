@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.160.0, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.1, src/apps/protocol-droid/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`protocol-droid:<name>`), under the contract of the kit (`cli-actions`).
-// All of them only read. Each translates parameters into the call the surface makes and the result into an answer; the work itself is in
+// All but `recover` only read. Each translates parameters into the call the surface makes and the result into an answer; the work itself is in
 // `meetings-host.ts`, `main.ts` (search for unfinished recordings) and `core/`. The answers are English and do not go through the plugin's i18n.
 // Starting a recording is not here: it is tied to a promise towards the people in the room, and a CLI call is not their notice.
 import { Platform, type App, type TFile } from "obsidian";
@@ -12,6 +12,7 @@ import { transcriptLines } from "../core/transcript-view";
 import type { ProtocolDroidSettings } from "./app";
 import { findTranscriptPath, listMeetings } from "./meetings-host";
 import type { ModelsController } from "./models-controller";
+import type { RecoverEntry } from "./recovery";
 import type { RecordingSession } from "./recording-session";
 import type { TranscribeJobs } from "./stage1";
 
@@ -28,6 +29,10 @@ export interface CliEnv {
   unfinishedKnown(): number;
   /** The search the plugin runs at start. */
   searchUnfinished(): Promise<UnfinishedSearch>;
+  /** What `recover` would write; writes nothing. */
+  planRecover(): Promise<RecoverEntry[]>;
+  /** The recovery the palette command runs. */
+  recover(): Promise<RecoverEntry[]>;
 }
 
 export const MEETINGS_LIMIT = 20;
@@ -98,9 +103,29 @@ async function unfinished(env: CliEnv): Promise<CliOutcome> {
   }
   return {
     summary: folders.length === 0 ? "No unfinished recording was found." : `${cliCount(folders.length, "unfinished recording")} found.`,
-    details: [...folders, ...(folders.length > 0 ? ['To recover them, run the command "Recover unfinished recordings" in the app.'] : [])],
+    details: [...folders, ...(folders.length > 0 ? ["To recover them, run protocol-droid:recover (dry-run first) or the command \"Recover unfinished recordings\" in the app."] : [])],
     effect: "none",
     data: { count: folders.length, folders },
+  };
+}
+
+function recoverOutcome(entries: RecoverEntry[], dryRun: boolean): CliOutcome {
+  const done = entries.filter((e) => e.files.length > 0);
+  const failed = entries.filter((e) => e.error !== undefined);
+  const paths = done.flatMap((e) => [...e.files, ...(e.log === undefined ? [] : [e.log]), ...(e.note === undefined ? [] : [e.note])]);
+  const empty = entries.filter((e) => e.error === "no-audio");
+  if (!dryRun && done.length === 0 && failed.length > empty.length) {
+    throw new CliActionError("failed", failed.map((e) => `${e.folder}: ${e.error}`).join("; "), "Nothing was recovered; the journal pieces are still there.");
+  }
+  const summary = entries.length === 0
+    ? "No unfinished recording was found."
+    : `${dryRun ? "Would recover" : "Recovered"} ${cliCount(done.length, "recording")}${failed.length > 0 ? `; ${cliCount(failed.length, "folder")} with a problem` : ""}.`;
+  return {
+    summary,
+    details: [...done.flatMap((e) => e.files), ...failed.map((e) => `${e.folder}: ${e.error}`), ...(empty.length > 0 ? ["A folder without audio only has its empty journal removed."] : [])],
+    effect: paths.length === 0 ? "unchanged" : done.some((e) => e.note !== undefined) ? "changed" : "created",
+    paths,
+    data: { recordings: entries.map((e) => ({ folder: e.folder, files: e.files, ...(e.error === undefined ? {} : { error: e.error }) })) },
   };
 }
 
@@ -153,6 +178,15 @@ export function protocolDroidCliActions(env: CliEnv): CliAction[] {
       description: "List recordings that were interrupted and not yet put together; recovering them stays a command in the app.",
       writes: false,
       run: () => unfinished(env),
+    },
+    {
+      name: "recover",
+      description: "Put interrupted recordings together into audio files in their meeting folders, link them in the meeting note and remove the journal parts. dry-run shows what it would do.",
+      writes: true,
+      dryRun: true,
+      writesTo: { description: "the recordings folder of the settings and earlier folders that still hold an unfinished recording", state: "root_folder" },
+      preview: async () => recoverOutcome(await env.planRecover(), true),
+      run: async () => recoverOutcome(await env.recover(), false),
     },
     {
       name: "transcript",

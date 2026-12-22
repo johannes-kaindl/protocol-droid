@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/decode-limit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/decode-limit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins protocol-droid `core/import-limit.ts` (Welle 48, F33). "May this audio file be decoded?", asked before
 // anything is decoded: Web Audio decodes a whole file into memory (protocol-droid measured about 55 MB per minute of stereo on a
 // Mac, whatever the file size). The limits are the caller's, this module holds none.

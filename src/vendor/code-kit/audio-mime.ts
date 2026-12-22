@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/audio-mime.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/audio-mime.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (2026-11-03): moved out of `web/recorder.ts` (where it was born for protocol-droid) so the pure chunk-journal can
 // sniff the container of a recovered recording without importing browser code. `web/recorder` re-exports both functions.
 // The same mime question comes back with every recording (also video), hence a module of its own.
