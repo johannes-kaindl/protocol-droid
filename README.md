@@ -92,17 +92,19 @@ Settings → Protocol Droid. The transcription groups and the model list exist o
 | Live text while recording | Shows rough text during the meeting; not saved | off |
 | Models for transcription | One button that downloads what transcription needs: runtime, speaker separation, speech detection and the chosen speech recognition model | not downloaded |
 | Models (one row per set) | Size, licence, status, and **Download** / **Resume** / **Retry** / **Cancel** / **Remove** for each set | not downloaded |
+| Status bar | Shows or hides the recording indicator in the status bar (desktop) | on |
 | Help | Opens the documentation and the issue tracker | |
 
 ## Command line
 
-The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. All of them **only read**.
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. All of them **only read**, except `recover`.
 
 | Command | Parameters | What it does |
 |---|---|---|
 | `protocol-droid:status` | | Lists the commands, what the plugin is doing (recording, transcription run, model download, models ready) and the settings that matter |
 | `protocol-droid:meetings` | `stage=recorded` or `stage=transcribed`; `limit=` (default 20) | The meetings in the recordings folder, newest first |
 | `protocol-droid:unfinished` | | Searches for interrupted recordings, in the recordings folder and in folders used before |
+| `protocol-droid:recover` | `dry-run` | Puts interrupted recordings together, links the audio in the meeting note and removes the journal pieces; `dry-run` only shows what it would do |
 | `protocol-droid:transcript` | `path=` or `file=` (one meeting note); `limit=` (default 50 segments) | The transcript of a meeting: time, speaker, text. It prints what was said, so mind where the output goes |
 
 `path=` is an exact path from the vault root, `file=` is resolved like a wikilink. Add `format=json` for scripts and read `ok` in that answer: the exit code of the Obsidian command line is 0 even for an error (`obsidian-shell run` turns it into 20). In a vault that is not the default one, a plugin command is only found with `vault=<name>` **in front of** the command; without it the command line answers `Error: Command … not found`.
@@ -125,13 +127,13 @@ $ obsidian protocol-droid:unfinished
 2 unfinished recordings found.
 Protocol Droid/Crash
 Older/Lost
-To recover them, run the command "Recover unfinished recordings" in the app.
+To recover them, run protocol-droid:recover (dry-run first) or the command "Recover unfinished recordings" in the app.
 
 $ obsidian protocol-droid:transcript path="Protocol Droid/Beta/Beta.md" format=json
 {"ok":false,"error":{"code":"not-found","message":"Protocol Droid/Beta/Beta.md has no transcript","hint":"Transcribe it in the app (command \"Transcribe meeting\", desktop only)."}, …}
 ```
 
-Starting, pausing and stopping a recording, recovering, importing, transcribing and the model downloads stay in the app. A recording in particular is never started from the command line: the people in the room have to know about it.
+Starting, pausing and stopping a recording, importing, transcribing and the model downloads stay in the app. A recording in particular is never started from the command line: the people in the room have to know about it.
 
 ## How it works
 

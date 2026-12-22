@@ -39,6 +39,7 @@ The command palette shows them with the prefix "Protocol Droid:". The ribbon ico
 | Speech recognition model / Modell für die Spracherkennung | `asrModel` | `asr-base` *Base (small, fast)*, `asr-small` *Small*, `asr-small-webgpu` *Small (graphics card)*, `asr-large-v3-turbo` *Large v3 turbo (graphics card)* | `asr-large-v3-turbo` if `navigator.gpu` exists at first start, else `asr-base` |
 | Detect speech with a model while recording / Sprache während der Aufnahme per Modell erkennen | `modelVad` | on, off | on |
 | Live text while recording / Live-Text während der Aufnahme | `liveText` | on, off | off |
+| Status bar / Statusleiste | `showStatusBar` | on, off | on |
 | Models for transcription / Modelle für die Transkription | — | one button, see [Model sets](#model-sets) | — |
 
 Behaviour worth knowing:
