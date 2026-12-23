@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Obsidian 1.16.2 or later.
+
+### Fixed
+
+- Docs: the README names where the models are downloaded from (this plugin's releases on git.jkaindl.de).
+
 ## [0.10.0] — 2026-12-22
 
 ### Added
