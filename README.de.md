@@ -141,7 +141,7 @@ Die Aufnahme schreibt das Audio in Stücken von fünf Sekunden in einen versteck
 
 ### Modelle und Lizenzen
 
-Die Modelle werden einmal geladen, nachdem du bestätigt hast, und liegen im eigenen Cache von Obsidian außerhalb des Vaults (nie synchronisiert). Sonst greift das Plugin nicht aufs Netz zu; ein Netzwächter im Worker sperrt alles andere (gemessen im echten Renderer).
+Die Modelle werden einmal aus den Releases dieses Plugins auf git.jkaindl.de geladen, nachdem du bestätigt hast, und liegen im eigenen Cache von Obsidian außerhalb des Vaults (nie synchronisiert). Sonst greift das Plugin nicht aufs Netz zu; ein Netzwächter im Worker sperrt alles andere (gemessen im echten Renderer).
 
 | Menge | Wofür | Lizenz |
 |---|---|---|

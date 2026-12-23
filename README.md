@@ -141,7 +141,7 @@ Recording writes the audio in pieces of five seconds into a hidden journal folde
 
 ### Models and licences
 
-Models are downloaded once, after you confirm, into Obsidian's own cache outside the vault (never synced). Nothing else in the plugin touches the network; a network guard in the worker blocks everything else (measured in the real renderer).
+Models are downloaded once, after you confirm, from this plugin's releases on git.jkaindl.de into Obsidian's own cache outside the vault (never synced). Nothing else in the plugin touches the network; a network guard in the worker blocks everything else (measured in the real renderer).
 
 | Set | Used for | Licence |
 |---|---|---|
